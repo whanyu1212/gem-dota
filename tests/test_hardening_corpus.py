@@ -88,6 +88,7 @@ def _make_entry(
     dem_bytes: bytes | None = None,
     opendota_bytes: bytes | None = None,
     opendota_parsed: bool = True,
+    item_keys: tuple[str, ...] = (),
 ) -> gcs_mod.CorpusEntry:
     raw_dem = dem_bytes if dem_bytes is not None else b"dem-payload"
     raw_archive = archive_bytes if archive_bytes is not None else bz2.compress(raw_dem)
@@ -113,6 +114,7 @@ def _make_entry(
         ),
         opendota_parsed=opendota_parsed,
         fetched_at="2026-11-25T00:00:00Z",
+        item_keys=item_keys,
     )
 
 
@@ -316,6 +318,37 @@ class TestCorpusIndex:
     def test_rejects_bad_schema_version(self) -> None:
         with pytest.raises(gcs_mod.CorpusIndexError, match="schema_version"):
             gcs_mod.CorpusIndex.from_dict({"schema_version": 99, "matches": []})
+
+    def test_item_keys_roundtrip_and_counts(self) -> None:
+        first = _make_entry(101, item_keys=("skypiercer", "balmhook", "skypiercer"))
+        second = _make_entry(102, item_keys=("skypiercer", "helm_of_the_hivemind"))
+        index = gcs_mod.CorpusIndex().upsert(first).upsert(second)
+        assert index.item_key_counts() == {
+            "balmhook": 1,
+            "skypiercer": 2,
+            "helm_of_the_hivemind": 1,
+        }
+        payload = index.to_dict()
+        # Simulate a legacy index entry without item_keys.
+        legacy_dict = dict(payload["matches"][1])
+        legacy_dict.pop("item_keys")
+        legacy_dict["match_id"] = 103
+        payload["matches"].append(legacy_dict)
+
+        reloaded = gcs_mod.CorpusIndex.from_dict(payload)
+        assert reloaded.by_match_id[101].item_keys == ("balmhook", "skypiercer")
+        assert reloaded.by_match_id[103].item_keys == ()
+        assert reloaded.covered_item_keys() == {"balmhook", "skypiercer", "helm_of_the_hivemind"}
+        assert reloaded.item_key_counts() == {
+            "balmhook": 1,
+            "skypiercer": 2,
+            "helm_of_the_hivemind": 1,
+        }
+
+        bad_payload = index.to_dict()
+        bad_payload["matches"][0]["item_keys"] = ["ok", ""]
+        with pytest.raises(gcs_mod.CorpusIndexError, match="item_keys"):
+            gcs_mod.CorpusIndex.from_dict(bad_payload)
 
 
 class TestCollector:
@@ -570,6 +603,395 @@ class TestCollector:
         out = capsys.readouterr().out
         assert "Selected 1 match(es)" in out
         assert "Hero coverage: 0 existing -> 3 (+3 new)" in out
+
+    def test_normalize_item_keys(self) -> None:
+        assert collector.normalize_item_keys(
+            ["item_Skypiercer", " helm_of_the_hivemind ", "skypiercer"]
+        ) == ("skypiercer", "helm_of_the_hivemind")
+        for bad in ("", "not_a_real_dota_item_xyz", "skypiercer'; DROP TABLE matches;--"):
+            with pytest.raises(ValueError, match="Unknown item key"):
+                collector.normalize_item_keys([bad])
+
+    def test_payload_item_keys_all_sources(self) -> None:
+        payload = _sample_opendota_payload(1010)
+        payload["players"][0].update(
+            {
+                "item_0": 1948,  # skypiercer
+                "backpack_0": 1946,  # starforge
+                "item_neutral": 1911,  # helm_of_the_hivemind
+                "item_neutral2": 1882,  # vile_phial
+                "purchase_log": [{"key": "item_bloodslinger", "time": 200}],
+                "purchase": {"ristuls_devotion": 1, "blink": 0},
+                "item_uses": {"horn_of_battle_greater": 1, "tpscroll": 0},
+                "neutral_item_history": [
+                    {
+                        "item_neutral": "item_balmhook",
+                        "item_neutral_enhancement": "enhancement_alert",
+                    }
+                ],
+            }
+        )
+        assert collector.payload_item_keys(payload) == (
+            "balmhook",
+            "bloodslinger",
+            "enhancement_alert",
+            "helm_of_the_hivemind",
+            "horn_of_battle_greater",
+            "ristuls_devotion",
+            "skypiercer",
+            "starforge",
+            "vile_phial",
+        )
+
+    def test_discover_item_matches_sql_and_rows(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        client = collector.OpenDotaClient(request_delay=0.0)
+        captured_sql: list[str] = []
+
+        def fake_explorer(sql: str) -> list[dict[str, Any]]:
+            captured_sql.append(sql)
+            return [
+                {
+                    "match_id": 9111100243,
+                    "duration": 3200,
+                    "game_mode": 2,
+                    "lobby_type": 1,
+                    "hero_ids": [1, 2, 3],
+                    "has_abandon": False,
+                    "matched_items": ["skypiercer", "helm_of_the_hivemind"],
+                }
+            ]
+
+        monkeypatch.setattr(client, "explorer_query", fake_explorer)
+        found = client.discover_item_matches(["helm_of_the_hivemind", "item_skypiercer"], days=10)
+        assert len(captured_sql) == 1
+        sql = captured_sql[0]
+        assert "pm.purchase::jsonb ? k" in sql
+        assert "pm.item_uses::jsonb ? k" in sql
+        assert "pm.neutral_item_history" in sql
+        assert "WHEN 1911 THEN 'helm_of_the_hivemind'" in sql
+        assert "WHEN 1948 THEN 'skypiercer'" in sql
+        assert "DISTINCT pm.hero_id" in sql
+        assert "INTERVAL '10 days'" in sql
+        assert "ROW_NUMBER() OVER (PARTITION BY item" in sql
+        assert len(found) == 1
+        assert found[0].source == "item-search"
+        assert found[0].item_keys == ("helm_of_the_hivemind", "skypiercer")
+
+        assert client.discover_item_matches([]) == []
+        with pytest.raises(ValueError, match="days"):
+            client.discover_item_matches(["skypiercer"], days=0)
+        with pytest.raises(ValueError, match="limit"):
+            client.discover_item_matches(["skypiercer"], limit=0)
+
+    def test_greedy_selection_targets_missing_items(self) -> None:
+        pool = [
+            collector.CandidateMatch(
+                10,
+                "item-search",
+                ("pro", "cm"),
+                2000,
+                1,
+                2,
+                (1, 2, 3),
+                item_keys=("bloodslinger",),
+            ),
+            collector.CandidateMatch(
+                20,
+                "item-search",
+                ("pro", "cm"),
+                2100,
+                1,
+                2,
+                (4,),
+                item_keys=("helm_of_the_hivemind", "skypiercer"),
+            ),
+            collector.CandidateMatch(
+                30,
+                "item-search",
+                ("pro", "cm"),
+                1900,
+                1,
+                2,
+                (5, 6),
+                item_keys=("helm_of_the_hivemind",),
+            ),
+        ]
+        # bloodslinger already meets min_item_matches=1; helm_of_the_hivemind and skypiercer need 1.
+        chosen = collector.select_diverse_candidates(
+            pool,
+            limit=1,
+            include_extremes=False,
+            target_items={"bloodslinger", "helm_of_the_hivemind", "skypiercer"},
+            existing_item_counts={"bloodslinger": 3},
+            min_item_matches=1,
+        )
+        assert [c.match_id for c in chosen] == [20]
+
+        # When both cover the same 1 needed item, tie breaks on unseen heroes (5,6 > 4).
+        chosen_tie = collector.select_diverse_candidates(
+            [pool[1], pool[2]],
+            limit=1,
+            include_extremes=False,
+            target_items={"helm_of_the_hivemind"},
+            existing_item_counts={},
+            min_item_matches=1,
+        )
+        assert [c.match_id for c in chosen_tie] == [30]
+
+        # Stops once all target items meet min_item_matches even when limit is larger.
+        chosen_stop = collector.select_diverse_candidates(
+            pool,
+            limit=10,
+            include_extremes=False,
+            target_items={"helm_of_the_hivemind", "skypiercer"},
+            existing_item_counts={},
+            min_item_matches=1,
+        )
+        assert [c.match_id for c in chosen_stop] == [20]
+
+        # Returns empty when all target items are already satisfied.
+        assert (
+            collector.select_diverse_candidates(
+                pool,
+                limit=5,
+                include_extremes=False,
+                target_items={"helm_of_the_hivemind"},
+                existing_item_counts={"helm_of_the_hivemind": 1},
+                min_item_matches=1,
+            )
+            == []
+        )
+
+        with pytest.raises(ValueError, match="min_item_matches"):
+            collector.select_diverse_candidates(pool, limit=1, min_item_matches=0)
+
+    def test_collect_match_records_item_keys(self) -> None:
+        dem_bytes = b"PBDEMS2\x00test-replay-bytes"
+        archive_bytes = bz2.compress(dem_bytes)
+        payload = _sample_opendota_payload(1005)
+        payload["players"][0]["item_neutral"] = 1911  # helm_of_the_hivemind
+        gcs = FakeGcsClient()
+        opendota = FakeOpenDotaClient({1005: payload})
+        candidate = collector.CandidateMatch(1005, "item-search", ("pro", "cm"), 2100, 1, 2, (1,))
+
+        outcome = collector.collect_match(
+            candidate,
+            bucket_uri="gs://my-bucket",
+            gcs=gcs,
+            opendota=opendota,
+            existing_index=gcs_mod.CorpusIndex(),
+            archive_downloader=lambda _url: archive_bytes,
+        )
+        assert outcome.status == "uploaded"
+        assert outcome.entry is not None
+        assert outcome.entry.item_keys == ("helm_of_the_hivemind",)
+
+    def test_backfill_index_items_uses_cache_and_gcs(self, tmp_path: Path) -> None:
+        cached_od = _sample_opendota_payload(1001)
+        cached_od["players"][0]["item_0"] = 1948  # skypiercer
+        remote_od = _sample_opendota_payload(1002)
+        remote_od["players"][0]["item_neutral"] = 1911  # helm_of_the_hivemind
+
+        local_od_path = tmp_path / "corpus" / "matches" / "1001.opendota.json"
+        local_od_path.parent.mkdir(parents=True)
+        local_od_path.write_text(json.dumps(cached_od), encoding="utf-8")
+
+        e1 = _make_entry(1001)
+        e2 = _make_entry(1002)
+        e3 = _make_entry(1003, item_keys=("balmhook",))
+        initial_index = gcs_mod.CorpusIndex(matches=(e1, e2, e3))
+        gcs = FakeGcsClient(
+            {
+                "gs://my-bucket/corpus/matches/1002.opendota.json": json.dumps(remote_od).encode(
+                    "utf-8"
+                ),
+            }
+        )
+
+        # Dry run computes updates without writing corpus/index.json.
+        dry_index, dry_count = collector.backfill_index_items(
+            index=initial_index,
+            bucket_uri="gs://my-bucket",
+            gcs=gcs,
+            cache_dir=tmp_path,
+            dry_run=True,
+        )
+        assert dry_count == 2
+        assert "gs://my-bucket/corpus/index.json" not in gcs.objects
+        assert dry_index.by_match_id[1001].item_keys == ("skypiercer",)
+        assert dry_index.by_match_id[1002].item_keys == ("helm_of_the_hivemind",)
+        assert dry_index.by_match_id[1003].item_keys == ("balmhook",)
+
+        # Live backfill writes corpus/index.json without touching .dem.bz2 objects.
+        updated_index, count = collector.backfill_index_items(
+            index=initial_index,
+            bucket_uri="gs://my-bucket",
+            gcs=gcs,
+            cache_dir=tmp_path,
+        )
+        assert count == 2
+        assert "gs://my-bucket/corpus/index.json" in gcs.objects
+        reloaded = gcs_mod.CorpusIndex.from_dict(gcs.read_json("gs://my-bucket/corpus/index.json"))
+        assert reloaded == updated_index
+
+        # Stale/unparsed or corrupt local cache must fall back to GCS OpenDota JSON.
+        stale_od = _sample_opendota_payload(1004)
+        stale_od.pop("radiant_gold_adv")
+        fresh_od = _sample_opendota_payload(1004)
+        fresh_od["players"][0]["purchase"] = {"caduceus": 1}
+        stale_path = tmp_path / "corpus" / "matches" / "1004.opendota.json"
+        stale_path.write_text(json.dumps(stale_od), encoding="utf-8")
+        corrupt_path = tmp_path / "corpus" / "matches" / "1005.opendota.json"
+        corrupt_path.write_text("{corrupt", encoding="utf-8")
+        fresh_1005 = _sample_opendota_payload(1005)
+        fresh_1005["players"][0]["purchase"] = {"starforge": 1}
+
+        e4 = _make_entry(1004, opendota_parsed=True)
+        e5 = _make_entry(
+            1005,
+            opendota_bytes=json.dumps(fresh_1005).encode("utf-8"),
+            opendota_parsed=True,
+        )
+        fallback_gcs = FakeGcsClient(
+            {
+                "gs://my-bucket/corpus/matches/1004.opendota.json": json.dumps(fresh_od).encode(
+                    "utf-8"
+                ),
+                "gs://my-bucket/corpus/matches/1005.opendota.json": json.dumps(fresh_1005).encode(
+                    "utf-8"
+                ),
+            }
+        )
+        fallback_index, fallback_count = collector.backfill_index_items(
+            index=gcs_mod.CorpusIndex(matches=(e4, e5)),
+            bucket_uri="gs://my-bucket",
+            gcs=fallback_gcs,
+            cache_dir=tmp_path,
+        )
+        assert fallback_count == 2
+        assert fallback_index.by_match_id[1004].item_keys == ("caduceus",)
+        assert fallback_index.by_match_id[1005].item_keys == ("starforge",)
+
+    def test_collector_main_item_dry_run(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        existing_entry = _make_entry(1001, item_keys=("skypiercer",))
+        fake_gcs = FakeGcsClient(
+            {
+                "gs://my-bucket/corpus/index.json": json.dumps(
+                    gcs_mod.CorpusIndex(matches=(existing_entry,)).to_dict()
+                ).encode("utf-8")
+            }
+        )
+        monkeypatch.setattr(collector, "GcsClient", lambda: fake_gcs)
+
+        seen_queries: list[tuple[str, ...]] = []
+        fake_od = FakeOpenDotaClient({})
+
+        def fake_discover(keys: Any, days: int = 14) -> list[collector.CandidateMatch]:
+            seen_queries.append(tuple(keys))
+            return [
+                collector.CandidateMatch(
+                    2002,
+                    "item-search",
+                    ("pro", "cm"),
+                    2400,
+                    1,
+                    2,
+                    (11, 12),
+                    item_keys=("helm_of_the_hivemind", "skypiercer"),
+                )
+            ]
+
+        monkeypatch.setattr(fake_od, "discover_item_matches", fake_discover)
+        monkeypatch.setattr(collector, "OpenDotaClient", lambda **_kwargs: fake_od)
+
+        rc = collector.main(
+            [
+                "--bucket",
+                "gs://my-bucket",
+                "--item",
+                "helm_of_the_hivemind",
+                "--item",
+                "skypiercer",
+                "--dry-run",
+            ]
+        )
+        assert rc == 0
+        # Only queries for items still below min_item_matches (skypiercer already has 1).
+        assert seen_queries == [("helm_of_the_hivemind",)]
+        out = capsys.readouterr().out
+        assert "Selected 1 match(es) (item-search=1)" in out
+        assert "Target item coverage: helm_of_the_hivemind 0->1, skypiercer 1->2" in out
+        assert "items=helm_of_the_hivemind,skypiercer" in out
+
+        # When all requested items already meet min_item_matches, Explorer is skipped.
+        seen_queries.clear()
+        rc_satisfied = collector.main(
+            [
+                "--bucket",
+                "gs://my-bucket",
+                "--item",
+                "skypiercer",
+                "--min-item-matches",
+                "1",
+                "--dry-run",
+            ]
+        )
+        assert rc_satisfied == 0
+        assert seen_queries == []
+        assert "Selected 0 match(es)" in capsys.readouterr().out
+
+    def test_collector_main_backfill_and_arg_validation(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        od_payload = _sample_opendota_payload(1001)
+        od_payload["players"][0]["item_neutral"] = 1911  # helm_of_the_hivemind
+        initial_index = gcs_mod.CorpusIndex(matches=(_make_entry(1001),))
+        index_bytes = json.dumps(initial_index.to_dict()).encode("utf-8")
+
+        fake_gcs = FakeGcsClient(
+            {
+                "gs://my-bucket/corpus/index.json": index_bytes,
+                "gs://my-bucket/corpus/matches/1001.opendota.json": json.dumps(od_payload).encode(
+                    "utf-8"
+                ),
+            }
+        )
+        monkeypatch.setattr(collector, "GcsClient", lambda: fake_gcs)
+
+        # Invalid --item must fail before --backfill-items mutates corpus/index.json.
+        assert (
+            collector.main(
+                [
+                    "--bucket",
+                    "gs://my-bucket",
+                    "--backfill-items",
+                    "--item",
+                    "not_a_real_item",
+                ]
+            )
+            == 1
+        )
+        assert fake_gcs.objects["gs://my-bucket/corpus/index.json"] == index_bytes
+
+        # Standalone --backfill-items writes updated index.json without touching .dem.bz2.
+        assert (
+            collector.main(
+                [
+                    "--bucket",
+                    "gs://my-bucket",
+                    "--backfill-items",
+                    "--cache-dir",
+                    str(tmp_path),
+                ]
+            )
+            == 0
+        )
+        reloaded = gcs_mod.CorpusIndex.from_dict(
+            fake_gcs.read_json("gs://my-bucket/corpus/index.json")
+        )
+        assert reloaded.by_match_id[1001].item_keys == ("helm_of_the_hivemind",)
 
 
 class TestRunner:
@@ -852,3 +1274,56 @@ class TestRunner:
         assert "FileNotFoundError" in summary["batch_check_note"]
         assert (out_dir / "parity.json").exists()
         assert (out_dir / "report.txt").exists()
+
+    def test_report_includes_distinct_items(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        outcome = runner.MatchRunOutcome(
+            1001, "item-search", ("pro", "cm"), True, 1.0, 2.0, 50.0, False
+        )
+        no_items_report = runner.format_hardening_report([outcome], {}, entries=[_make_entry(1001)])
+        assert "distinct items" not in no_items_report
+
+        with_items_report = runner.format_hardening_report(
+            [outcome],
+            {},
+            entries=[_make_entry(1001, item_keys=("helm_of_the_hivemind", "skypiercer"))],
+        )
+        assert "10 distinct hero IDs | 2 distinct items |" in with_items_report
+
+        dem_bytes = b"offline-dem"
+        archive_bytes = bz2.compress(dem_bytes)
+        entry = _make_entry(
+            1001,
+            archive_bytes=archive_bytes,
+            dem_bytes=dem_bytes,
+            item_keys=("helm_of_the_hivemind", "skypiercer"),
+        )
+        corpus_dir = tmp_path / "corpus"
+        (corpus_dir / "matches").mkdir(parents=True)
+        (corpus_dir / "matches" / "1001.dem.bz2").write_bytes(archive_bytes)
+        (corpus_dir / "matches" / "1001.opendota.json").write_text(
+            json.dumps(_sample_opendota_payload(1001)), encoding="utf-8"
+        )
+        (corpus_dir / "index.json").write_text(
+            json.dumps(gcs_mod.CorpusIndex(matches=(entry,)).to_dict()),
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(gem, "parse", lambda _path: _sample_parsed_match(1001))
+
+        out_dir = tmp_path / "out-items"
+        rc = runner.main(
+            [
+                "--local-corpus-dir",
+                str(corpus_dir),
+                "--workers",
+                "1",
+                "--skip-api-checks",
+                "--out-dir",
+                str(out_dir),
+            ]
+        )
+        assert rc == 0
+        summary = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
+        assert summary["distinct_items"] == 2
+        assert "2 distinct items" in (out_dir / "report.txt").read_text(encoding="utf-8")
