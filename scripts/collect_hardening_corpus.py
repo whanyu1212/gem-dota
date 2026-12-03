@@ -13,6 +13,8 @@ Examples:
     uv run python scripts/collect_hardening_corpus.py --check-bucket
     uv run python scripts/collect_hardening_corpus.py --league 20208 --league-limit 35 \\
         --ranked-count 35 --turbo-count 3 --dry-run
+    uv run python scripts/collect_hardening_corpus.py --item helm_of_the_hivemind --item skypiercer \\
+        --item-limit 5 --dry-run
     uv run python scripts/collect_hardening_corpus.py --mirror-manifest
 """
 
@@ -22,14 +24,15 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -41,12 +44,14 @@ for _path in (SCRIPTS_DIR, REPO_ROOT / "src"):
         sys.path.insert(0, str(_path))
 
 from _hardening_gcs import (  # noqa: E402
+    DEFAULT_CACHE_DIR,
     CorpusEntry,
     CorpusIndex,
     GcsClient,
     GcsError,
     join_gcs_uri,
     load_corpus_index_from_gcs,
+    opendota_cache_valid,
     resolve_bucket,
 )
 from sync_opendota_fixtures import (  # noqa: E402
@@ -55,6 +60,7 @@ from sync_opendota_fixtures import (  # noqa: E402
     load_fixture_manifest,
 )
 
+from gem.catalog.items import ITEMS, item_key_by_id  # noqa: E402
 from gem.replays.fetch import _SSL_CONTEXT, _decompress_replay  # noqa: E402
 
 OPENDOTA_BASE = "https://api.opendota.com/api"
@@ -80,6 +86,7 @@ class CandidateMatch:
     hero_ids: tuple[int, ...]
     has_abandon: bool = False
     opendota_parsed: bool = True
+    item_keys: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,6 +183,97 @@ def payload_has_abandon(payload: dict[str, Any]) -> bool:
 def payload_is_parsed(payload: dict[str, Any]) -> bool:
     """Return whether OpenDota fully parsed the match (matches ``audit_opendota_parity``)."""
     return bool(payload.get("radiant_gold_adv"))
+
+
+_ITEM_KEY_RE = re.compile(r"[a-z0-9_]+")
+_PLAYER_SLOT_FIELDS: tuple[str, ...] = (
+    "item_0",
+    "item_1",
+    "item_2",
+    "item_3",
+    "item_4",
+    "item_5",
+    "backpack_0",
+    "backpack_1",
+    "backpack_2",
+    "item_neutral",
+    "item_neutral2",
+)
+
+
+def normalize_item_keys(raw_items: Sequence[str]) -> tuple[str, ...]:
+    """Validate and normalize item keys against the bundled item catalog.
+
+    Args:
+        raw_items: Item keys (with or without a leading ``item_`` prefix).
+
+    Returns:
+        Deduplicated canonical item keys in first-seen order.
+
+    Raises:
+        ValueError: If any key is empty, malformed, or absent from :data:`ITEMS`.
+    """
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for raw in raw_items:
+        key = raw.strip().lower().removeprefix("item_")
+        if not key or not _ITEM_KEY_RE.fullmatch(key) or key not in ITEMS:
+            raise ValueError(f"Unknown item key: {raw!r}")
+        if key not in seen:
+            seen.add(key)
+            normalized.append(key)
+    return tuple(normalized)
+
+
+def _positive_count(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value > 0
+    return bool(value)
+
+
+def payload_item_keys(payload: dict[str, Any]) -> tuple[str, ...]:
+    """Extract sorted unique item keys observed across all players in an OpenDota match.
+
+    Combines final inventory/backpack/neutral slots, ``purchase_log``,
+    ``purchase``, ``item_uses``, and ``neutral_item_history``.
+    """
+    found: set[str] = set()
+    for player in payload.get("players") or []:
+        if not isinstance(player, dict):
+            continue
+        for slot_field in _PLAYER_SLOT_FIELDS:
+            item_id = player.get(slot_field)
+            if isinstance(item_id, int) and not isinstance(item_id, bool) and item_id > 0:
+                resolved = item_key_by_id(item_id)
+                if resolved:
+                    found.add(resolved)
+        for entry in player.get("purchase_log") or []:
+            if isinstance(entry, dict):
+                raw_key = entry.get("key")
+                if isinstance(raw_key, str):
+                    cleaned = raw_key.strip().removeprefix("item_")
+                    if cleaned:
+                        found.add(cleaned)
+        for mapping_field in ("purchase", "item_uses"):
+            mapping = player.get(mapping_field)
+            if isinstance(mapping, dict):
+                for raw_key, count in mapping.items():
+                    if isinstance(raw_key, str) and _positive_count(count):
+                        cleaned = raw_key.strip().removeprefix("item_")
+                        if cleaned:
+                            found.add(cleaned)
+        for nh in player.get("neutral_item_history") or []:
+            if not isinstance(nh, dict):
+                continue
+            for nh_field in ("item_neutral", "item_neutral_enhancement"):
+                raw_val = nh.get(nh_field)
+                if isinstance(raw_val, str):
+                    cleaned = raw_val.strip().removeprefix("item_")
+                    if cleaned:
+                        found.add(cleaned)
+    return tuple(sorted(found))
 
 
 class OpenDotaClient:
@@ -417,6 +515,136 @@ class OpenDotaClient:
                     candidates.append(candidate)
         return candidates
 
+    def discover_item_matches(
+        self,
+        item_keys: Sequence[str],
+        *,
+        days: int = 14,
+        limit: int = 200,
+        min_duration: int = 0,
+    ) -> list[CandidateMatch]:
+        """Discover recent parsed pro matches containing any of ``item_keys``.
+
+        Checks ``purchase``, ``item_uses``, ``neutral_item_history``, and final
+        inventory/backpack/neutral item slots in OpenDota Explorer.
+
+        Args:
+            item_keys: Item keys (with or without ``item_`` prefix) to search for.
+            days: Lookback window in days (must be ``>= 1``).
+            limit: Maximum number of candidate rows to fetch (must be ``>= 1``).
+            min_duration: Optional minimum match duration in seconds.
+
+        Returns:
+            List of :class:`CandidateMatch` records ordered newest first, with
+            ``item_keys`` listing which requested items each match contains.
+        """
+        keys = normalize_item_keys(item_keys)
+        if not keys:
+            return []
+        if days < 1:
+            raise ValueError(f"days must be >= 1, got {days}")
+        if limit < 1:
+            raise ValueError(f"limit must be >= 1, got {limit}")
+
+        keys_sql = ", ".join(f"'{k}'" for k in keys)
+        id_to_key: dict[int, str] = {}
+        for k in keys:
+            item_id = ITEMS[k].get("id")
+            if isinstance(item_id, int) and not isinstance(item_id, bool):
+                id_to_key[item_id] = k
+
+        lateral_branches = [
+            f"SELECT k AS matched_item "
+            f"FROM unnest(ARRAY[{keys_sql}]) AS k "
+            f"WHERE (pm.purchase IS NOT NULL AND pm.purchase::jsonb ? k) "
+            f"OR (pm.item_uses IS NOT NULL AND pm.item_uses::jsonb ? k) "
+            f"OR EXISTS ("
+            f"SELECT 1 FROM unnest(COALESCE(pm.neutral_item_history, ARRAY[]::json[])) AS nh "
+            f"WHERE nh->>'item_neutral' = k OR nh->>'item_neutral_enhancement' = k"
+            f")"
+        ]
+        if id_to_key:
+            when_clauses = " ".join(
+                f"WHEN {int(item_id)} THEN '{item_key}'"
+                for item_id, item_key in sorted(id_to_key.items())
+            )
+            ids_csv = ", ".join(str(int(item_id)) for item_id in sorted(id_to_key))
+            lateral_branches.append(
+                f"SELECT CASE item_id {when_clauses} END AS matched_item "
+                f"FROM unnest(ARRAY["
+                f"pm.item_0, pm.item_1, pm.item_2, pm.item_3, pm.item_4, pm.item_5, "
+                f"pm.backpack_0, pm.backpack_1, pm.backpack_2, pm.item_neutral"
+                f"]) AS item_id "
+                f"WHERE item_id IN ({ids_csv})"
+            )
+        lateral_sql = " UNION ".join(lateral_branches)
+        duration_filter = f" AND m.duration >= {int(min_duration)}" if min_duration > 0 else ""
+
+        base_query = (
+            "SELECT m.match_id, m.duration, m.game_mode, m.lobby_type, m.version, m.start_time, "
+            "array_agg(DISTINCT pm.hero_id) AS hero_ids, "
+            "bool_or(COALESCE(pm.leaver_status, 0) >= 2) AS has_abandon, "
+            "array_agg(DISTINCT matched_item) FILTER (WHERE matched_item IS NOT NULL) "
+            "AS matched_items "
+            "FROM matches m "
+            "JOIN player_matches pm ON pm.match_id = m.match_id "
+            f"LEFT JOIN LATERAL ({lateral_sql}) mi ON TRUE "
+            f"WHERE m.start_time > EXTRACT(EPOCH FROM NOW() - INTERVAL '{int(days)} days') "
+            f"AND m.version IS NOT NULL{duration_filter} "
+            "GROUP BY m.match_id, m.duration, m.game_mode, m.lobby_type, m.version, m.start_time "
+            "HAVING COUNT(DISTINCT matched_item) > 0"
+        )
+        if len(keys) > 1:
+            per_item_limit = max(1, int(limit) // len(keys))
+            sql = (
+                f"WITH matched AS ({base_query}), "
+                "ranked AS ("
+                "SELECT match_id, "
+                "ROW_NUMBER() OVER (PARTITION BY item ORDER BY start_time DESC, match_id DESC) AS rn "
+                "FROM matched, unnest(matched_items) AS item"
+                ") "
+                "SELECT m.match_id, m.duration, m.game_mode, m.lobby_type, m.version, "
+                "m.hero_ids, m.has_abandon, m.matched_items "
+                "FROM matched m "
+                f"WHERE m.match_id IN (SELECT match_id FROM ranked WHERE rn <= {per_item_limit}) "
+                f"ORDER BY m.start_time DESC LIMIT {int(limit)}"
+            )
+        else:
+            sql = f"{base_query} ORDER BY m.start_time DESC LIMIT {int(limit)}"
+        rows = self.explorer_query(sql)
+        candidates: list[CandidateMatch] = []
+        for row in rows:
+            match_id = row.get("match_id")
+            if not isinstance(match_id, int):
+                continue
+            heroes = tuple(
+                int(h) for h in (row.get("hero_ids") or []) if isinstance(h, int) and h > 0
+            )
+            matched_items = tuple(
+                sorted(
+                    {
+                        item
+                        for item in (row.get("matched_items") or [])
+                        if isinstance(item, str) and item
+                    }
+                )
+            )
+            candidates.append(
+                CandidateMatch(
+                    match_id=match_id,
+                    source="item-search",
+                    tags=("pro", "cm") if row.get("game_mode") == 2 else ("pro",),
+                    duration=row.get("duration"),
+                    lobby_type=row.get("lobby_type"),
+                    game_mode=row.get("game_mode"),
+                    hero_ids=heroes,
+                    has_abandon=bool(row.get("has_abandon", False)),
+                    opendota_parsed=True,
+                    item_keys=matched_items,
+                )
+            )
+        return candidates
+
 
 def select_diverse_candidates(
     candidates: Sequence[CandidateMatch],
@@ -425,8 +653,11 @@ def select_diverse_candidates(
     existing_match_ids: set[int] | frozenset[int] = frozenset(),
     covered_heroes: set[int] | frozenset[int] = frozenset(),
     include_extremes: bool = True,
+    target_items: set[str] | frozenset[str] = frozenset(),
+    existing_item_counts: Mapping[str, int] | None = None,
+    min_item_matches: int = 1,
 ) -> list[CandidateMatch]:
-    """Select up to ``limit`` candidates maximizing distinct hero and edge-case coverage.
+    """Select up to ``limit`` candidates maximizing distinct hero, item, and edge-case coverage.
 
     Args:
         candidates: Candidate pool to select from.
@@ -435,10 +666,15 @@ def select_diverse_candidates(
         covered_heroes: Hero IDs already covered by existing corpus matches.
         include_extremes: When ``True`` and ``limit >= 3``, reserve initial slots for
             one shortest match, one longest match, and one abandon match when present.
+        target_items: Optional target item keys to prioritize covering first.
+        existing_item_counts: Current corpus match counts per item key.
+        min_item_matches: Target minimum corpus matches per item in ``target_items``.
 
     Returns:
         Selected :class:`CandidateMatch` items in selection order.
     """
+    if min_item_matches < 1:
+        raise ValueError(f"min_item_matches must be >= 1, got {min_item_matches}")
     if limit <= 0:
         return []
 
@@ -454,11 +690,14 @@ def select_diverse_candidates(
 
     chosen: list[CandidateMatch] = []
     seen_heroes = set(covered_heroes)
+    item_counts: dict[str, int] = dict(existing_item_counts or {})
 
     def take(item: CandidateMatch) -> None:
         chosen.append(item)
         remaining.remove(item)
         seen_heroes.update(h for h in item.hero_ids if h > 0)
+        for item_key in set(item.item_keys):
+            item_counts[item_key] = item_counts.get(item_key, 0) + 1
 
     if include_extremes and limit >= 3:
         dated = [c for c in remaining if c.duration is not None]
@@ -480,15 +719,29 @@ def select_diverse_candidates(
                 )
             )
 
+    def needed_item_gain(candidate: CandidateMatch) -> int:
+        if not target_items:
+            return 0
+        return len(
+            {
+                item_key
+                for item_key in candidate.item_keys
+                if item_key in target_items and item_counts.get(item_key, 0) < min_item_matches
+            }
+        )
+
     while remaining and len(chosen) < limit:
         best = max(
             remaining,
             key=lambda c: (
+                needed_item_gain(c),
                 len({h for h in c.hero_ids if h > 0} - seen_heroes),
                 -(c.duration if c.duration is not None else 10**9),
                 -c.match_id,
             ),
         )
+        if target_items and needed_item_gain(best) == 0:
+            break
         take(best)
 
     return chosen
@@ -605,6 +858,7 @@ def collect_match(
         opendota_parsed=payload_is_parsed(payload),
         fetched_at=utc_now_iso(),
         note=note,
+        item_keys=payload_item_keys(payload),
     )
     return CollectionOutcome(
         match_id,
@@ -705,10 +959,62 @@ def mirror_manifest_fixtures(
     return outcomes
 
 
+def backfill_index_items(
+    *,
+    index: CorpusIndex,
+    bucket_uri: str,
+    gcs: GcsClient,
+    cache_dir: Path = DEFAULT_CACHE_DIR,
+    force: bool = False,
+    dry_run: bool = False,
+) -> tuple[CorpusIndex, int]:
+    """Populate ``item_keys`` on existing corpus entries from cached or GCS OpenDota JSONs.
+
+    Never touches or downloads ``.dem.bz2`` replay archives.
+
+    Args:
+        index: Current :class:`CorpusIndex`.
+        bucket_uri: Normalized GCS bucket or prefix URI.
+        gcs: Active :class:`GcsClient`.
+        cache_dir: Local corpus cache root containing ``corpus/matches/*.opendota.json``.
+        force: Recompute ``item_keys`` even when an entry already lists items.
+        dry_run: Compute updates without writing ``corpus/index.json`` to GCS.
+
+    Returns:
+        Tuple of ``(updated_index, updated_count)``.
+    """
+    updated_index = index
+    updated_count = 0
+    for entry in index.matches:
+        if entry.item_keys and not force:
+            continue
+        local_od = cache_dir / "corpus" / entry.opendota_object
+        payload: Any = None
+        if opendota_cache_valid(local_od, entry):
+            try:
+                payload = json.loads(local_od.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                payload = None
+        if payload is None:
+            payload = gcs.read_json(join_gcs_uri(bucket_uri, "corpus", entry.opendota_object))
+        if not isinstance(payload, dict):
+            continue
+        keys = payload_item_keys(payload)
+        if keys != entry.item_keys:
+            updated_index = updated_index.upsert(replace(entry, item_keys=keys))
+            updated_count += 1
+    if updated_count > 0 and not dry_run:
+        index_uri = join_gcs_uri(bucket_uri, "corpus", "index.json")
+        gcs.write_json(index_uri, updated_index.to_dict())
+    return updated_index, updated_count
+
+
 def _format_plan(
     selected: Sequence[CandidateMatch],
     *,
     existing_heroes: set[int],
+    target_items: Sequence[str] = (),
+    existing_item_counts: Mapping[str, int] | None = None,
 ) -> str:
     added_heroes = {h for item in selected for h in item.hero_ids if h > 0} - existing_heroes
     by_source: dict[str, int] = {}
@@ -720,10 +1026,22 @@ def _format_plan(
         f"Hero coverage: {len(existing_heroes)} existing -> "
         f"{len(existing_heroes | added_heroes)} (+{len(added_heroes)} new)",
     ]
+    if target_items:
+        before = dict(existing_item_counts or {})
+        after = dict(before)
+        for item in selected:
+            for item_key in set(item.item_keys):
+                after[item_key] = after.get(item_key, 0) + 1
+        item_parts = [
+            f"{item_key} {before.get(item_key, 0)}->{after.get(item_key, 0)}"
+            for item_key in target_items
+        ]
+        lines.append(f"Target item coverage: {', '.join(item_parts)}")
     for item in selected:
         dur = f"{item.duration // 60}m" if item.duration is not None else "?m"
         tags = ",".join(item.tags)
-        lines.append(f"  {item.match_id}  {item.source:14s}  {dur:>4s}  [{tags}]")
+        suffix = f"  items={','.join(item.item_keys)}" if item.item_keys else ""
+        lines.append(f"  {item.match_id}  {item.source:14s}  {dur:>4s}  [{tags}]{suffix}")
     return "\n".join(lines)
 
 
@@ -752,6 +1070,42 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=int,
         default=35,
         help="Max matches to select per --league (default: 35).",
+    )
+    parser.add_argument(
+        "--item",
+        dest="item_keys",
+        action="append",
+        default=[],
+        help="Target item key to discover parsed pro matches for (repeatable, e.g. helm_of_the_hivemind).",
+    )
+    parser.add_argument(
+        "--item-limit",
+        type=int,
+        default=10,
+        help="Max matches to select from --item discovery (default: 10).",
+    )
+    parser.add_argument(
+        "--item-days",
+        type=int,
+        default=14,
+        help="Lookback window in days for --item discovery (default: 14).",
+    )
+    parser.add_argument(
+        "--min-item-matches",
+        type=int,
+        default=1,
+        help="Target minimum corpus matches per --item during selection (default: 1).",
+    )
+    parser.add_argument(
+        "--backfill-items",
+        action="store_true",
+        help="Populate item_keys on existing corpus/index.json entries from OpenDota JSONs.",
+    )
+    parser.add_argument(
+        "--cache-dir",
+        type=Path,
+        default=DEFAULT_CACHE_DIR,
+        help=f"Local cache directory for OpenDota JSON lookups (default: {DEFAULT_CACHE_DIR}).",
     )
     parser.add_argument(
         "--ranked-count",
@@ -850,6 +1204,29 @@ def _select_requested_candidates(
     for league_id in args.league_ids:
         extend_from(opendota.discover_league_matches(league_id), limit=args.league_limit)
 
+    if args.item_keys:
+        normalized_items = normalize_item_keys(args.item_keys)
+        existing_item_counts = {} if args.force else index.item_key_counts()
+        needed_items = [
+            item_key
+            for item_key in normalized_items
+            if existing_item_counts.get(item_key, 0) < args.min_item_matches
+        ]
+        if needed_items:
+            item_pool = opendota.discover_item_matches(needed_items, days=args.item_days)
+            picked = select_diverse_candidates(
+                item_pool,
+                limit=args.item_limit,
+                existing_match_ids=existing_ids | {c.match_id for c in selected},
+                covered_heroes=covered_heroes,
+                include_extremes=False,
+                target_items=set(needed_items),
+                existing_item_counts=existing_item_counts,
+                min_item_matches=args.min_item_matches,
+            )
+            selected.extend(picked)
+            covered_heroes.update(h for c in picked for h in c.hero_ids if h > 0)
+
     if args.ranked_count > 0 or args.turbo_count > 0:
         pub_pool = opendota.discover_parsed_public_matches(
             pages=args.parsed_pages,
@@ -887,6 +1264,14 @@ def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for collecting and mirroring GCS hardening replays."""
     args = parse_args(argv)
     try:
+        target_items = normalize_item_keys(args.item_keys) if args.item_keys else ()
+        if args.item_keys:
+            if args.item_days < 1:
+                raise ValueError(f"--item-days must be >= 1, got {args.item_days}")
+            if args.item_limit < 1:
+                raise ValueError(f"--item-limit must be >= 1, got {args.item_limit}")
+            if args.min_item_matches < 1:
+                raise ValueError(f"--min-item-matches must be >= 1, got {args.min_item_matches}")
         bucket_uri = resolve_bucket(args.bucket)
         gcs = GcsClient()
         bucket_info = gcs.check_access(bucket_uri)
@@ -921,13 +1306,18 @@ def main(argv: list[str] | None = None) -> int:
             exit_code = 1
 
     wants_corpus = bool(
-        args.league_ids or args.ranked_count > 0 or args.turbo_count > 0 or args.match_ids
+        args.league_ids
+        or args.item_keys
+        or args.ranked_count > 0
+        or args.turbo_count > 0
+        or args.match_ids
     )
-    if not wants_corpus:
+    wants_backfill = bool(args.backfill_items)
+    if not wants_corpus and not wants_backfill:
         if not args.mirror_manifest:
             print(
-                "Nothing to collect. Pass --league, --ranked-count, --turbo-count, "
-                "--match, --mirror-manifest, or --check-bucket.",
+                "Nothing to collect. Pass --league, --item, --ranked-count, --turbo-count, "
+                "--match, --backfill-items, --mirror-manifest, or --check-bucket.",
                 file=sys.stderr,
             )
             return 1
@@ -935,16 +1325,37 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         index = load_corpus_index_from_gcs(gcs, bucket_uri)
+        if wants_backfill:
+            index, backfilled_count = backfill_index_items(
+                index=index,
+                bucket_uri=bucket_uri,
+                gcs=gcs,
+                cache_dir=args.cache_dir,
+                force=args.force,
+                dry_run=args.dry_run,
+            )
+            action = "would update" if args.dry_run else "updated"
+            print(f"BACKFILL: {action} item_keys on {backfilled_count} match(es)", flush=True)
+        if not wants_corpus:
+            return exit_code
         opendota = OpenDotaClient(
             api_key=args.opendota_api_key,
             request_delay=args.request_delay,
         )
         selected = _select_requested_candidates(args, opendota=opendota, index=index)
-    except (GcsError, ValueError, OpenDotaApiError) as exc:
+    except (GcsError, ValueError, OpenDotaApiError, OSError, json.JSONDecodeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 
-    print(_format_plan(selected, existing_heroes=index.covered_hero_ids()), flush=True)
+    print(
+        _format_plan(
+            selected,
+            existing_heroes=index.covered_hero_ids(),
+            target_items=target_items,
+            existing_item_counts=index.item_key_counts(),
+        ),
+        flush=True,
+    )
     if args.dry_run:
         return exit_code
 

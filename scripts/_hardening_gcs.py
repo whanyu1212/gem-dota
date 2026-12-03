@@ -271,6 +271,7 @@ class CorpusEntry:
     opendota_size_bytes: int | None = None
     opendota_sha256: str | None = None
     note: str | None = None
+    item_keys: tuple[str, ...] = ()
 
     @property
     def parity_eligible(self) -> bool:
@@ -300,6 +301,7 @@ class CorpusEntry:
             "opendota_parsed": self.opendota_parsed,
             "fetched_at": self.fetched_at,
             "note": self.note,
+            "item_keys": list(self.item_keys),
         }
 
     @classmethod
@@ -357,6 +359,13 @@ class CorpusEntry:
             raise CorpusIndexError(
                 f"Match {match_id}: opendota_sha256 must be a non-empty string or null"
             )
+        raw_items = raw.get("item_keys", [])
+        if not isinstance(raw_items, list) or not all(
+            isinstance(item, str) and item for item in raw_items
+        ):
+            raise CorpusIndexError(
+                f"Match {match_id}: item_keys must be a list of non-empty strings"
+            )
         return cls(
             match_id=match_id,
             source=raw["source"],
@@ -378,6 +387,7 @@ class CorpusEntry:
             opendota_parsed=bool(raw.get("opendota_parsed", False)),
             fetched_at=raw["fetched_at"],
             note=raw.get("note"),
+            item_keys=tuple(sorted(set(raw_items))),
         )
 
 
@@ -396,6 +406,18 @@ class CorpusIndex:
     def covered_hero_ids(self) -> set[int]:
         """Return all non-zero hero IDs represented across the corpus."""
         return {hero_id for entry in self.matches for hero_id in entry.hero_ids if hero_id > 0}
+
+    def covered_item_keys(self) -> set[str]:
+        """Return all item keys recorded across the corpus."""
+        return {item for entry in self.matches for item in entry.item_keys}
+
+    def item_key_counts(self) -> dict[str, int]:
+        """Return the number of corpus matches recording each item key."""
+        counts: dict[str, int] = {}
+        for entry in self.matches:
+            for item in set(entry.item_keys):
+                counts[item] = counts.get(item, 0) + 1
+        return counts
 
     def upsert(self, entry: CorpusEntry) -> CorpusIndex:
         """Return a new index with ``entry`` inserted or replaced, sorted by ``match_id``."""
@@ -482,6 +504,26 @@ class CorpusIndex:
             raise CorpusIndexError("Corpus index contains duplicate match_id values")
         ordered = tuple(sorted(entries, key=lambda entry: entry.match_id))
         return cls(matches=ordered, schema_version=CORPUS_INDEX_SCHEMA_VERSION)
+
+
+def opendota_cache_valid(opendota_path: Path, entry: CorpusEntry) -> bool:
+    """Return whether a cached ``<match_id>.opendota.json`` matches ``entry``."""
+    if not opendota_path.is_file():
+        return False
+    if (
+        entry.opendota_size_bytes is not None
+        and opendota_path.stat().st_size != entry.opendota_size_bytes
+    ):
+        return False
+    if entry.opendota_sha256 is not None:
+        return file_sha256(opendota_path) == entry.opendota_sha256
+    try:
+        payload = json.loads(opendota_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    if entry.opendota_parsed:
+        return isinstance(payload, dict) and bool(payload.get("radiant_gold_adv"))
+    return isinstance(payload, dict)
 
 
 def load_corpus_index_from_gcs(client: GcsClient, bucket_uri: str) -> CorpusIndex:

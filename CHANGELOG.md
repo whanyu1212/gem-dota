@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Item-targeted discovery and coverage tracking for the GCS hardening corpus**:
+  `scripts/collect_hardening_corpus.py` adds `--item`, `--item-limit`,
+  `--item-days`, and `--min-item-matches` for OpenDota Explorer item discovery
+  (partitioned across requested items with greedy set-cover selection), plus
+  `--backfill-items` to populate `item_keys` on existing `corpus/index.json`
+  entries from OpenDota JSONs without downloading `.dem.bz2` archives.
+  `scripts/run_hardening_corpus.py` reports `distinct_items` in the sweep
+  summary and `summary.json`.
+
 ## [0.15.0] - 2026-11-25
 
 Full patch 7.42 support and broad pro + ranked-pub hardening. Bundled constants,

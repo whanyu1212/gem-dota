@@ -53,6 +53,7 @@ from _hardening_gcs import (  # noqa: E402
     file_sha256,
     join_gcs_uri,
     load_corpus_index_from_gcs,
+    opendota_cache_valid,
     resolve_bucket,
 )
 
@@ -179,27 +180,6 @@ def check_match_invariants(match: ParsedMatch, entry: CorpusEntry) -> list[str]:
     return issues
 
 
-def _opendota_cache_valid(opendota_path: Path, entry: CorpusEntry) -> bool:
-    if not opendota_path.is_file():
-        return False
-    if (
-        entry.opendota_size_bytes is not None
-        and opendota_path.stat().st_size != entry.opendota_size_bytes
-    ):
-        return False
-    if entry.opendota_sha256 is not None:
-        return file_sha256(opendota_path) == entry.opendota_sha256
-    # Legacy index entries lack opendota_sha256; refresh if the index expects a
-    # parsed OpenDota payload while the cached JSON is unparsed or unreadable.
-    if entry.opendota_parsed:
-        try:
-            payload = json.loads(opendota_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return False
-        return isinstance(payload, dict) and bool(payload.get("radiant_gold_adv"))
-    return True
-
-
 def sync_corpus_entry(
     entry: CorpusEntry,
     *,
@@ -246,7 +226,7 @@ def sync_corpus_entry(
                 f"(expected {entry.archive_sha256}, got {actual_sha})"
             )
 
-    if not _opendota_cache_valid(opendota_path, entry):
+    if not opendota_cache_valid(opendota_path, entry):
         if gcs is None or bucket_uri is None:
             raise RuntimeError(
                 f"Match {entry.match_id}: OpenDota JSON missing or stale at {opendota_path}"
@@ -528,13 +508,15 @@ def format_hardening_report(
     failed = [o for o in outcomes if not o.ok]
     parity_count = sum(1 for o in outcomes if o.parity_audited)
     distinct_heroes = len({h for e in entries for h in e.hero_ids if h > 0})
+    distinct_items = len({k for e in entries for k in e.item_keys})
     total_parse_s = sum(o.parse_seconds for o in outcomes)
     max_rss_mb = max((o.peak_rss_mb for o in outcomes), default=0.0)
 
+    item_coverage = f" | {distinct_items} distinct items" if distinct_items > 0 else ""
     lines = [
         f"Hardening sweep: {passed}/{len(outcomes)} matches passed, "
         f"{len(failed)} failed, {parity_count} audited for OpenDota parity",
-        f"Coverage: {distinct_heroes} distinct hero IDs | "
+        f"Coverage: {distinct_heroes} distinct hero IDs{item_coverage} | "
         f"Cumulative parse time: {total_parse_s:.1f}s | Peak worker RSS: {max_rss_mb:.1f} MB",
     ]
     if batch_note:
@@ -872,6 +854,7 @@ def main(argv: list[str] | None = None) -> int:
         "matches_failed": sum(1 for o in outcomes if not o.ok),
         "parity_audited": sum(1 for o in outcomes if o.parity_audited),
         "distinct_heroes": len({h for e in selected for h in e.hero_ids if h > 0}),
+        "distinct_items": len({k for e in selected for k in e.item_keys}),
         "batch_check_ok": batch_ok,
         "batch_check_note": batch_note,
         "outcomes": [o.to_summary_dict() for o in outcomes],
