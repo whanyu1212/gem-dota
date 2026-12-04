@@ -781,7 +781,7 @@ Expand any message to inspect all fields.
 </details>
 
 <details>
-<summary><code>CDOTAUserMsg_UnitEvent.Speech</code> — fields: 8; oneofs: 0; nested messages: 0; nested enums: 0</summary>
+<summary><code>CDOTAUserMsg_UnitEvent.Speech</code> — fields: 9; oneofs: 0; nested messages: 0; nested enums: 0</summary>
 
 - Parent: `CDOTAUserMsg_UnitEvent`
 - Oneofs: *(none)*
@@ -796,6 +796,7 @@ Expand any message to inspect all fields.
 | 7 | `flags` | `uint32` | `optional` |  |  |
 | 8 | `response_type` | `int32` | `optional` |  |  |
 | 9 | `speech_target_entity_index` | `int32` | `optional` |  |  |
+| 10 | `second_speech_target_entity_index` | `int32` | `optional` |  |  |
 
 </details>
 

@@ -4,7 +4,7 @@
 
 - Module: `econ_gcmessages_pb2`
 - Imports: **5**
-- Messages: **145** (top-level: 123)
+- Messages: **144** (top-level: 122)
 - Enums: **16** (top-level: 2)
 
 ## Imports
@@ -470,20 +470,6 @@ Expand any message to inspect all fields.
 |---:|---|---|---|---|---|
 | 1 | `item_def_index` | `uint32` | `optional` |  | boxed_type = "item_definition_index_t" |
 | 2 | `accountid` | `uint32` | `optional` |  |  |
-
-</details>
-
-<details>
-<summary><code>CMsgGCToGCUnlockCrate</code> — fields: 3; oneofs: 0; nested messages: 0; nested enums: 0</summary>
-
-- Parent: *(top-level)*
-- Oneofs: *(none)*
-
-| Tag | Field | Type | Label | Oneof | Notes |
-|---:|---|---|---|---|---|
-| 1 | `account_id` | `uint32` | `optional` |  |  |
-| 2 | `crate_item_id` | `uint64` | `optional` |  | boxed_type = "itemid_t" |
-| 3 | `key_item_id` | `uint64` | `optional` |  | boxed_type = "itemid_t" |
 
 </details>
 
@@ -2006,7 +1992,7 @@ Expand any message to inspect all fields.
 Expand any enum to inspect all values.
 
 <details>
-<summary><code>EGCItemMsg</code> — values: 136</summary>
+<summary><code>EGCItemMsg</code> — values: 135</summary>
 
 - Parent: *(top-level)*
 
@@ -2090,7 +2076,6 @@ Expand any enum to inspect all values.
 | `k_EMsgGCToGCRefreshSOCache` | 2549 |
 | `k_EMsgGCToGCGrantAccountRolledItems` | 2554 |
 | `k_EMsgGCToGCGrantSelfMadeItemToAccount` | 2555 |
-| `k_EMsgGCToGCUnlockCrate` | 2556 |
 | `k_EMsgGCStatueCraft` | 2561 |
 | `k_EMsgGCRedeemCode` | 2562 |
 | `k_EMsgGCRedeemCodeResponse` | 2563 |
@@ -2225,7 +2210,7 @@ Expand any enum to inspect all values.
 </details>
 
 <details>
-<summary><code>CMsgDevNewItemRequestResponse.EResponse</code> — values: 8</summary>
+<summary><code>CMsgDevNewItemRequestResponse.EResponse</code> — values: 9</summary>
 
 - Parent: `CMsgDevNewItemRequestResponse`
 
@@ -2239,6 +2224,7 @@ Expand any enum to inspect all values.
 | `k_eNotAllowed` | 5 |
 | `k_eUnknownItemDef` | 6 |
 | `k_eItemDefNotAllowed` | 7 |
+| `k_eItemDefExpired` | 8 |
 
 </details>
 
