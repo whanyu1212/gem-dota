@@ -44,8 +44,9 @@ import os
 import re
 
 version = os.environ["VERSION"]
-path = Path("pyproject.toml")
-text = path.read_text(encoding="utf-8")
+
+pyproject = Path("pyproject.toml")
+text = pyproject.read_text(encoding="utf-8")
 new_text, n = re.subn(
     r'^version = ".*"$',
     f'version = "{version}"',
@@ -55,11 +56,33 @@ new_text, n = re.subn(
 )
 if n != 1:
     raise SystemExit("Could not find exactly one version line in pyproject.toml")
-path.write_text(new_text, encoding="utf-8")
+pyproject.write_text(new_text, encoding="utf-8")
 print(f"Updated pyproject.toml version -> {version}")
+
+cargo_toml = Path("Cargo.toml")
+if cargo_toml.exists():
+    cargo_text = cargo_toml.read_text(encoding="utf-8")
+    new_cargo_text, cn = re.subn(
+        r'(\[workspace\.package\]\n(?:[^\[]*\n)*?version = ")[^"]*(")',
+        rf'\g<1>{version}\2',
+        cargo_text,
+        count=1,
+    )
+    if cn != 1:
+        raise SystemExit("Could not find [workspace.package] version line in Cargo.toml")
+    cargo_toml.write_text(new_cargo_text, encoding="utf-8")
+    print(f"Updated Cargo.toml workspace version -> {version}")
 PY
 
 uv lock
+
+if [[ -f "Cargo.toml" ]]; then
+  if ! command -v cargo >/dev/null 2>&1; then
+    echo "Error: Cargo.toml exists but cargo is not installed to update Cargo.lock."
+    exit 1
+  fi
+  cargo update --workspace --offline
+fi
 
 echo "Running quick checks..."
 uv run ruff check src tests examples scripts
@@ -69,7 +92,11 @@ uv run pytest tests/ -m "not integration" -q
 echo "Building dist artifacts..."
 uv build
 
-git add pyproject.toml CHANGELOG.md uv.lock
+RELEASE_FILES=(pyproject.toml CHANGELOG.md uv.lock)
+if [[ -f "Cargo.toml" ]]; then
+  RELEASE_FILES+=(Cargo.toml Cargo.lock)
+fi
+git add "${RELEASE_FILES[@]}"
 git commit -m "chore(release): v$VERSION"
 git tag "v$VERSION"
 
