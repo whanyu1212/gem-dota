@@ -1,10 +1,10 @@
 # usermessages.proto
 
-**Not used by gem**: nothing in this file is needed to parse a replay. See [the map of all 84 files](../proto-files.md#the-map-all-84-files) for what it belongs to.
+**Used by gem**: gem decodes messages from this file. See [The Proto Files gem Uses](../proto-files.md) for what it reads and why.
 
 - Module: `usermessages_pb2`
 - Imports: **2**
-- Messages: **111** (top-level: 57)
+- Messages: **112** (top-level: 57)
 - Enums: **7** (top-level: 5)
 
 ## Imports
@@ -497,7 +497,7 @@ Expand any message to inspect all fields.
 </details>
 
 <details>
-<summary><code>CUserMsg_ParticleManager</code> — fields: 44; oneofs: 0; nested messages: 42; nested enums: 0</summary>
+<summary><code>CUserMsg_ParticleManager</code> — fields: 45; oneofs: 0; nested messages: 43; nested enums: 0</summary>
 
 - Parent: *(top-level)*
 - Oneofs: *(none)*
@@ -548,6 +548,7 @@ Expand any message to inspect all fields.
 | 43 | `create_smoke_grid` | `.CUserMsg_ParticleManager.CreateSmokeGrid` | `optional` |  |  |
 | 44 | `set_override_texture` | `.CUserMsg_ParticleManager.SetOverrideTexture` | `optional` |  |  |
 | 45 | `set_control_point_client_snapshot` | `.CUserMsg_ParticleManager.SetControlPointClientSnapshot` | `optional` |  |  |
+| 46 | `add_transformed_instance` | `.CUserMsg_ParticleManager.AddTransformedInstance` | `optional` |  |  |
 
 </details>
 
@@ -879,6 +880,18 @@ Expand any message to inspect all fields.
 |---:|---|---|---|---|---|
 | 1 | `control_point` | `int32` | `optional` |  |  |
 | 2 | `snapshot_name` | `string` | `optional` |  |  |
+
+</details>
+
+<details>
+<summary><code>CUserMsg_ParticleManager.AddTransformedInstance</code> — fields: 1; oneofs: 0; nested messages: 0; nested enums: 0</summary>
+
+- Parent: `CUserMsg_ParticleManager`
+- Oneofs: *(none)*
+
+| Tag | Field | Type | Label | Oneof | Notes |
+|---:|---|---|---|---|---|
+| 1 | `transform` | `.CMsgTransform` | `optional` |  |  |
 
 </details>
 
@@ -1769,7 +1782,7 @@ Expand any enum to inspect all values.
 </details>
 
 <details>
-<summary><code>PARTICLE_MESSAGE</code> — values: 43</summary>
+<summary><code>PARTICLE_MESSAGE</code> — values: 44</summary>
 
 - Parent: *(top-level)*
 
@@ -1818,6 +1831,7 @@ Expand any enum to inspect all values.
 | `GAME_PARTICLE_MANAGER_EVENT_CREATE_SMOKE_GRID` | 40 |
 | `GAME_PARTICLE_MANAGER_EVENT_SET_OVERRIDE_TEXTURE` | 41 |
 | `GAME_PARTICLE_MANAGER_EVENT_SET_CONTROL_POINT_CLIENT_SNAPSHOT` | 42 |
+| `GAME_PARTICLE_MANAGER_EVENT_ADD_TRANSFORMED_INSTANCE` | 43 |
 
 </details>
 

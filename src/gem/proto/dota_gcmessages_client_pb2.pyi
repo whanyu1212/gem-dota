@@ -282,6 +282,7 @@ class CMsgDOTAPopup(_message.Message):
         CREATE_LOBBY_FAILED_TOO_MUCH_PLAYTIME: _ClassVar[CMsgDOTAPopup.PopupID]
         CUSTOM_GAME_TOO_FEW_GAMES: _ClassVar[CMsgDOTAPopup.PopupID]
         COMM_SCORE_TOO_LOW: _ClassVar[CMsgDOTAPopup.PopupID]
+        NO_SERVERS_AVAILABLE: _ClassVar[CMsgDOTAPopup.PopupID]
     NONE: CMsgDOTAPopup.PopupID
     KICKED_FROM_LOBBY: CMsgDOTAPopup.PopupID
     KICKED_FROM_PARTY: CMsgDOTAPopup.PopupID
@@ -345,6 +346,7 @@ class CMsgDOTAPopup(_message.Message):
     CREATE_LOBBY_FAILED_TOO_MUCH_PLAYTIME: CMsgDOTAPopup.PopupID
     CUSTOM_GAME_TOO_FEW_GAMES: CMsgDOTAPopup.PopupID
     COMM_SCORE_TOO_LOW: CMsgDOTAPopup.PopupID
+    NO_SERVERS_AVAILABLE: CMsgDOTAPopup.PopupID
     ID_FIELD_NUMBER: _ClassVar[int]
     CUSTOM_TEXT_FIELD_NUMBER: _ClassVar[int]
     INT_DATA_FIELD_NUMBER: _ClassVar[int]
@@ -681,14 +683,18 @@ class CMsgDOTAMatchmakingStatsRequest(_message.Message):
     def __init__(self) -> None: ...
 
 class CMsgDOTAMatchmakingStatsResponse(_message.Message):
-    __slots__ = ("matchgroups_version", "legacy_searching_players_by_group_source2", "match_groups")
+    __slots__ = ("matchgroups_version", "legacy_searching_players_by_group_source2", "match_groups", "experimental_event_games_remaining", "experimental_event_matchmaking_end_time")
     MATCHGROUPS_VERSION_FIELD_NUMBER: _ClassVar[int]
     LEGACY_SEARCHING_PLAYERS_BY_GROUP_SOURCE2_FIELD_NUMBER: _ClassVar[int]
     MATCH_GROUPS_FIELD_NUMBER: _ClassVar[int]
+    EXPERIMENTAL_EVENT_GAMES_REMAINING_FIELD_NUMBER: _ClassVar[int]
+    EXPERIMENTAL_EVENT_MATCHMAKING_END_TIME_FIELD_NUMBER: _ClassVar[int]
     matchgroups_version: int
     legacy_searching_players_by_group_source2: _containers.RepeatedScalarFieldContainer[int]
     match_groups: _containers.RepeatedCompositeFieldContainer[CMsgMatchmakingMatchGroupInfo]
-    def __init__(self, matchgroups_version: _Optional[int] = ..., legacy_searching_players_by_group_source2: _Optional[_Iterable[int]] = ..., match_groups: _Optional[_Iterable[_Union[CMsgMatchmakingMatchGroupInfo, _Mapping]]] = ...) -> None: ...
+    experimental_event_games_remaining: int
+    experimental_event_matchmaking_end_time: int
+    def __init__(self, matchgroups_version: _Optional[int] = ..., legacy_searching_players_by_group_source2: _Optional[_Iterable[int]] = ..., match_groups: _Optional[_Iterable[_Union[CMsgMatchmakingMatchGroupInfo, _Mapping]]] = ..., experimental_event_games_remaining: _Optional[int] = ..., experimental_event_matchmaking_end_time: _Optional[int] = ...) -> None: ...
 
 class CMsgDOTAUpdateMatchmakingStats(_message.Message):
     __slots__ = ("stats",)
@@ -4718,6 +4724,142 @@ class CMsgClientToGCPurchaseLabyrinthBlessingsResponse(_message.Message):
     result: CMsgClientToGCPurchaseLabyrinthBlessingsResponse.EResponse
     def __init__(self, result: _Optional[_Union[CMsgClientToGCPurchaseLabyrinthBlessingsResponse.EResponse, str]] = ...) -> None: ...
 
+class CMsgDarkCarnivalActivatedBlessings(_message.Message):
+    __slots__ = ("blessing_ids",)
+    BLESSING_IDS_FIELD_NUMBER: _ClassVar[int]
+    blessing_ids: _containers.RepeatedScalarFieldContainer[int]
+    def __init__(self, blessing_ids: _Optional[_Iterable[int]] = ...) -> None: ...
+
+class CMsgClientToGCDarkCarnivalPurchaseBlessingLevel(_message.Message):
+    __slots__ = ("current_level", "num_levels")
+    CURRENT_LEVEL_FIELD_NUMBER: _ClassVar[int]
+    NUM_LEVELS_FIELD_NUMBER: _ClassVar[int]
+    current_level: int
+    num_levels: int
+    def __init__(self, current_level: _Optional[int] = ..., num_levels: _Optional[int] = ...) -> None: ...
+
+class CMsgClientToGCDarkCarnivalPurchaseBlessingLevelResponse(_message.Message):
+    __slots__ = ("result", "blessing_level")
+    class EResponse(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        k_eInternalError: _ClassVar[CMsgClientToGCDarkCarnivalPurchaseBlessingLevelResponse.EResponse]
+        k_eSuccess: _ClassVar[CMsgClientToGCDarkCarnivalPurchaseBlessingLevelResponse.EResponse]
+        k_eNotEnoughCurrency: _ClassVar[CMsgClientToGCDarkCarnivalPurchaseBlessingLevelResponse.EResponse]
+        k_eMaxLevel: _ClassVar[CMsgClientToGCDarkCarnivalPurchaseBlessingLevelResponse.EResponse]
+        k_eLevelMismatch: _ClassVar[CMsgClientToGCDarkCarnivalPurchaseBlessingLevelResponse.EResponse]
+        k_eTimeout: _ClassVar[CMsgClientToGCDarkCarnivalPurchaseBlessingLevelResponse.EResponse]
+        k_eNotAllowed: _ClassVar[CMsgClientToGCDarkCarnivalPurchaseBlessingLevelResponse.EResponse]
+    k_eInternalError: CMsgClientToGCDarkCarnivalPurchaseBlessingLevelResponse.EResponse
+    k_eSuccess: CMsgClientToGCDarkCarnivalPurchaseBlessingLevelResponse.EResponse
+    k_eNotEnoughCurrency: CMsgClientToGCDarkCarnivalPurchaseBlessingLevelResponse.EResponse
+    k_eMaxLevel: CMsgClientToGCDarkCarnivalPurchaseBlessingLevelResponse.EResponse
+    k_eLevelMismatch: CMsgClientToGCDarkCarnivalPurchaseBlessingLevelResponse.EResponse
+    k_eTimeout: CMsgClientToGCDarkCarnivalPurchaseBlessingLevelResponse.EResponse
+    k_eNotAllowed: CMsgClientToGCDarkCarnivalPurchaseBlessingLevelResponse.EResponse
+    RESULT_FIELD_NUMBER: _ClassVar[int]
+    BLESSING_LEVEL_FIELD_NUMBER: _ClassVar[int]
+    result: CMsgClientToGCDarkCarnivalPurchaseBlessingLevelResponse.EResponse
+    blessing_level: int
+    def __init__(self, result: _Optional[_Union[CMsgClientToGCDarkCarnivalPurchaseBlessingLevelResponse.EResponse, str]] = ..., blessing_level: _Optional[int] = ...) -> None: ...
+
+class CMsgClientToGCDarkCarnivalSaveActivatedBlessings(_message.Message):
+    __slots__ = ("blessings",)
+    BLESSINGS_FIELD_NUMBER: _ClassVar[int]
+    blessings: CMsgDarkCarnivalActivatedBlessings
+    def __init__(self, blessings: _Optional[_Union[CMsgDarkCarnivalActivatedBlessings, _Mapping]] = ...) -> None: ...
+
+class CMsgClientToGCDarkCarnivalSaveActivatedBlessingsResponse(_message.Message):
+    __slots__ = ("result",)
+    class EResponse(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        k_eInternalError: _ClassVar[CMsgClientToGCDarkCarnivalSaveActivatedBlessingsResponse.EResponse]
+        k_eSuccess: _ClassVar[CMsgClientToGCDarkCarnivalSaveActivatedBlessingsResponse.EResponse]
+        k_eInvalidTree: _ClassVar[CMsgClientToGCDarkCarnivalSaveActivatedBlessingsResponse.EResponse]
+        k_eTimeout: _ClassVar[CMsgClientToGCDarkCarnivalSaveActivatedBlessingsResponse.EResponse]
+        k_eNotAllowed: _ClassVar[CMsgClientToGCDarkCarnivalSaveActivatedBlessingsResponse.EResponse]
+    k_eInternalError: CMsgClientToGCDarkCarnivalSaveActivatedBlessingsResponse.EResponse
+    k_eSuccess: CMsgClientToGCDarkCarnivalSaveActivatedBlessingsResponse.EResponse
+    k_eInvalidTree: CMsgClientToGCDarkCarnivalSaveActivatedBlessingsResponse.EResponse
+    k_eTimeout: CMsgClientToGCDarkCarnivalSaveActivatedBlessingsResponse.EResponse
+    k_eNotAllowed: CMsgClientToGCDarkCarnivalSaveActivatedBlessingsResponse.EResponse
+    RESULT_FIELD_NUMBER: _ClassVar[int]
+    result: CMsgClientToGCDarkCarnivalSaveActivatedBlessingsResponse.EResponse
+    def __init__(self, result: _Optional[_Union[CMsgClientToGCDarkCarnivalSaveActivatedBlessingsResponse.EResponse, str]] = ...) -> None: ...
+
+class CMsgClientToGCDarkCarnivalPurchaseHeroUnlock(_message.Message):
+    __slots__ = ("hero_id",)
+    HERO_ID_FIELD_NUMBER: _ClassVar[int]
+    hero_id: int
+    def __init__(self, hero_id: _Optional[int] = ...) -> None: ...
+
+class CMsgClientToGCDarkCarnivalPurchaseHeroUnlockResponse(_message.Message):
+    __slots__ = ("result",)
+    class EResponse(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        k_eInternalError: _ClassVar[CMsgClientToGCDarkCarnivalPurchaseHeroUnlockResponse.EResponse]
+        k_eSuccess: _ClassVar[CMsgClientToGCDarkCarnivalPurchaseHeroUnlockResponse.EResponse]
+        k_eNotEnoughCurrency: _ClassVar[CMsgClientToGCDarkCarnivalPurchaseHeroUnlockResponse.EResponse]
+        k_eAlreadyUnlocked: _ClassVar[CMsgClientToGCDarkCarnivalPurchaseHeroUnlockResponse.EResponse]
+        k_eInvalidHero: _ClassVar[CMsgClientToGCDarkCarnivalPurchaseHeroUnlockResponse.EResponse]
+        k_eTimeout: _ClassVar[CMsgClientToGCDarkCarnivalPurchaseHeroUnlockResponse.EResponse]
+        k_eNotAllowed: _ClassVar[CMsgClientToGCDarkCarnivalPurchaseHeroUnlockResponse.EResponse]
+    k_eInternalError: CMsgClientToGCDarkCarnivalPurchaseHeroUnlockResponse.EResponse
+    k_eSuccess: CMsgClientToGCDarkCarnivalPurchaseHeroUnlockResponse.EResponse
+    k_eNotEnoughCurrency: CMsgClientToGCDarkCarnivalPurchaseHeroUnlockResponse.EResponse
+    k_eAlreadyUnlocked: CMsgClientToGCDarkCarnivalPurchaseHeroUnlockResponse.EResponse
+    k_eInvalidHero: CMsgClientToGCDarkCarnivalPurchaseHeroUnlockResponse.EResponse
+    k_eTimeout: CMsgClientToGCDarkCarnivalPurchaseHeroUnlockResponse.EResponse
+    k_eNotAllowed: CMsgClientToGCDarkCarnivalPurchaseHeroUnlockResponse.EResponse
+    RESULT_FIELD_NUMBER: _ClassVar[int]
+    result: CMsgClientToGCDarkCarnivalPurchaseHeroUnlockResponse.EResponse
+    def __init__(self, result: _Optional[_Union[CMsgClientToGCDarkCarnivalPurchaseHeroUnlockResponse.EResponse, str]] = ...) -> None: ...
+
+class CMsgClientToGCDarkCarnivalGetPlayerStats(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class CMsgClientToGCDarkCarnivalGetPlayerStatsResponse(_message.Message):
+    __slots__ = ("result", "stat_values", "collected_souvenir_ids", "collected_antique_ids")
+    class EResponse(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        k_eInternalError: _ClassVar[CMsgClientToGCDarkCarnivalGetPlayerStatsResponse.EResponse]
+        k_eSuccess: _ClassVar[CMsgClientToGCDarkCarnivalGetPlayerStatsResponse.EResponse]
+        k_eTimeout: _ClassVar[CMsgClientToGCDarkCarnivalGetPlayerStatsResponse.EResponse]
+        k_eNotAllowed: _ClassVar[CMsgClientToGCDarkCarnivalGetPlayerStatsResponse.EResponse]
+    k_eInternalError: CMsgClientToGCDarkCarnivalGetPlayerStatsResponse.EResponse
+    k_eSuccess: CMsgClientToGCDarkCarnivalGetPlayerStatsResponse.EResponse
+    k_eTimeout: CMsgClientToGCDarkCarnivalGetPlayerStatsResponse.EResponse
+    k_eNotAllowed: CMsgClientToGCDarkCarnivalGetPlayerStatsResponse.EResponse
+    RESULT_FIELD_NUMBER: _ClassVar[int]
+    STAT_VALUES_FIELD_NUMBER: _ClassVar[int]
+    COLLECTED_SOUVENIR_IDS_FIELD_NUMBER: _ClassVar[int]
+    COLLECTED_ANTIQUE_IDS_FIELD_NUMBER: _ClassVar[int]
+    result: CMsgClientToGCDarkCarnivalGetPlayerStatsResponse.EResponse
+    stat_values: _containers.RepeatedScalarFieldContainer[int]
+    collected_souvenir_ids: _containers.RepeatedScalarFieldContainer[int]
+    collected_antique_ids: _containers.RepeatedScalarFieldContainer[int]
+    def __init__(self, result: _Optional[_Union[CMsgClientToGCDarkCarnivalGetPlayerStatsResponse.EResponse, str]] = ..., stat_values: _Optional[_Iterable[int]] = ..., collected_souvenir_ids: _Optional[_Iterable[int]] = ..., collected_antique_ids: _Optional[_Iterable[int]] = ...) -> None: ...
+
+class CMsgClientToGCDarkCarnivalDevResetPlayerStats(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class CMsgClientToGCDarkCarnivalDevResetPlayerStatsResponse(_message.Message):
+    __slots__ = ("result",)
+    class EResponse(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        k_eInternalError: _ClassVar[CMsgClientToGCDarkCarnivalDevResetPlayerStatsResponse.EResponse]
+        k_eSuccess: _ClassVar[CMsgClientToGCDarkCarnivalDevResetPlayerStatsResponse.EResponse]
+        k_eTimeout: _ClassVar[CMsgClientToGCDarkCarnivalDevResetPlayerStatsResponse.EResponse]
+        k_eNotAllowed: _ClassVar[CMsgClientToGCDarkCarnivalDevResetPlayerStatsResponse.EResponse]
+    k_eInternalError: CMsgClientToGCDarkCarnivalDevResetPlayerStatsResponse.EResponse
+    k_eSuccess: CMsgClientToGCDarkCarnivalDevResetPlayerStatsResponse.EResponse
+    k_eTimeout: CMsgClientToGCDarkCarnivalDevResetPlayerStatsResponse.EResponse
+    k_eNotAllowed: CMsgClientToGCDarkCarnivalDevResetPlayerStatsResponse.EResponse
+    RESULT_FIELD_NUMBER: _ClassVar[int]
+    result: CMsgClientToGCDarkCarnivalDevResetPlayerStatsResponse.EResponse
+    def __init__(self, result: _Optional[_Union[CMsgClientToGCDarkCarnivalDevResetPlayerStatsResponse.EResponse, str]] = ...) -> None: ...
+
 class CMsgClientToGCGetStickerbookRequest(_message.Message):
     __slots__ = ("account_id",)
     ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
@@ -5451,3 +5593,21 @@ class CMsgGCToClientInviteToDemoMode(_message.Message):
     from_player: int
     party_invite: bool
     def __init__(self, server_id: _Optional[int] = ..., from_player: _Optional[int] = ..., party_invite: bool = ...) -> None: ...
+
+class CMsgClientToGCUpdatePartyEventGameLevel(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class CMsgClientToGCUpdatePartyEventGameLevelResponse(_message.Message):
+    __slots__ = ("result",)
+    class EResultCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        k_eInternalError: _ClassVar[CMsgClientToGCUpdatePartyEventGameLevelResponse.EResultCode]
+        k_eSuccess: _ClassVar[CMsgClientToGCUpdatePartyEventGameLevelResponse.EResultCode]
+        k_eRateLimit: _ClassVar[CMsgClientToGCUpdatePartyEventGameLevelResponse.EResultCode]
+    k_eInternalError: CMsgClientToGCUpdatePartyEventGameLevelResponse.EResultCode
+    k_eSuccess: CMsgClientToGCUpdatePartyEventGameLevelResponse.EResultCode
+    k_eRateLimit: CMsgClientToGCUpdatePartyEventGameLevelResponse.EResultCode
+    RESULT_FIELD_NUMBER: _ClassVar[int]
+    result: CMsgClientToGCUpdatePartyEventGameLevelResponse.EResultCode
+    def __init__(self, result: _Optional[_Union[CMsgClientToGCUpdatePartyEventGameLevelResponse.EResultCode, str]] = ...) -> None: ...

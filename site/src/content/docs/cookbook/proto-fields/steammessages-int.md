@@ -4,8 +4,8 @@
 
 - Module: `steammessages_int_pb2`
 - Imports: **2**
-- Messages: **87** (top-level: 66)
-- Enums: **3** (top-level: 0)
+- Messages: **90** (top-level: 68)
+- Enums: **5** (top-level: 2)
 
 ## Imports
 
@@ -1220,9 +1220,81 @@ Expand any message to inspect all fields.
 
 </details>
 
+<details>
+<summary><code>CMsgGCGetIPReputation</code> — fields: 3; oneofs: 0; nested messages: 0; nested enums: 0</summary>
+
+- Parent: *(top-level)*
+- Oneofs: *(none)*
+
+| Tag | Field | Type | Label | Oneof | Notes |
+|---:|---|---|---|---|---|
+| 1 | `ips` | `fixed32` | `repeated` |  |  |
+| 2 | `labels` | `int32` | `repeated` |  |  |
+| 3 | `sensitivity` | `int32` | `optional` |  |  |
+
+</details>
+
+<details>
+<summary><code>CMsgGCGetIPReputation_Response</code> — fields: 1; oneofs: 0; nested messages: 1; nested enums: 0</summary>
+
+- Parent: *(top-level)*
+- Oneofs: *(none)*
+
+| Tag | Field | Type | Label | Oneof | Notes |
+|---:|---|---|---|---|---|
+| 1 | `reputations` | `.CMsgGCGetIPReputation_Response.IPReputation` | `repeated` |  |  |
+
+</details>
+
+<details>
+<summary><code>CMsgGCGetIPReputation_Response.IPReputation</code> — fields: 7; oneofs: 0; nested messages: 0; nested enums: 0</summary>
+
+- Parent: `CMsgGCGetIPReputation_Response`
+- Oneofs: *(none)*
+
+| Tag | Field | Type | Label | Oneof | Notes |
+|---:|---|---|---|---|---|
+| 1 | `ip` | `fixed32` | `optional` |  |  |
+| 2 | `success` | `bool` | `optional` |  |  |
+| 3 | `ip_suspicion_score` | `float` | `optional` |  |  |
+| 4 | `is_ip_suspicious` | `bool` | `optional` |  |  |
+| 5 | `asn` | `uint32` | `optional` |  |  |
+| 6 | `asn_suspicion_score` | `float` | `optional` |  |  |
+| 7 | `is_asn_suspicious` | `bool` | `optional` |  |  |
+
+</details>
+
 ## Enums
 
 Expand any enum to inspect all values.
+
+<details>
+<summary><code>EGCIPReputationLabel</code> — values: 5</summary>
+
+- Parent: *(top-level)*
+
+| Name | Number |
+|---|---:|
+| `k_EGCIPReputationLabel_BadActor` | 1 |
+| `k_EGCIPReputationLabel_Bot` | 2 |
+| `k_EGCIPReputationLabel_Cheater` | 3 |
+| `k_EGCIPReputationLabel_Fraud` | 4 |
+| `k_EGCIPReputationLabel_BadGameserver` | 5 |
+
+</details>
+
+<details>
+<summary><code>EGCIPRepSuspicionSensitivity</code> — values: 3</summary>
+
+- Parent: *(top-level)*
+
+| Name | Number |
+|---|---:|
+| `k_EGCIPRepSuspicionSensitivity_Low` | 1 |
+| `k_EGCIPRepSuspicionSensitivity_Medium` | 2 |
+| `k_EGCIPRepSuspicionSensitivity_High` | 3 |
+
+</details>
 
 <details>
 <summary><code>CMsgGCRoutingInfo.RoutingMethod</code> — values: 6</summary>

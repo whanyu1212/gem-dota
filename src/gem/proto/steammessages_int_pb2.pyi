@@ -9,6 +9,28 @@ from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 
 DESCRIPTOR: _descriptor.FileDescriptor
 
+class EGCIPReputationLabel(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    k_EGCIPReputationLabel_BadActor: _ClassVar[EGCIPReputationLabel]
+    k_EGCIPReputationLabel_Bot: _ClassVar[EGCIPReputationLabel]
+    k_EGCIPReputationLabel_Cheater: _ClassVar[EGCIPReputationLabel]
+    k_EGCIPReputationLabel_Fraud: _ClassVar[EGCIPReputationLabel]
+    k_EGCIPReputationLabel_BadGameserver: _ClassVar[EGCIPReputationLabel]
+
+class EGCIPRepSuspicionSensitivity(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    k_EGCIPRepSuspicionSensitivity_Low: _ClassVar[EGCIPRepSuspicionSensitivity]
+    k_EGCIPRepSuspicionSensitivity_Medium: _ClassVar[EGCIPRepSuspicionSensitivity]
+    k_EGCIPRepSuspicionSensitivity_High: _ClassVar[EGCIPRepSuspicionSensitivity]
+k_EGCIPReputationLabel_BadActor: EGCIPReputationLabel
+k_EGCIPReputationLabel_Bot: EGCIPReputationLabel
+k_EGCIPReputationLabel_Cheater: EGCIPReputationLabel
+k_EGCIPReputationLabel_Fraud: EGCIPReputationLabel
+k_EGCIPReputationLabel_BadGameserver: EGCIPReputationLabel
+k_EGCIPRepSuspicionSensitivity_Low: EGCIPRepSuspicionSensitivity
+k_EGCIPRepSuspicionSensitivity_Medium: EGCIPRepSuspicionSensitivity
+k_EGCIPRepSuspicionSensitivity_High: EGCIPRepSuspicionSensitivity
+
 class CMsgWebAPIKey(_message.Message):
     __slots__ = ("status", "account_id", "publisher_group_id", "key_id", "domain")
     STATUS_FIELD_NUMBER: _ClassVar[int]
@@ -855,3 +877,36 @@ class CMsgGCReportMetrics_Response(_message.Message):
     eresult: int
     failed_entry_count: int
     def __init__(self, eresult: _Optional[int] = ..., failed_entry_count: _Optional[int] = ...) -> None: ...
+
+class CMsgGCGetIPReputation(_message.Message):
+    __slots__ = ("ips", "labels", "sensitivity")
+    IPS_FIELD_NUMBER: _ClassVar[int]
+    LABELS_FIELD_NUMBER: _ClassVar[int]
+    SENSITIVITY_FIELD_NUMBER: _ClassVar[int]
+    ips: _containers.RepeatedScalarFieldContainer[int]
+    labels: _containers.RepeatedScalarFieldContainer[int]
+    sensitivity: int
+    def __init__(self, ips: _Optional[_Iterable[int]] = ..., labels: _Optional[_Iterable[int]] = ..., sensitivity: _Optional[int] = ...) -> None: ...
+
+class CMsgGCGetIPReputation_Response(_message.Message):
+    __slots__ = ("reputations",)
+    class IPReputation(_message.Message):
+        __slots__ = ("ip", "success", "ip_suspicion_score", "is_ip_suspicious", "asn", "asn_suspicion_score", "is_asn_suspicious")
+        IP_FIELD_NUMBER: _ClassVar[int]
+        SUCCESS_FIELD_NUMBER: _ClassVar[int]
+        IP_SUSPICION_SCORE_FIELD_NUMBER: _ClassVar[int]
+        IS_IP_SUSPICIOUS_FIELD_NUMBER: _ClassVar[int]
+        ASN_FIELD_NUMBER: _ClassVar[int]
+        ASN_SUSPICION_SCORE_FIELD_NUMBER: _ClassVar[int]
+        IS_ASN_SUSPICIOUS_FIELD_NUMBER: _ClassVar[int]
+        ip: int
+        success: bool
+        ip_suspicion_score: float
+        is_ip_suspicious: bool
+        asn: int
+        asn_suspicion_score: float
+        is_asn_suspicious: bool
+        def __init__(self, ip: _Optional[int] = ..., success: bool = ..., ip_suspicion_score: _Optional[float] = ..., is_ip_suspicious: bool = ..., asn: _Optional[int] = ..., asn_suspicion_score: _Optional[float] = ..., is_asn_suspicious: bool = ...) -> None: ...
+    REPUTATIONS_FIELD_NUMBER: _ClassVar[int]
+    reputations: _containers.RepeatedCompositeFieldContainer[CMsgGCGetIPReputation_Response.IPReputation]
+    def __init__(self, reputations: _Optional[_Iterable[_Union[CMsgGCGetIPReputation_Response.IPReputation, _Mapping]]] = ...) -> None: ...

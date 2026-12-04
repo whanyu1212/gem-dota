@@ -938,7 +938,7 @@ Expand any enum to inspect all values.
 </details>
 
 <details>
-<summary><code>EOverworldAuditAction</code> — values: 25</summary>
+<summary><code>EOverworldAuditAction</code> — values: 26</summary>
 
 - Parent: *(top-level)*
 
@@ -969,6 +969,7 @@ Expand any enum to inspect all values.
 | `k_eOverworldAuditAction_ClaimFortuneTellerStoryNodeReward` | 23 |
 | `k_eOverworldAuditAction_MatchRewardsAbilityDraft` | 24 |
 | `k_eOverworldAuditAction_MatchRewardsCoopBotMatch` | 25 |
+| `k_eOverworldAuditAction_MatchRewardsPVE` | 26 |
 
 </details>
 

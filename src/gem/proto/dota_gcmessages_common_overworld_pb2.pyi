@@ -53,6 +53,7 @@ class EOverworldAuditAction(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     k_eOverworldAuditAction_ClaimFortuneTellerStoryNodeReward: _ClassVar[EOverworldAuditAction]
     k_eOverworldAuditAction_MatchRewardsAbilityDraft: _ClassVar[EOverworldAuditAction]
     k_eOverworldAuditAction_MatchRewardsCoopBotMatch: _ClassVar[EOverworldAuditAction]
+    k_eOverworldAuditAction_MatchRewardsPVE: _ClassVar[EOverworldAuditAction]
 
 class EOverworldMinigameAction(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -94,6 +95,7 @@ k_eOverworldAuditAction_DevGrantFortuneTellerCoin: EOverworldAuditAction
 k_eOverworldAuditAction_ClaimFortuneTellerStoryNodeReward: EOverworldAuditAction
 k_eOverworldAuditAction_MatchRewardsAbilityDraft: EOverworldAuditAction
 k_eOverworldAuditAction_MatchRewardsCoopBotMatch: EOverworldAuditAction
+k_eOverworldAuditAction_MatchRewardsPVE: EOverworldAuditAction
 k_eOverworldMinigameAction_Invalid: EOverworldMinigameAction
 k_eOverworldMinigameAction_DevReset: EOverworldMinigameAction
 k_eOverworldMinigameAction_DevGiveCurrency: EOverworldMinigameAction

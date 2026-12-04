@@ -4,8 +4,8 @@
 
 - Module: `dota_gcmessages_server_pb2`
 - Imports: **15**
-- Messages: **170** (top-level: 111)
-- Enums: **6** (top-level: 1)
+- Messages: **177** (top-level: 117)
+- Enums: **7** (top-level: 1)
 
 ## Imports
 
@@ -2216,6 +2216,81 @@ Expand any message to inspect all fields.
 </details>
 
 <details>
+<summary><code>CMsgDarkCarnivalActiveBlessings</code> — fields: 3; oneofs: 0; nested messages: 0; nested enums: 0</summary>
+
+- Parent: *(top-level)*
+- Oneofs: *(none)*
+
+| Tag | Field | Type | Label | Oneof | Notes |
+|---:|---|---|---|---|---|
+| 1 | `account_id` | `uint32` | `optional` |  |  |
+| 2 | `blessing_level` | `uint32` | `optional` |  |  |
+| 3 | `blessing_ids` | `int32` | `repeated` |  | boxed_type = "BlessingID_t" |
+
+</details>
+
+<details>
+<summary><code>CMsgServerToGCGetDarkCarnivalActiveBlessings</code> — fields: 1; oneofs: 0; nested messages: 1; nested enums: 0</summary>
+
+- Parent: *(top-level)*
+- Oneofs: *(none)*
+
+| Tag | Field | Type | Label | Oneof | Notes |
+|---:|---|---|---|---|---|
+| 1 | `players` | `.CMsgServerToGCGetDarkCarnivalActiveBlessings.Player` | `repeated` |  |  |
+
+</details>
+
+<details>
+<summary><code>CMsgServerToGCGetDarkCarnivalActiveBlessings.Player</code> — fields: 1; oneofs: 0; nested messages: 0; nested enums: 0</summary>
+
+- Parent: `CMsgServerToGCGetDarkCarnivalActiveBlessings`
+- Oneofs: *(none)*
+
+| Tag | Field | Type | Label | Oneof | Notes |
+|---:|---|---|---|---|---|
+| 1 | `account_id` | `uint32` | `optional` |  |  |
+
+</details>
+
+<details>
+<summary><code>CMsgServerToGCGetDarkCarnivalActiveBlessingsResponse</code> — fields: 1; oneofs: 0; nested messages: 0; nested enums: 0</summary>
+
+- Parent: *(top-level)*
+- Oneofs: *(none)*
+
+| Tag | Field | Type | Label | Oneof | Notes |
+|---:|---|---|---|---|---|
+| 1 | `players` | `.CMsgDarkCarnivalActiveBlessings` | `repeated` |  |  |
+
+</details>
+
+<details>
+<summary><code>CMsgServerToGCGetDarkCarnivalHeroUnlocks</code> — fields: 1; oneofs: 0; nested messages: 0; nested enums: 0</summary>
+
+- Parent: *(top-level)*
+- Oneofs: *(none)*
+
+| Tag | Field | Type | Label | Oneof | Notes |
+|---:|---|---|---|---|---|
+| 1 | `account_id` | `uint32` | `optional` |  |  |
+
+</details>
+
+<details>
+<summary><code>CMsgServerToGCGetDarkCarnivalHeroUnlocksResponse</code> — fields: 2; oneofs: 0; nested messages: 0; nested enums: 1</summary>
+
+- Parent: *(top-level)*
+- Oneofs: *(none)*
+
+| Tag | Field | Type | Label | Oneof | Notes |
+|---:|---|---|---|---|---|
+| 1 | `result` | `.CMsgServerToGCGetDarkCarnivalHeroUnlocksResponse.EResponse` | `optional` |  | default = k_eInternalError |
+| 2 | `hero_ids` | `int32` | `repeated` |  | boxed_type = "HeroID_t" |
+
+</details>
+
+<details>
 <summary><code>CMsgSteamLearnMatchInfo</code> — fields: 5; oneofs: 0; nested messages: 0; nested enums: 0</summary>
 
 - Parent: *(top-level)*
@@ -2615,6 +2690,18 @@ Expand any message to inspect all fields.
 </details>
 
 <details>
+<summary><code>CMsgSignOutAbilityContributionDelta</code> — fields: 1; oneofs: 0; nested messages: 0; nested enums: 0</summary>
+
+- Parent: *(top-level)*
+- Oneofs: *(none)*
+
+| Tag | Field | Type | Label | Oneof | Notes |
+|---:|---|---|---|---|---|
+| 1 | `max_delta` | `float` | `optional` |  |  |
+
+</details>
+
+<details>
 <summary><code>CMsgServerToGCNewBloomGift</code> — fields: 3; oneofs: 0; nested messages: 0; nested enums: 0</summary>
 
 - Parent: *(top-level)*
@@ -2655,7 +2742,7 @@ Expand any message to inspect all fields.
 </details>
 
 <details>
-<summary><code>CMsgSignOutOverworld.Player</code> — fields: 4; oneofs: 0; nested messages: 0; nested enums: 0</summary>
+<summary><code>CMsgSignOutOverworld.Player</code> — fields: 5; oneofs: 0; nested messages: 0; nested enums: 0</summary>
 
 - Parent: `CMsgSignOutOverworld`
 - Oneofs: *(none)*
@@ -2666,6 +2753,7 @@ Expand any message to inspect all fields.
 | 2 | `overworld_id` | `uint32` | `optional` |  | boxed_type = "OverworldID_t" |
 | 3 | `desired_token_rewards` | `uint32` | `repeated` |  | boxed_type = "OverworldTokenID_t" |
 | 4 | `fortune` | `.CMsgOverworldFortune` | `optional` |  |  |
+| 5 | `event_game_token_count` | `uint32` | `optional` |  |  |
 
 </details>
 
@@ -2846,5 +2934,18 @@ Expand any enum to inspect all values.
 | `k_EDOTAUltimateStateCooldown` | 1 |
 | `k_EDOTAUltimateStateNeedsMana` | 2 |
 | `k_EDOTAUltimateStateReady` | 3 |
+
+</details>
+
+<details>
+<summary><code>CMsgServerToGCGetDarkCarnivalHeroUnlocksResponse.EResponse</code> — values: 3</summary>
+
+- Parent: `CMsgServerToGCGetDarkCarnivalHeroUnlocksResponse`
+
+| Name | Number |
+|---|---:|
+| `k_eInternalError` | 0 |
+| `k_eSuccess` | 1 |
+| `k_eTimeout` | 2 |
 
 </details>

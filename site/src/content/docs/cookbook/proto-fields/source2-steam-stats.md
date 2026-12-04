@@ -159,7 +159,7 @@ Expand any message to inspect all fields.
 </details>
 
 <details>
-<summary><code>CMsgSource2FramePerfSample</code> — fields: 3; oneofs: 0; nested messages: 1; nested enums: 0</summary>
+<summary><code>CMsgSource2FramePerfSample</code> — fields: 6; oneofs: 0; nested messages: 1; nested enums: 0</summary>
 
 - Parent: *(top-level)*
 - Oneofs: *(none)*
@@ -169,11 +169,14 @@ Expand any message to inspect all fields.
 | 1 | `frame_time_ms` | `float` | `optional` |  |  |
 | 2 | `gpu_time_ms` | `float` | `optional` |  |  |
 | 6 | `tags` | `.CMsgSource2FramePerfSample.Tag` | `repeated` |  |  |
+| 7 | `wait_for_rendering_ms` | `float` | `optional` |  |  |
+| 8 | `wait_for_present_ms` | `float` | `optional` |  |  |
+| 9 | `low_latency_sleep_ms` | `float` | `optional` |  |  |
 
 </details>
 
 <details>
-<summary><code>CMsgSource2FramePerfSample.Tag</code> — fields: 2; oneofs: 1; nested messages: 0; nested enums: 0</summary>
+<summary><code>CMsgSource2FramePerfSample.Tag</code> — fields: 3; oneofs: 1; nested messages: 0; nested enums: 0</summary>
 
 - Parent: `CMsgSource2FramePerfSample`
 - Oneofs: `value`
@@ -182,6 +185,7 @@ Expand any message to inspect all fields.
 |---:|---|---|---|---|---|
 | 1 | `tag` | `string` | `optional` |  |  |
 | 2 | `value_uint16` | `uint32` | `oneof` | `value` |  |
+| 3 | `value_string` | `string` | `oneof` | `value` |  |
 
 </details>
 
@@ -278,7 +282,7 @@ Expand any message to inspect all fields.
 </details>
 
 <details>
-<summary><code>CSource2Metrics_RecordPlayStats_Notification</code> — fields: 2; oneofs: 0; nested messages: 0; nested enums: 0</summary>
+<summary><code>CSource2Metrics_RecordPlayStats_Notification</code> — fields: 3; oneofs: 0; nested messages: 0; nested enums: 0</summary>
 
 - Parent: *(top-level)*
 - Oneofs: *(none)*
@@ -287,6 +291,7 @@ Expand any message to inspect all fields.
 |---:|---|---|---|---|---|
 | 1 | `record_types` | `.CMsgSource2PlayStatsPackedRecordList` | `repeated` |  |  |
 | 2 | `appid` | `uint32` | `optional` |  |  |
+| 3 | `sender_name_internal_only` | `string` | `optional` |  |  |
 
 </details>
 

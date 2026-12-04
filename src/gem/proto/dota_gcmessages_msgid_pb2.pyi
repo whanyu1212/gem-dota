@@ -164,6 +164,7 @@ class EDOTAGCMsg(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     k_EMsgGCToServerEvaluateToxicChat: _ClassVar[EDOTAGCMsg]
     k_EMsgServerToGCEvaluateToxicChat: _ClassVar[EDOTAGCMsg]
     k_EMsgServerToGCEvaluateToxicChatResponse: _ClassVar[EDOTAGCMsg]
+    k_EMsgGCToGCUpdateMatchManagementStatsInternal: _ClassVar[EDOTAGCMsg]
     k_EMsgGCToGCProcessMatchLeaver: _ClassVar[EDOTAGCMsg]
     k_EMsgGCNotificationsRequest: _ClassVar[EDOTAGCMsg]
     k_EMsgGCNotificationsResponse: _ClassVar[EDOTAGCMsg]
@@ -1017,6 +1018,23 @@ class EDOTAGCMsg(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     k_EMsgClientToGCOverworldClaimFortunePermanentRewardResponse: _ClassVar[EDOTAGCMsg]
     k_EMsgClientToGCOverworldClaimFortuneTellerStoryNode: _ClassVar[EDOTAGCMsg]
     k_EMsgClientToGCOverworldClaimFortuneTellerStoryNodeResponse: _ClassVar[EDOTAGCMsg]
+    k_EMsgClientToGCDarkCarnivalPurchaseBlessingLevel: _ClassVar[EDOTAGCMsg]
+    k_EMsgClientToGCDarkCarnivalPurchaseBlessingLevelResponse: _ClassVar[EDOTAGCMsg]
+    k_EMsgClientToGCDarkCarnivalSaveActivatedBlessings: _ClassVar[EDOTAGCMsg]
+    k_EMsgClientToGCDarkCarnivalSaveActivatedBlessingsResponse: _ClassVar[EDOTAGCMsg]
+    k_EMsgServerToGCGetDarkCarnivalActiveBlessings: _ClassVar[EDOTAGCMsg]
+    k_EMsgServerToGCGetDarkCarnivalActiveBlessingsResponse: _ClassVar[EDOTAGCMsg]
+    k_EMsgClientToGCDarkCarnivalPurchaseHeroUnlock: _ClassVar[EDOTAGCMsg]
+    k_EMsgClientToGCDarkCarnivalPurchaseHeroUnlockResponse: _ClassVar[EDOTAGCMsg]
+    k_EMsgServerToGCGetDarkCarnivalHeroUnlocks: _ClassVar[EDOTAGCMsg]
+    k_EMsgServerToGCGetDarkCarnivalHeroUnlocksResponse: _ClassVar[EDOTAGCMsg]
+    k_EMsgClientToGCDarkCarnivalGetPlayerStats: _ClassVar[EDOTAGCMsg]
+    k_EMsgClientToGCDarkCarnivalGetPlayerStatsResponse: _ClassVar[EDOTAGCMsg]
+    k_EMsgClientToGCDarkCarnivalDevResetPlayerStats: _ClassVar[EDOTAGCMsg]
+    k_EMsgClientToGCDarkCarnivalDevResetPlayerStatsResponse: _ClassVar[EDOTAGCMsg]
+    k_EMsgSignOutAbilityContributionDelta: _ClassVar[EDOTAGCMsg]
+    k_EMsgClientToGCUpdatePartyEventGameLevel: _ClassVar[EDOTAGCMsg]
+    k_EMsgClientToGCUpdatePartyEventGameLevelResponse: _ClassVar[EDOTAGCMsg]
 k_EMsgGCDOTABase: EDOTAGCMsg
 k_EMsgGCGameMatchSignOut: EDOTAGCMsg
 k_EMsgGCGameMatchSignOutResponse: EDOTAGCMsg
@@ -1175,6 +1193,7 @@ k_EMsgGCToServerPingResponse: EDOTAGCMsg
 k_EMsgGCToServerEvaluateToxicChat: EDOTAGCMsg
 k_EMsgServerToGCEvaluateToxicChat: EDOTAGCMsg
 k_EMsgServerToGCEvaluateToxicChatResponse: EDOTAGCMsg
+k_EMsgGCToGCUpdateMatchManagementStatsInternal: EDOTAGCMsg
 k_EMsgGCToGCProcessMatchLeaver: EDOTAGCMsg
 k_EMsgGCNotificationsRequest: EDOTAGCMsg
 k_EMsgGCNotificationsResponse: EDOTAGCMsg
@@ -2028,3 +2047,20 @@ k_EMsgClientToGCOverworldClaimFortunePermanentReward: EDOTAGCMsg
 k_EMsgClientToGCOverworldClaimFortunePermanentRewardResponse: EDOTAGCMsg
 k_EMsgClientToGCOverworldClaimFortuneTellerStoryNode: EDOTAGCMsg
 k_EMsgClientToGCOverworldClaimFortuneTellerStoryNodeResponse: EDOTAGCMsg
+k_EMsgClientToGCDarkCarnivalPurchaseBlessingLevel: EDOTAGCMsg
+k_EMsgClientToGCDarkCarnivalPurchaseBlessingLevelResponse: EDOTAGCMsg
+k_EMsgClientToGCDarkCarnivalSaveActivatedBlessings: EDOTAGCMsg
+k_EMsgClientToGCDarkCarnivalSaveActivatedBlessingsResponse: EDOTAGCMsg
+k_EMsgServerToGCGetDarkCarnivalActiveBlessings: EDOTAGCMsg
+k_EMsgServerToGCGetDarkCarnivalActiveBlessingsResponse: EDOTAGCMsg
+k_EMsgClientToGCDarkCarnivalPurchaseHeroUnlock: EDOTAGCMsg
+k_EMsgClientToGCDarkCarnivalPurchaseHeroUnlockResponse: EDOTAGCMsg
+k_EMsgServerToGCGetDarkCarnivalHeroUnlocks: EDOTAGCMsg
+k_EMsgServerToGCGetDarkCarnivalHeroUnlocksResponse: EDOTAGCMsg
+k_EMsgClientToGCDarkCarnivalGetPlayerStats: EDOTAGCMsg
+k_EMsgClientToGCDarkCarnivalGetPlayerStatsResponse: EDOTAGCMsg
+k_EMsgClientToGCDarkCarnivalDevResetPlayerStats: EDOTAGCMsg
+k_EMsgClientToGCDarkCarnivalDevResetPlayerStatsResponse: EDOTAGCMsg
+k_EMsgSignOutAbilityContributionDelta: EDOTAGCMsg
+k_EMsgClientToGCUpdatePartyEventGameLevel: EDOTAGCMsg
+k_EMsgClientToGCUpdatePartyEventGameLevelResponse: EDOTAGCMsg

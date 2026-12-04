@@ -18,7 +18,7 @@ Expand any message to inspect all fields.
 Expand any enum to inspect all values.
 
 <details>
-<summary><code>EDOTAGCMsg</code> — values: 1011</summary>
+<summary><code>EDOTAGCMsg</code> — values: 1029</summary>
 
 - Parent: *(top-level)*
 
@@ -182,6 +182,7 @@ Expand any enum to inspect all values.
 | `k_EMsgGCToServerEvaluateToxicChat` | 7418 |
 | `k_EMsgServerToGCEvaluateToxicChat` | 7419 |
 | `k_EMsgServerToGCEvaluateToxicChatResponse` | 7420 |
+| `k_EMsgGCToGCUpdateMatchManagementStatsInternal` | 7421 |
 | `k_EMsgGCToGCProcessMatchLeaver` | 7426 |
 | `k_EMsgGCNotificationsRequest` | 7427 |
 | `k_EMsgGCNotificationsResponse` | 7428 |
@@ -1035,5 +1036,22 @@ Expand any enum to inspect all values.
 | `k_EMsgClientToGCOverworldClaimFortunePermanentRewardResponse` | 9128 |
 | `k_EMsgClientToGCOverworldClaimFortuneTellerStoryNode` | 9129 |
 | `k_EMsgClientToGCOverworldClaimFortuneTellerStoryNodeResponse` | 9130 |
+| `k_EMsgClientToGCDarkCarnivalPurchaseBlessingLevel` | 9131 |
+| `k_EMsgClientToGCDarkCarnivalPurchaseBlessingLevelResponse` | 9132 |
+| `k_EMsgClientToGCDarkCarnivalSaveActivatedBlessings` | 9133 |
+| `k_EMsgClientToGCDarkCarnivalSaveActivatedBlessingsResponse` | 9134 |
+| `k_EMsgServerToGCGetDarkCarnivalActiveBlessings` | 9137 |
+| `k_EMsgServerToGCGetDarkCarnivalActiveBlessingsResponse` | 9138 |
+| `k_EMsgClientToGCDarkCarnivalPurchaseHeroUnlock` | 9139 |
+| `k_EMsgClientToGCDarkCarnivalPurchaseHeroUnlockResponse` | 9140 |
+| `k_EMsgServerToGCGetDarkCarnivalHeroUnlocks` | 9141 |
+| `k_EMsgServerToGCGetDarkCarnivalHeroUnlocksResponse` | 9142 |
+| `k_EMsgClientToGCDarkCarnivalGetPlayerStats` | 9143 |
+| `k_EMsgClientToGCDarkCarnivalGetPlayerStatsResponse` | 9144 |
+| `k_EMsgClientToGCDarkCarnivalDevResetPlayerStats` | 9147 |
+| `k_EMsgClientToGCDarkCarnivalDevResetPlayerStatsResponse` | 9148 |
+| `k_EMsgSignOutAbilityContributionDelta` | 9149 |
+| `k_EMsgClientToGCUpdatePartyEventGameLevel` | 9150 |
+| `k_EMsgClientToGCUpdatePartyEventGameLevelResponse` | 9151 |
 
 </details>

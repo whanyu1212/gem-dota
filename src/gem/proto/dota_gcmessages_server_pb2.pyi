@@ -1990,6 +1990,55 @@ class CMsgServerToGCGetStickerHeroesResponse(_message.Message):
     players: _containers.RepeatedCompositeFieldContainer[CMsgServerToGCGetStickerHeroesResponse.Player]
     def __init__(self, players: _Optional[_Iterable[_Union[CMsgServerToGCGetStickerHeroesResponse.Player, _Mapping]]] = ...) -> None: ...
 
+class CMsgDarkCarnivalActiveBlessings(_message.Message):
+    __slots__ = ("account_id", "blessing_level", "blessing_ids")
+    ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    BLESSING_LEVEL_FIELD_NUMBER: _ClassVar[int]
+    BLESSING_IDS_FIELD_NUMBER: _ClassVar[int]
+    account_id: int
+    blessing_level: int
+    blessing_ids: _containers.RepeatedScalarFieldContainer[int]
+    def __init__(self, account_id: _Optional[int] = ..., blessing_level: _Optional[int] = ..., blessing_ids: _Optional[_Iterable[int]] = ...) -> None: ...
+
+class CMsgServerToGCGetDarkCarnivalActiveBlessings(_message.Message):
+    __slots__ = ("players",)
+    class Player(_message.Message):
+        __slots__ = ("account_id",)
+        ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+        account_id: int
+        def __init__(self, account_id: _Optional[int] = ...) -> None: ...
+    PLAYERS_FIELD_NUMBER: _ClassVar[int]
+    players: _containers.RepeatedCompositeFieldContainer[CMsgServerToGCGetDarkCarnivalActiveBlessings.Player]
+    def __init__(self, players: _Optional[_Iterable[_Union[CMsgServerToGCGetDarkCarnivalActiveBlessings.Player, _Mapping]]] = ...) -> None: ...
+
+class CMsgServerToGCGetDarkCarnivalActiveBlessingsResponse(_message.Message):
+    __slots__ = ("players",)
+    PLAYERS_FIELD_NUMBER: _ClassVar[int]
+    players: _containers.RepeatedCompositeFieldContainer[CMsgDarkCarnivalActiveBlessings]
+    def __init__(self, players: _Optional[_Iterable[_Union[CMsgDarkCarnivalActiveBlessings, _Mapping]]] = ...) -> None: ...
+
+class CMsgServerToGCGetDarkCarnivalHeroUnlocks(_message.Message):
+    __slots__ = ("account_id",)
+    ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
+    account_id: int
+    def __init__(self, account_id: _Optional[int] = ...) -> None: ...
+
+class CMsgServerToGCGetDarkCarnivalHeroUnlocksResponse(_message.Message):
+    __slots__ = ("result", "hero_ids")
+    class EResponse(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        k_eInternalError: _ClassVar[CMsgServerToGCGetDarkCarnivalHeroUnlocksResponse.EResponse]
+        k_eSuccess: _ClassVar[CMsgServerToGCGetDarkCarnivalHeroUnlocksResponse.EResponse]
+        k_eTimeout: _ClassVar[CMsgServerToGCGetDarkCarnivalHeroUnlocksResponse.EResponse]
+    k_eInternalError: CMsgServerToGCGetDarkCarnivalHeroUnlocksResponse.EResponse
+    k_eSuccess: CMsgServerToGCGetDarkCarnivalHeroUnlocksResponse.EResponse
+    k_eTimeout: CMsgServerToGCGetDarkCarnivalHeroUnlocksResponse.EResponse
+    RESULT_FIELD_NUMBER: _ClassVar[int]
+    HERO_IDS_FIELD_NUMBER: _ClassVar[int]
+    result: CMsgServerToGCGetDarkCarnivalHeroUnlocksResponse.EResponse
+    hero_ids: _containers.RepeatedScalarFieldContainer[int]
+    def __init__(self, result: _Optional[_Union[CMsgServerToGCGetDarkCarnivalHeroUnlocksResponse.EResponse, str]] = ..., hero_ids: _Optional[_Iterable[int]] = ...) -> None: ...
+
 class CMsgSteamLearnMatchInfo(_message.Message):
     __slots__ = ("average_mmr", "radiant_won", "duration", "game_mode", "lobby_type")
     AVERAGE_MMR_FIELD_NUMBER: _ClassVar[int]
@@ -2332,6 +2381,12 @@ class CMsgSignOutMapStats(_message.Message):
     global_stats: _dota_gcmessages_common_pb2.CMsgMapStatsSnapshot
     def __init__(self, players: _Optional[_Iterable[_Union[CMsgSignOutMapStats.Player, _Mapping]]] = ..., global_stats: _Optional[_Union[_dota_gcmessages_common_pb2.CMsgMapStatsSnapshot, _Mapping]] = ...) -> None: ...
 
+class CMsgSignOutAbilityContributionDelta(_message.Message):
+    __slots__ = ("max_delta",)
+    MAX_DELTA_FIELD_NUMBER: _ClassVar[int]
+    max_delta: float
+    def __init__(self, max_delta: _Optional[float] = ...) -> None: ...
+
 class CMsgServerToGCNewBloomGift(_message.Message):
     __slots__ = ("defindex", "gifter_account_id", "target_account_ids")
     DEFINDEX_FIELD_NUMBER: _ClassVar[int]
@@ -2353,16 +2408,18 @@ class CMsgServerToGCNewBloomGiftResponse(_message.Message):
 class CMsgSignOutOverworld(_message.Message):
     __slots__ = ("players", "event_id")
     class Player(_message.Message):
-        __slots__ = ("account_id", "overworld_id", "desired_token_rewards", "fortune")
+        __slots__ = ("account_id", "overworld_id", "desired_token_rewards", "fortune", "event_game_token_count")
         ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
         OVERWORLD_ID_FIELD_NUMBER: _ClassVar[int]
         DESIRED_TOKEN_REWARDS_FIELD_NUMBER: _ClassVar[int]
         FORTUNE_FIELD_NUMBER: _ClassVar[int]
+        EVENT_GAME_TOKEN_COUNT_FIELD_NUMBER: _ClassVar[int]
         account_id: int
         overworld_id: int
         desired_token_rewards: _containers.RepeatedScalarFieldContainer[int]
         fortune: _dota_gcmessages_common_overworld_pb2.CMsgOverworldFortune
-        def __init__(self, account_id: _Optional[int] = ..., overworld_id: _Optional[int] = ..., desired_token_rewards: _Optional[_Iterable[int]] = ..., fortune: _Optional[_Union[_dota_gcmessages_common_overworld_pb2.CMsgOverworldFortune, _Mapping]] = ...) -> None: ...
+        event_game_token_count: int
+        def __init__(self, account_id: _Optional[int] = ..., overworld_id: _Optional[int] = ..., desired_token_rewards: _Optional[_Iterable[int]] = ..., fortune: _Optional[_Union[_dota_gcmessages_common_overworld_pb2.CMsgOverworldFortune, _Mapping]] = ..., event_game_token_count: _Optional[int] = ...) -> None: ...
     PLAYERS_FIELD_NUMBER: _ClassVar[int]
     EVENT_ID_FIELD_NUMBER: _ClassVar[int]
     players: _containers.RepeatedCompositeFieldContainer[CMsgSignOutOverworld.Player]
