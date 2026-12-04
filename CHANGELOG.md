@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **GCS corpus tooling reliability and progress output**:
+  `scripts/collect_hardening_corpus.py` and `scripts/run_hardening_corpus.py`
+  raise the default `gcloud storage` timeout to 900s (`--gcs-timeout`), add
+  `--parallel-uploads` for faster large-replay uploads, stream replay downloads
+  with a `--download-timeout` wall-clock cap (default 300s), and flush live
+  per-match progress during collection and evaluation.
 - **Item-targeted discovery and coverage tracking for the GCS hardening corpus**:
   `scripts/collect_hardening_corpus.py` adds `--item`, `--item-limit`,
   `--item-days`, and `--min-item-matches` for OpenDota Explorer item discovery

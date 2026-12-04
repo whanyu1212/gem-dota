@@ -254,6 +254,29 @@ class TestGcsHelpers:
         assert captured_env["CLOUDSDK_STORAGE_PARALLEL_COMPOSITE_UPLOAD_ENABLED"] == "False"
         assert captured_env["CLOUDSDK_STORAGE_SLICED_OBJECT_DOWNLOAD_THRESHOLD"] == "0"
 
+    def test_parallel_composite_uploads_and_timeout_validation(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        captured_env: dict[str, str] = {}
+        captured_timeouts: list[Any] = []
+
+        def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+            captured_env.update(kwargs.get("env") or {})
+            captured_timeouts.append(kwargs.get("timeout"))
+            return subprocess.CompletedProcess(cmd, 0, stdout="{}", stderr="")
+
+        assert gcs_mod.GcsClient().timeout == gcs_mod.DEFAULT_GCS_TIMEOUT
+        with pytest.raises(ValueError, match="timeout"):
+            gcs_mod.GcsClient(timeout=0)
+
+        monkeypatch.setenv("CLOUDSDK_STORAGE_PARALLEL_COMPOSITE_UPLOAD_ENABLED", "False")
+        monkeypatch.setattr(subprocess, "run", fake_run)
+        gcs_mod.GcsClient(timeout=1200, parallel_composite_uploads=True).check_access(
+            "gs://my-bucket"
+        )
+        assert captured_env["CLOUDSDK_STORAGE_PARALLEL_COMPOSITE_UPLOAD_ENABLED"] == "True"
+        assert captured_timeouts == [1200]
+
     def test_gcs_client_exists_distinguishes_missing_from_error(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -571,7 +594,7 @@ class TestCollector:
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
         fake_gcs = FakeGcsClient()
-        monkeypatch.setattr(collector, "GcsClient", lambda: fake_gcs)
+        monkeypatch.setattr(collector, "GcsClient", lambda *_args, **_kwargs: fake_gcs)
 
         assert collector.main(["--bucket", "gs://my-bucket", "--check-bucket"]) == 0
         assert "GCS OK: gs://my-bucket" in capsys.readouterr().out
@@ -883,7 +906,7 @@ class TestCollector:
                 ).encode("utf-8")
             }
         )
-        monkeypatch.setattr(collector, "GcsClient", lambda: fake_gcs)
+        monkeypatch.setattr(collector, "GcsClient", lambda *_args, **_kwargs: fake_gcs)
 
         seen_queries: list[tuple[str, ...]] = []
         fake_od = FakeOpenDotaClient({})
@@ -958,7 +981,7 @@ class TestCollector:
                 ),
             }
         )
-        monkeypatch.setattr(collector, "GcsClient", lambda: fake_gcs)
+        monkeypatch.setattr(collector, "GcsClient", lambda *_args, **_kwargs: fake_gcs)
 
         # Invalid --item must fail before --backfill-items mutates corpus/index.json.
         assert (
@@ -992,6 +1015,172 @@ class TestCollector:
             fake_gcs.read_json("gs://my-bucket/corpus/index.json")
         )
         assert reloaded.by_match_id[1001].item_keys == ("helm_of_the_hivemind",)
+
+    def test_download_raw_archive_enforces_wall_clock_cap(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        class _FakeSocket:
+            def __init__(self) -> None:
+                self.timeouts: list[float] = []
+
+            def settimeout(self, value: float) -> None:
+                self.timeouts.append(value)
+
+        class _FakeResponse:
+            def __init__(self, chunks: list[bytes]) -> None:
+                self._chunks = iter(chunks)
+                self.read_called = False
+                self._sock = _FakeSocket()
+                self.fp = type("_FP", (), {"raw": type("_Raw", (), {"_sock": self._sock})()})()
+
+            def read1(self, _n: int = -1) -> bytes:
+                return next(self._chunks, b"")
+
+            def read(self, _n: int = -1) -> bytes:
+                self.read_called = True
+                return next(self._chunks, b"")
+
+            def __enter__(self) -> _FakeResponse:
+                return self
+
+            def __exit__(self, *_args: object) -> None:
+                return None
+
+        # Normal multi-chunk download uses read1, clamps socket timeout, and succeeds.
+        ticks = iter([0.0, 1.0, 2.0, 7.0, 8.0, 9.0])
+        resp_ok = _FakeResponse([b"abc", b"def"])
+        monkeypatch.setattr(collector.time, "monotonic", lambda: next(ticks))
+        monkeypatch.setattr(collector.urllib.request, "urlopen", lambda *_a, **_kw: resp_ok)
+        assert (
+            collector.download_raw_archive(
+                "http://replay.example/1.dem.bz2", timeout=30, max_seconds=10, chunk_size=3
+            )
+            == b"abcdef"
+        )
+        assert resp_ok.read_called is False
+        assert resp_ok._sock.timeouts == [9.0, 3.0, 1.0]
+
+        # EOF arriving after deadline still returns the already-complete download.
+        now = [0.0]
+
+        class _TickingEofResponse(_FakeResponse):
+            def read1(self, n: int = -1) -> bytes:
+                chunk = super().read1(n)
+                now[0] = 2.0 if chunk else 11.0
+                return chunk
+
+        monkeypatch.setattr(collector.time, "monotonic", lambda: now[0])
+        monkeypatch.setattr(
+            collector.urllib.request, "urlopen", lambda *_a, **_kw: _TickingEofResponse([b"full"])
+        )
+        assert (
+            collector.download_raw_archive(
+                "http://replay.example/1.dem.bz2", timeout=30, max_seconds=10, chunk_size=4
+            )
+            == b"full"
+        )
+
+        # Exceeding max_seconds after a non-empty chunk raises TimeoutError mid-stream.
+        slow_ticks = iter([0.0, 1.0, 12.0])
+        monkeypatch.setattr(collector.time, "monotonic", lambda: next(slow_ticks))
+        monkeypatch.setattr(
+            collector.urllib.request,
+            "urlopen",
+            lambda *_a, **_kw: _FakeResponse([b"abc", b"def"]),
+        )
+        with pytest.raises(TimeoutError, match="wall-clock limit"):
+            collector.download_raw_archive(
+                "http://replay.example/1.dem.bz2", timeout=30, max_seconds=10, chunk_size=3
+            )
+
+        # max_seconds=None disables the wall-clock cap.
+        monkeypatch.setattr(
+            collector.time,
+            "monotonic",
+            lambda: (_ for _ in ()).throw(AssertionError("monotonic should not be called")),
+        )
+        monkeypatch.setattr(
+            collector.urllib.request, "urlopen", lambda *_a, **_kw: _FakeResponse([b"ok"])
+        )
+        assert (
+            collector.download_raw_archive(
+                "http://replay.example/1.dem.bz2", timeout=30, max_seconds=None
+            )
+            == b"ok"
+        )
+
+        with pytest.raises(ValueError, match="timeout"):
+            collector.download_raw_archive("http://replay.example/1.dem.bz2", timeout=0)
+        with pytest.raises(ValueError, match="max_seconds"):
+            collector.download_raw_archive("http://replay.example/1.dem.bz2", max_seconds=0)
+        with pytest.raises(ValueError, match="chunk_size"):
+            collector.download_raw_archive("http://replay.example/1.dem.bz2", chunk_size=0)
+
+    def test_collector_main_forwards_timeout_and_upload_flags(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        gcs_calls: list[dict[str, Any]] = []
+        fake_gcs = FakeGcsClient()
+
+        def fake_gcs_factory(**kwargs: Any) -> FakeGcsClient:
+            gcs_calls.append(kwargs)
+            return fake_gcs
+
+        monkeypatch.setattr(collector, "GcsClient", fake_gcs_factory)
+        assert collector.main(["--bucket", "gs://my-bucket", "--gcs-timeout", "0"]) == 1
+        assert collector.main(["--bucket", "gs://my-bucket", "--download-timeout", "-1"]) == 1
+        assert gcs_calls == []
+
+        dem_bytes = b"PBDEMS2\x00test-replay-bytes"
+        archive_bytes = bz2.compress(dem_bytes)
+        fake_od = FakeOpenDotaClient(
+            {
+                1009: _sample_opendota_payload(1009),
+                1010: _sample_opendota_payload(1010),
+            }
+        )
+        monkeypatch.setattr(collector, "OpenDotaClient", lambda **_kwargs: fake_od)
+
+        downloader_caps: list[int | None] = []
+        orig_collect = collector.collect_match
+
+        def spy_collect(candidate: Any, **kwargs: Any) -> collector.CollectionOutcome:
+            dl = kwargs.get("archive_downloader")
+            downloader_caps.append(getattr(dl, "keywords", {}).get("max_seconds"))
+            kwargs["archive_downloader"] = lambda _url: archive_bytes
+            return orig_collect(candidate, **kwargs)
+
+        monkeypatch.setattr(collector, "collect_match", spy_collect)
+        rc = collector.main(
+            [
+                "--bucket",
+                "gs://my-bucket",
+                "--match",
+                "1009",
+                "--gcs-timeout",
+                "1200",
+                "--parallel-uploads",
+                "--download-timeout",
+                "60",
+            ]
+        )
+        assert rc == 0
+        assert gcs_calls == [{"timeout": 1200, "parallel_composite_uploads": True}]
+        assert downloader_caps == [60]
+        assert "[1/1] Collecting 1009..." in capsys.readouterr().out
+
+        rc_uncapped = collector.main(
+            [
+                "--bucket",
+                "gs://my-bucket",
+                "--match",
+                "1010",
+                "--download-timeout",
+                "0",
+            ]
+        )
+        assert rc_uncapped == 0
+        assert downloader_caps == [60, None]
 
 
 class TestRunner:
@@ -1327,3 +1516,89 @@ class TestRunner:
         summary = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
         assert summary["distinct_items"] == 2
         assert "2 distinct items" in (out_dir / "report.txt").read_text(encoding="utf-8")
+
+    def test_evaluate_synced_progress_and_timeout_validation(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        dem_bytes = b"offline-dem"
+        archive_bytes = bz2.compress(dem_bytes)
+        entries = [
+            _make_entry(2002, archive_bytes=archive_bytes, dem_bytes=dem_bytes),
+            _make_entry(1001, archive_bytes=archive_bytes, dem_bytes=dem_bytes),
+        ]
+        corpus_dir = tmp_path / "corpus"
+        (corpus_dir / "matches").mkdir(parents=True)
+        synced = []
+        for entry in entries:
+            arch = corpus_dir / "matches" / f"{entry.match_id}.dem.bz2"
+            od = corpus_dir / "matches" / f"{entry.match_id}.opendota.json"
+            arch.write_bytes(archive_bytes)
+            od.write_text(json.dumps(_sample_opendota_payload(entry.match_id)), encoding="utf-8")
+            synced.append((entry, arch, od))
+        (corpus_dir / "index.json").write_text(
+            json.dumps(gcs_mod.CorpusIndex(matches=(entries[1],)).to_dict()),
+            encoding="utf-8",
+        )
+
+        monkeypatch.setattr(
+            gem,
+            "parse",
+            lambda path: _sample_parsed_match(int(Path(path).stem)),
+        )
+        outcomes = runner._evaluate_synced(
+            synced,
+            workers=1,
+            run_api_checks=False,
+            include_smoke_parity=False,
+            keep_dem_dir=None,
+        )
+        assert [o.match_id for o in outcomes] == [1001, 2002]
+        out = capsys.readouterr().out
+        assert "[1/2] 2002 OK" in out
+        assert "[2/2] 1001 OK" in out
+
+        # Exercise the workers > 1 as_completed branch deterministically via ThreadPoolExecutor.
+        monkeypatch.setattr(runner, "ProcessPoolExecutor", ThreadPoolExecutor)
+        outcomes_parallel = runner._evaluate_synced(
+            synced,
+            workers=2,
+            run_api_checks=False,
+            include_smoke_parity=False,
+            keep_dem_dir=None,
+        )
+        assert [o.match_id for o in outcomes_parallel] == [1001, 2002]
+        parallel_out = capsys.readouterr().out
+        assert "[1/2]" in parallel_out
+        assert "[2/2]" in parallel_out
+
+        assert runner.main(["--local-corpus-dir", str(corpus_dir), "--gcs-timeout", "0"]) == 1
+
+        # Verify --gcs-timeout is forwarded to GcsClient when loading a gs:// baseline.
+        baseline_payload = {"match.radiant_score": {"matched": 1, "total": 1, "known_bug": {}}}
+        fake_gcs = FakeGcsClient(
+            {"gs://my-bucket/runs/prev/parity.json": json.dumps(baseline_payload).encode("utf-8")}
+        )
+        runner_gcs_calls: list[dict[str, Any]] = []
+
+        def spy_runner_gcs(**kwargs: Any) -> FakeGcsClient:
+            runner_gcs_calls.append(kwargs)
+            return fake_gcs
+
+        monkeypatch.setattr(runner, "GcsClient", spy_runner_gcs)
+        rc = runner.main(
+            [
+                "--local-corpus-dir",
+                str(corpus_dir),
+                "--workers",
+                "1",
+                "--skip-api-checks",
+                "--compare",
+                "gs://my-bucket/runs/prev/parity.json",
+                "--gcs-timeout",
+                "1200",
+            ]
+        )
+        assert rc == 0
+        assert runner_gcs_calls == [{"timeout": 1200}]

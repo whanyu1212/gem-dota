@@ -25,6 +25,7 @@ from sync_opendota_fixtures import file_sha256 as file_sha256  # noqa: E402
 CORPUS_BUCKET_ENV = "GEM_CORPUS_BUCKET"
 CORPUS_INDEX_SCHEMA_VERSION = 1
 DEFAULT_CACHE_DIR = Path.home() / ".cache" / "gem-corpus"
+DEFAULT_GCS_TIMEOUT = 900
 
 
 class GcsError(RuntimeError):
@@ -117,16 +118,29 @@ def join_gcs_uri(base: str, *parts: str) -> str:
 class GcsClient:
     """Minimal GCS client backed by the ``gcloud storage`` CLI."""
 
-    def __init__(self, gcloud_bin: str = "gcloud", *, timeout: int = 300) -> None:
+    def __init__(
+        self,
+        gcloud_bin: str = "gcloud",
+        *,
+        timeout: int = DEFAULT_GCS_TIMEOUT,
+        parallel_composite_uploads: bool = False,
+    ) -> None:
+        if timeout < 1:
+            raise ValueError(f"timeout must be >= 1, got {timeout}")
         self.gcloud_bin = gcloud_bin
         self.timeout = timeout
+        self.parallel_composite_uploads = parallel_composite_uploads
 
     def _run(self, args: list[str], *, check: bool = True) -> subprocess.CompletedProcess[str]:
         cmd = [self.gcloud_bin, *args]
         env = dict(os.environ)
-        # Keep uploads atomic (no orphaned composite chunks on interrupt) and avoid
-        # macOS sliced-download CRC32C HashMismatchError failures.
-        env.setdefault("CLOUDSDK_STORAGE_PARALLEL_COMPOSITE_UPLOAD_ENABLED", "False")
+        # Keep uploads atomic by default (no orphaned composite chunks on interrupt)
+        # unless explicitly opted into parallel composite uploads, and avoid macOS
+        # sliced-download CRC32C HashMismatchError failures.
+        if self.parallel_composite_uploads:
+            env["CLOUDSDK_STORAGE_PARALLEL_COMPOSITE_UPLOAD_ENABLED"] = "True"
+        else:
+            env.setdefault("CLOUDSDK_STORAGE_PARALLEL_COMPOSITE_UPLOAD_ENABLED", "False")
         env.setdefault("CLOUDSDK_STORAGE_SLICED_OBJECT_DOWNLOAD_THRESHOLD", "0")
         try:
             proc = subprocess.run(

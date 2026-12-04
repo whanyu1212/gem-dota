@@ -34,6 +34,7 @@ import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +46,7 @@ for _path in (SCRIPTS_DIR, REPO_ROOT / "src"):
 
 from _hardening_gcs import (  # noqa: E402
     DEFAULT_CACHE_DIR,
+    DEFAULT_GCS_TIMEOUT,
     CorpusEntry,
     CorpusIndex,
     GcsClient,
@@ -747,19 +749,63 @@ def select_diverse_candidates(
     return chosen
 
 
-def download_raw_archive(replay_url: str, *, timeout: int = 120) -> bytes:
+def download_raw_archive(
+    replay_url: str,
+    *,
+    timeout: int = 60,
+    max_seconds: int | None = 300,
+    chunk_size: int = 65536,
+) -> bytes:
     """Download the raw compressed replay archive from ``replay_url``.
 
     Args:
         replay_url: Valve CDN or mirror URL.
-        timeout: Socket read timeout in seconds.
+        timeout: Per-read socket timeout in seconds.
+        max_seconds: Optional total wall-clock cap in seconds across the full
+            transfer, or ``None`` for no total-time cap.
+        chunk_size: Streaming read chunk size in bytes.
 
     Returns:
         Raw compressed archive bytes (bzip2 or Zstandard).
+
+    Raises:
+        ValueError: If ``timeout``, ``max_seconds``, or ``chunk_size`` is non-positive.
+        TimeoutError: If the socket stalls or total transfer exceeds ``max_seconds``.
     """
+    if timeout < 1:
+        raise ValueError(f"timeout must be >= 1, got {timeout}")
+    if chunk_size < 1:
+        raise ValueError(f"chunk_size must be >= 1, got {chunk_size}")
+    if max_seconds is not None and max_seconds < 1:
+        raise ValueError(f"max_seconds must be >= 1 or None, got {max_seconds}")
+
+    socket_timeout = min(timeout, max_seconds) if max_seconds is not None else timeout
+    deadline = (time.monotonic() + max_seconds) if max_seconds is not None else None
     req = urllib.request.Request(replay_url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, context=_SSL_CONTEXT, timeout=timeout) as resp:
-        return resp.read()
+    buf = bytearray()
+    with urllib.request.urlopen(req, context=_SSL_CONTEXT, timeout=socket_timeout) as resp:
+        read_chunk = getattr(resp, "read1", resp.read)
+        raw = getattr(getattr(resp, "fp", None), "raw", None)
+        sock = getattr(raw, "_sock", None)
+        while True:
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError(
+                        f"replay download exceeded {max_seconds}s wall-clock limit "
+                        f"({len(buf)} bytes read)"
+                    )
+                if sock is not None and hasattr(sock, "settimeout"):
+                    sock.settimeout(min(timeout, remaining))
+            chunk = read_chunk(chunk_size)
+            if not chunk:
+                break
+            buf.extend(chunk)
+            if deadline is not None and time.monotonic() > deadline:
+                raise TimeoutError(
+                    f"replay download exceeded {max_seconds}s wall-clock limit ({len(buf)} bytes read)"
+                )
+    return bytes(buf)
 
 
 def collect_match(
@@ -1169,6 +1215,23 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=os.environ.get("OPENDOTA_API_KEY"),
         help="Optional OpenDota API key (default: $OPENDOTA_API_KEY).",
     )
+    parser.add_argument(
+        "--gcs-timeout",
+        type=int,
+        default=DEFAULT_GCS_TIMEOUT,
+        help=f"Timeout in seconds per gcloud storage command (default: {DEFAULT_GCS_TIMEOUT}).",
+    )
+    parser.add_argument(
+        "--parallel-uploads",
+        action="store_true",
+        help="Enable parallel composite GCS uploads for faster large-replay transfers.",
+    )
+    parser.add_argument(
+        "--download-timeout",
+        type=int,
+        default=300,
+        help="Max wall-clock seconds per replay download; 0 disables the cap (default: 300).",
+    )
     parser.add_argument("--force", action="store_true", help="Overwrite matches already in GCS.")
     parser.add_argument(
         "--dry-run",
@@ -1272,12 +1335,22 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError(f"--item-limit must be >= 1, got {args.item_limit}")
             if args.min_item_matches < 1:
                 raise ValueError(f"--min-item-matches must be >= 1, got {args.min_item_matches}")
+        if args.gcs_timeout < 1:
+            raise ValueError(f"--gcs-timeout must be >= 1, got {args.gcs_timeout}")
+        if args.download_timeout < 0:
+            raise ValueError(f"--download-timeout must be >= 0, got {args.download_timeout}")
         bucket_uri = resolve_bucket(args.bucket)
-        gcs = GcsClient()
+        gcs = GcsClient(
+            timeout=args.gcs_timeout,
+            parallel_composite_uploads=args.parallel_uploads,
+        )
         bucket_info = gcs.check_access(bucket_uri)
     except (ValueError, GcsError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
+
+    max_download_s = args.download_timeout if args.download_timeout > 0 else None
+    archive_downloader = partial(download_raw_archive, max_seconds=max_download_s)
 
     location = bucket_info.get("location", "unknown")
     storage_class = (
@@ -1296,6 +1369,7 @@ def main(argv: list[str] | None = None) -> int:
             manifest_path=args.manifest,
             force=args.force,
             dry_run=args.dry_run,
+            archive_downloader=archive_downloader,
         )
         for outcome in mirror_outcomes:
             print(
@@ -1362,7 +1436,9 @@ def main(argv: list[str] | None = None) -> int:
     index_uri = join_gcs_uri(bucket_uri, "corpus", "index.json")
     uploaded = 0
     failed = 0
-    for candidate in selected:
+    total_selected = len(selected)
+    for idx, candidate in enumerate(selected, start=1):
+        print(f"[{idx}/{total_selected}] Collecting {candidate.match_id}...", flush=True)
         outcome = collect_match(
             candidate,
             bucket_uri=bucket_uri,
@@ -1371,6 +1447,7 @@ def main(argv: list[str] | None = None) -> int:
             existing_index=index,
             force=args.force,
             note=args.note,
+            archive_downloader=archive_downloader,
         )
         print(f"CORPUS [{outcome.status.upper()}] {outcome.match_id}: {outcome.detail}", flush=True)
         if outcome.status == "uploaded" and outcome.entry is not None:
