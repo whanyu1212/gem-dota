@@ -2,6 +2,7 @@
 
 //! Core Dota 2 replay parsing engine for gem.
 
+pub mod binary;
 pub mod proto;
 
 /// Returns the version of the Rust replay engine crate.
