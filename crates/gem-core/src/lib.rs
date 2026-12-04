@@ -2,6 +2,8 @@
 
 //! Core Dota 2 replay parsing engine for gem.
 
+pub mod proto;
+
 /// Returns the version of the Rust replay engine crate.
 pub fn engine_version() -> &'static str {
     env!("CARGO_PKG_VERSION")

@@ -1,23 +1,29 @@
 """
-Compile all .proto files in proto_definitions/dota2 into Python bindings.
+Compile all .proto files in proto_definitions/dota2 into Python and Rust bindings.
 
 Uses the protoc binary bundled with protoc-wheel-0 (installed via uv) so there
 is no dependency on a system-level protoc installation.
 
 Output layout:
     src/gem/proto/
-        <name>_pb2.py          # generated message classes
+        <name>_pb2.py          # generated Python message classes
         <name>_pb2.pyi         # type stubs (for IDE support)
         __init__.py
+    crates/gem-core/src/proto/
+        generated.rs           # prost bindings for the 9 root .proto modules
 
 Usage:
     uv run python scripts/compile_protos.py
-    uv run python scripts/compile_protos.py --force   # recompile even if up to date
-    uv run python scripts/compile_protos.py --verbose # show each protoc invocation
+    uv run python scripts/compile_protos.py --force        # recompile even if up to date
+    uv run python scripts/compile_protos.py --rust-only    # regenerate Rust bindings only
+    uv run python scripts/compile_protos.py --python-only  # regenerate Python bindings only
+    uv run python scripts/compile_protos.py --verbose      # show each protoc/cargo invocation
 """
 
 import argparse
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -70,6 +76,18 @@ _UNKNOWN_OPTION_RE = re.compile(r'Option "(\w+)" unknown')
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PROTO_SRC_DIR = REPO_ROOT / "proto_definitions" / "dota2"
 PROTO_OUT_DIR = REPO_ROOT / "src" / "gem" / "proto"
+RUST_PROTO_OUT_DIR = REPO_ROOT / "crates" / "gem-core" / "src" / "proto"
+RUST_PROTO_ROOTS: tuple[str, ...] = (
+    "demo.proto",
+    "netmessages.proto",
+    "networkbasetypes.proto",
+    "gameevents.proto",
+    "usermessages.proto",
+    "dota_usermessages.proto",
+    "dota_shared_enums.proto",
+    "dota_gcmessages_common.proto",
+    "dota_match_metadata.proto",
+)
 
 
 def find_protoc() -> Path:
@@ -118,6 +136,15 @@ def is_up_to_date(proto_file: Path, out_dir: Path) -> bool:
     if not pb2.exists():
         return False
     return pb2.stat().st_mtime >= proto_file.stat().st_mtime
+
+
+def is_rust_up_to_date(proto_files: list[Path], out_dir: Path) -> bool:
+    """Return True if ``generated.rs`` is newer than every ``.proto`` source."""
+    generated = out_dir / "generated.rs"
+    if not generated.exists() or not proto_files:
+        return False
+    gen_mtime = generated.stat().st_mtime
+    return all(gen_mtime >= proto_file.stat().st_mtime for proto_file in proto_files)
 
 
 def strip_valve_options(text: str) -> tuple[str, int]:
@@ -222,6 +249,74 @@ def compile_proto(
     return True
 
 
+def compile_rust_protos(
+    compile_dir: Path,
+    out_dir: Path,
+    protoc_exe: Path,
+    protoc_include: Path | None,
+    verbose: bool,
+    proto_roots: tuple[str, ...] = RUST_PROTO_ROOTS,
+) -> bool:
+    """Generate Rust ``prost`` bindings for the root ``.proto`` modules.
+
+    Args:
+        compile_dir: Directory containing Valve-option-stripped ``.proto`` files.
+        out_dir: Destination directory for ``generated.rs``.
+        protoc_exe: Path to the ``protoc`` executable.
+        protoc_include: Optional include directory for well-known ``.proto`` files.
+        verbose: Whether to print the invoked ``cargo`` command.
+        proto_roots: Root ``.proto`` filenames passed to ``gem-proto-gen``.
+
+    Returns:
+        ``True`` on success, ``False`` otherwise.
+    """
+    cargo_exe = shutil.which("cargo")
+    if not cargo_exe:
+        print(
+            "Error: cargo not found on PATH; cannot generate Rust protobuf bindings.",
+            file=sys.stderr,
+        )
+        return False
+
+    cmd = [
+        cargo_exe,
+        "run",
+        "--locked",
+        "--package",
+        "gem-proto-gen",
+        "--",
+        "--proto-dir",
+        str(compile_dir),
+        "--out-dir",
+        str(out_dir),
+    ]
+    if protoc_include is not None:
+        cmd.extend(["--include", str(protoc_include)])
+    for name in proto_roots:
+        cmd.extend(["--proto", name])
+
+    if verbose:
+        print("  $", " ".join(cmd))
+
+    env = os.environ.copy()
+    env["PROTOC"] = str(protoc_exe)
+    result = subprocess.run(cmd, cwd=REPO_ROOT, env=env, capture_output=True, text=True)
+    if result.returncode != 0:
+        print("  FAILED: Rust prost codegen", file=sys.stderr)
+        if result.stderr.strip():
+            print(result.stderr.strip(), file=sys.stderr)
+        unknown = sorted(set(_UNKNOWN_OPTION_RE.findall(result.stderr)))
+        if unknown:
+            print(
+                f"  Hint: option(s) {', '.join(unknown)} are not in protoc's descriptor.proto. "
+                "If Valve's dota2/google/protobuf/descriptor.proto defines them, add them "
+                "to _VALVE_FILE_OPTIONS / _VALVE_FIELD_OPTIONS in this script.",
+                file=sys.stderr,
+            )
+        return False
+    return True
+
+
 def fix_relative_imports(out_dir: Path) -> int:
     """Rewrite sibling/subpackage ``_pb2`` imports to package-relative imports.
 
@@ -293,9 +388,20 @@ def ensure_subpackage_init_files(out_dir: Path) -> int:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Compile Dota 2 .proto files to Python.")
+    parser = argparse.ArgumentParser(
+        description="Compile Dota 2 .proto files to Python and Rust bindings."
+    )
     parser.add_argument("--force", action="store_true", help="Recompile even if up to date.")
-    parser.add_argument("--verbose", action="store_true", help="Print each protoc invocation.")
+    parser.add_argument(
+        "--verbose", action="store_true", help="Print each protoc / cargo invocation."
+    )
+    target_group = parser.add_mutually_exclusive_group()
+    target_group.add_argument(
+        "--python-only", action="store_true", help="Only compile Python _pb2 bindings."
+    )
+    target_group.add_argument(
+        "--rust-only", action="store_true", help="Only compile Rust prost bindings."
+    )
     args = parser.parse_args()
 
     if not PROTO_SRC_DIR.exists():
@@ -311,19 +417,29 @@ def main() -> None:
         print(f"Error: no .proto files found in {PROTO_SRC_DIR}", file=sys.stderr)
         sys.exit(1)
 
-    PROTO_OUT_DIR.mkdir(parents=True, exist_ok=True)
-    ensure_init_files(PROTO_OUT_DIR)
+    compile_python = not args.rust_only
+    compile_rust = not args.python_only
+
+    if compile_python:
+        PROTO_OUT_DIR.mkdir(parents=True, exist_ok=True)
+        ensure_init_files(PROTO_OUT_DIR)
+    if compile_rust:
+        RUST_PROTO_OUT_DIR.mkdir(parents=True, exist_ok=True)
 
     protoc_exe = find_protoc()
     protoc_include = get_protoc_include(protoc_exe)
     print(f"Using protoc: {protoc_exe}")
     print(f"Source:       {PROTO_SRC_DIR}  ({len(proto_files)} files)")
-    print(f"Output:       {PROTO_OUT_DIR}")
+    if compile_python:
+        print(f"Python out:   {PROTO_OUT_DIR}")
+    if compile_rust:
+        print(f"Rust out:     {RUST_PROTO_OUT_DIR}")
     print()
 
     compiled = 0
     skipped = 0
     failed = 0
+    rust_failed = False
 
     with tempfile.TemporaryDirectory(prefix="gem-protos-") as tmp:
         compile_dir = Path(tmp)
@@ -332,48 +448,70 @@ def main() -> None:
             print(f"Removed {removed} Valve-only option(s) from the copies protoc compiles.")
             print()
 
-        for proto_file in proto_files:
-            if not args.force and is_up_to_date(proto_file, PROTO_OUT_DIR):
+        if compile_python:
+            for proto_file in proto_files:
+                if not args.force and is_up_to_date(proto_file, PROTO_OUT_DIR):
+                    if args.verbose:
+                        print(f"  {proto_file.name} ... up to date")
+                    skipped += 1
+                    continue
+
+                print(f"  {proto_file.name} ... ", end="", flush=True)
+                if compile_proto(
+                    compile_dir / proto_file.name,
+                    compile_dir,
+                    PROTO_OUT_DIR,
+                    protoc_exe,
+                    protoc_include,
+                    args.verbose,
+                ):
+                    print("ok")
+                    compiled += 1
+                else:
+                    failed += 1
+
+        if compile_rust:
+            if not args.force and is_rust_up_to_date(proto_files, RUST_PROTO_OUT_DIR):
                 if args.verbose:
-                    print(f"  {proto_file.name} ... up to date")
-                skipped += 1
-                continue
-
-            print(f"  {proto_file.name} ... ", end="", flush=True)
-            if compile_proto(
-                compile_dir / proto_file.name,
-                compile_dir,
-                PROTO_OUT_DIR,
-                protoc_exe,
-                protoc_include,
-                args.verbose,
-            ):
-                print("ok")
-                compiled += 1
+                    print("  Rust prost bindings ... up to date")
             else:
-                failed += 1
+                print("  Rust prost bindings ... ", end="", flush=True)
+                if compile_rust_protos(
+                    compile_dir,
+                    RUST_PROTO_OUT_DIR,
+                    protoc_exe,
+                    protoc_include,
+                    args.verbose,
+                ):
+                    print("ok")
+                else:
+                    rust_failed = True
 
-    print()
-    print(f"Compiled: {compiled}  Skipped: {skipped}  Failed: {failed}")
+    if compile_python:
+        print()
+        print(f"Compiled: {compiled}  Skipped: {skipped}  Failed: {failed}")
+        if not failed:
+            # protoc writes subpackage dependencies into subdirectories; give them an
+            # __init__.py so they import as packages.
+            inits = ensure_subpackage_init_files(PROTO_OUT_DIR)
+            if inits:
+                print(f"Created {inits} subpackage __init__.py file(s).")
 
-    if failed:
+            # protoc emits sibling/subpackage imports that break inside a package; rewrite
+            # them to package-relative form so `from gem.proto import ...` works.
+            fixed = fix_relative_imports(PROTO_OUT_DIR)
+            if fixed:
+                print(f"Patched relative imports in {fixed} file(s).")
+
+    if failed or rust_failed:
         sys.exit(1)
-
-    # protoc writes subpackage dependencies into subdirectories; give them an
-    # __init__.py so they import as packages.
-    inits = ensure_subpackage_init_files(PROTO_OUT_DIR)
-    if inits:
-        print(f"Created {inits} subpackage __init__.py file(s).")
-
-    # protoc emits sibling/subpackage imports that break inside a package; rewrite
-    # them to package-relative form so `from gem.proto import ...` works.
-    fixed = fix_relative_imports(PROTO_OUT_DIR)
-    if fixed:
-        print(f"Patched relative imports in {fixed} file(s).")
 
     print()
     print("Next step:")
-    print("  uv run python -c \"from gem.proto import demo_pb2; print('OK')\"")
+    if compile_python:
+        print("  uv run python -c \"from gem.proto import demo_pb2; print('OK')\"")
+    if compile_rust:
+        print("  cargo test -p gem-core --locked")
 
 
 if __name__ == "__main__":
