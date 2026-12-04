@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 prost = "0.14"
+snap = "1.1"
 
 [lints]
 workspace = true
