@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main, develop]
 
+permissions:
+  contents: read
+
 jobs:
   ci:
     runs-on: ubuntu-latest
@@ -36,3 +39,46 @@ jobs:
           files: ./coverage.xml
           fail_ci_if_error: true
           verbose: true
+
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.2.0
+        with:
+          enable-cache: true
+
+      - name: Install Python dependencies
+        run: uv sync --group dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - uses: leostera/cargo-gc@d3333f7cac802990fdf9ba72677e51ec7414689a  # v0.2
+        with:
+          cache-target: true
+
+      - name: Check Rust formatting
+        run: cargo fmt --all -- --check
+
+      - name: Test Rust core crate
+        run: cargo gc test -p gem-core --locked
+
+      - name: Clippy
+        env:
+          PYO3_PYTHON: ${{ github.workspace }}/.venv/bin/python
+        run: cargo gc clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Build and install PyO3 smoke extension
+        env:
+          VIRTUAL_ENV: ${{ github.workspace }}/.venv
+        run: uvx --from "maturin>=1.7,<2.0" maturin develop --manifest-path crates/gem-py/Cargo.toml --locked
+
+      - name: Smoke test PyO3 extension
+        env:
+          GEM_REQUIRE_NATIVE: "1"
+        run: uv run --no-sync pytest tests/test_native_smoke.py

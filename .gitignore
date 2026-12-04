@@ -56,3 +56,6 @@ competitor-feature-landscape.md
 .coverage.*
 coverage.xml
 htmlcov/
+
+# Rust build artifacts
+/target/

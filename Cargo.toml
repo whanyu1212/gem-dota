@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/gem-core",
+    "crates/gem-py",
+]
+
+[workspace.package]
+version = "0.15.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/whanyu1212/gem-dota"
+rust-version = "1.85"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
