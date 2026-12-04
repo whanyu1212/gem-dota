@@ -96,6 +96,15 @@ jobs:
       - name: Install dependencies
         run: uv sync --group dev --locked
 
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - uses: leostera/cargo-gc@d3333f7cac802990fdf9ba72677e51ec7414689a  # v0.2
+        with:
+          cache-target: true
+
       - name: Download exact upstream snapshot
         env:
           PROTO_UPSTREAM_REF: ${{ needs.check.outputs.commit }}
@@ -115,6 +124,17 @@ jobs:
         # process cannot hold both (see the script's docstring).
         run: uv run python scripts/check_proto_imports.py
 
+      - name: Check Rust formatting
+        run: cargo fmt --all -- --check
+
+      - name: Test Rust crates
+        run: cargo gc test --workspace --exclude gem-py --locked
+
+      - name: Clippy
+        env:
+          PYO3_PYTHON: ${{ github.workspace }}/.venv/bin/python
+        run: cargo gc clippy --workspace --all-targets --locked -- -D warnings
+
       - name: Run the full fast test suite
         run: uv run pytest tests/ -m "not slow and not integration and not network" -q
 
@@ -132,6 +152,7 @@ jobs:
           git switch -C "$BRANCH_NAME"
           git add -A -- \
             src/gem/proto \
+            crates/gem-core/src/proto \
             site/src/content/docs/cookbook/proto-fields \
             proto-upstream.lock.json
           if git diff --cached --quiet; then
@@ -166,8 +187,8 @@ jobs:
 
           Validation completed before this PR was opened:
 
-          - Regenerated every Python protobuf binding and type stub with compile_protos.py --force
-          - Imported every generated Python protobuf module
+          - Regenerated every Python protobuf binding and type stub, plus Rust prost bindings, with compile_protos.py --force
+          - Imported every generated Python protobuf module and validated Rust formatting, clippy, and gem-core tests
           - Regenerated the proto catalog and field reference docs
           - Ran the complete fast test suite (excluding slow, integration, and network tests)
           EOF

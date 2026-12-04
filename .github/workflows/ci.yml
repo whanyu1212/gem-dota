@@ -65,8 +65,8 @@ jobs:
       - name: Check Rust formatting
         run: cargo fmt --all -- --check
 
-      - name: Test Rust core crate
-        run: cargo gc test -p gem-core --locked
+      - name: Test Rust crates
+        run: cargo gc test --workspace --exclude gem-py --locked
 
       - name: Clippy
         env:

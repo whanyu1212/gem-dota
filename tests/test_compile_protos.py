@@ -1,16 +1,22 @@
 """Tests for protobuf binding generation helpers."""
 
+import ast
 import importlib.util
+import os
+import shutil
 import sys
 from pathlib import Path
 
 import pytest
 
 from scripts.compile_protos import (
+    RUST_PROTO_ROOTS,
     compile_proto,
+    compile_rust_protos,
     find_protoc,
     fix_relative_imports,
     get_protoc_include,
+    is_rust_up_to_date,
     strip_valve_options,
     write_compile_sources,
 )
@@ -150,3 +156,61 @@ def test_protoc_compiles_the_stripped_copy(tmp_path: Path) -> None:
         assert module.CMsgWithValveOptions().target == 16777215
     finally:
         del sys.modules[spec.name]
+
+
+def test_rust_proto_roots_cover_all_gem_proto_imports() -> None:
+    """Keep RUST_PROTO_ROOTS aligned with every gem.proto.*_pb2 module gem imports."""
+    src_root = Path(__file__).resolve().parents[1] / "src" / "gem"
+    imported: set[str] = set()
+    for py_file in src_root.rglob("*.py"):
+        if "proto" in py_file.relative_to(src_root).parts:
+            continue
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name.startswith("gem.proto."):
+                        mod = alias.name.removeprefix("gem.proto.").split(".", 1)[0]
+                        if mod.endswith("_pb2"):
+                            imported.add(mod.removesuffix("_pb2") + ".proto")
+            elif isinstance(node, ast.ImportFrom) and node.module is not None:
+                if node.module == "gem.proto":
+                    for alias in node.names:
+                        if alias.name.endswith("_pb2"):
+                            imported.add(alias.name.removesuffix("_pb2") + ".proto")
+                elif node.module.startswith("gem.proto."):
+                    mod = node.module.removeprefix("gem.proto.").split(".", 1)[0]
+                    if mod.endswith("_pb2"):
+                        imported.add(mod.removesuffix("_pb2") + ".proto")
+
+    assert imported
+    assert imported <= set(RUST_PROTO_ROOTS)
+
+
+def test_is_rust_up_to_date(tmp_path: Path) -> None:
+    """Compare generated.rs mtime against .proto inputs."""
+    proto = tmp_path / "demo.proto"
+    proto.write_text('syntax = "proto2";\n', encoding="utf-8")
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+
+    assert not is_rust_up_to_date([proto], out_dir)
+
+    generated = out_dir / "generated.rs"
+    generated.write_text("// generated\n", encoding="utf-8")
+    os.utime(proto, (1_000, 1_000))
+    os.utime(generated, (2_000, 2_000))
+    assert is_rust_up_to_date([proto], out_dir)
+
+    os.utime(proto, (3_000, 3_000))
+    assert not is_rust_up_to_date([proto], out_dir)
+
+
+def test_compile_rust_protos_fails_cleanly_without_cargo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Return False with a clear error when cargo is unavailable."""
+    monkeypatch.setattr(shutil, "which", lambda _cmd: None)
+    ok = compile_rust_protos(tmp_path, tmp_path / "out", tmp_path / "protoc", None, False)
+    assert not ok
+    assert "cargo not found" in capsys.readouterr().err

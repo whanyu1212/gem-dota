@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/gem-core",
+    "crates/gem-proto-gen",
     "crates/gem-py",
 ]
 
