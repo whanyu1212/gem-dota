@@ -31,7 +31,7 @@ import tempfile
 import time
 import traceback
 from collections.abc import Sequence
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -46,6 +46,7 @@ for _path in (SCRIPTS_DIR, REPO_ROOT / "src"):
 import audit_opendota_parity as audit  # noqa: E402
 from _hardening_gcs import (  # noqa: E402
     DEFAULT_CACHE_DIR,
+    DEFAULT_GCS_TIMEOUT,
     CorpusEntry,
     CorpusIndex,
     GcsClient,
@@ -554,9 +555,14 @@ def format_hardening_report(
     return "\n".join(lines)
 
 
-def _load_baseline(compare_arg: str, gcs: GcsClient | None) -> dict[str, Any]:
+def _load_baseline(
+    compare_arg: str,
+    gcs: GcsClient | None,
+    *,
+    gcs_timeout: int = DEFAULT_GCS_TIMEOUT,
+) -> dict[str, Any]:
     if compare_arg.startswith("gs://"):
-        client = gcs or GcsClient()
+        client = gcs or GcsClient(timeout=gcs_timeout)
         payload = client.read_json(compare_arg)
     else:
         payload = json.loads(Path(compare_arg).read_text(encoding="utf-8"))
@@ -660,6 +666,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Upload summary.json, parity.json, and report.txt to gs://<bucket>/runs/<run-id>/.",
     )
+    parser.add_argument(
+        "--gcs-timeout",
+        type=int,
+        default=DEFAULT_GCS_TIMEOUT,
+        help=f"Timeout in seconds per gcloud storage command (default: {DEFAULT_GCS_TIMEOUT}).",
+    )
     return parser.parse_args(argv)
 
 
@@ -674,12 +686,12 @@ def _load_corpus_context(
         if not args.upload_run:
             return corpus_dir, index, None, None
         bucket_uri = resolve_bucket(args.bucket)
-        gcs = GcsClient()
+        gcs = GcsClient(timeout=args.gcs_timeout)
         gcs.check_access(bucket_uri)
         return corpus_dir, index, bucket_uri, gcs
 
     bucket_uri = resolve_bucket(args.bucket)
-    gcs = GcsClient()
+    gcs = GcsClient(timeout=args.gcs_timeout)
     gcs.check_access(bucket_uri)
     corpus_dir = args.cache_dir / "corpus"
     index = load_corpus_index_from_gcs(gcs, bucket_uri)
@@ -700,9 +712,20 @@ def _evaluate_synced(
     include_smoke_parity: bool,
     keep_dem_dir: Path | None,
 ) -> list[MatchRunOutcome]:
+    total = len(synced)
+
+    def _log_progress(done: int, outcome: MatchRunOutcome) -> None:
+        status = "OK" if outcome.ok else "FAIL"
+        print(
+            f"  [{done}/{total}] {outcome.match_id} {status} "
+            f"(parse={outcome.parse_seconds:.1f}s, total={outcome.total_seconds:.1f}s)",
+            flush=True,
+        )
+
+    outcomes: list[MatchRunOutcome] = []
     if workers == 1:
-        outcomes = [
-            evaluate_match(
+        for done, (entry, archive_path, opendota_path) in enumerate(synced, start=1):
+            outcome = evaluate_match(
                 entry,
                 archive_path,
                 opendota_path,
@@ -710,8 +733,8 @@ def _evaluate_synced(
                 include_smoke_parity=include_smoke_parity,
                 keep_dem_dir=keep_dem_dir,
             )
-            for entry, archive_path, opendota_path in synced
-        ]
+            outcomes.append(outcome)
+            _log_progress(done, outcome)
     else:
         with ProcessPoolExecutor(max_workers=workers) as pool:
             futures = [
@@ -726,7 +749,10 @@ def _evaluate_synced(
                 )
                 for entry, archive_path, opendota_path in synced
             ]
-            outcomes = [future.result() for future in futures]
+            for done, future in enumerate(as_completed(futures), start=1):
+                outcome = future.result()
+                outcomes.append(outcome)
+                _log_progress(done, outcome)
     outcomes.sort(key=lambda o: o.match_id)
     return outcomes
 
@@ -772,6 +798,8 @@ def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for running the hardening corpus sweep."""
     args = parse_args(argv)
     try:
+        if args.gcs_timeout < 1:
+            raise ValueError(f"--gcs-timeout must be >= 1, got {args.gcs_timeout}")
         corpus_dir, index, bucket_uri, gcs = _load_corpus_context(args)
     except (ValueError, GcsError, OSError, json.JSONDecodeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
@@ -791,7 +819,7 @@ def main(argv: list[str] | None = None) -> int:
     baseline: dict[str, Any] | None = None
     if args.compare:
         try:
-            baseline = _load_baseline(args.compare, gcs)
+            baseline = _load_baseline(args.compare, gcs, gcs_timeout=args.gcs_timeout)
         except (ValueError, GcsError, OSError, json.JSONDecodeError) as exc:
             print(f"ERROR loading --compare baseline: {exc}", file=sys.stderr)
             return 1
@@ -830,6 +858,7 @@ def main(argv: list[str] | None = None) -> int:
     batch_note: str | None = None
     if args.batch_check > 0:
         batch_slice = [(entry, arch) for entry, arch, _ in synced[: args.batch_check]]
+        print(f"Running batch Parquet check on {len(batch_slice)} match(es)...", flush=True)
         batch_ok, batch_note = run_batch_parquet_check(batch_slice, workers=workers)
 
     report_text = format_hardening_report(
