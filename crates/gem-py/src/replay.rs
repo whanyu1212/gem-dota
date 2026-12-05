@@ -320,7 +320,7 @@ fn combat_dict<'py>(py: Python<'py>, entry: &CombatLogEntry) -> PyResult<Bound<'
     Ok(dict)
 }
 
-fn read_demo(path: PathBuf) -> PyResult<Vec<u8>> {
+pub(crate) fn read_demo(path: PathBuf) -> PyResult<Vec<u8>> {
     match read_replay_file(path) {
         Ok(data) => Ok(data),
         Err(BinaryError::EmptyReplay) => Ok(Vec::new()),

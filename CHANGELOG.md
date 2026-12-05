@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Rust draft, courier, rune, and gold-ledger collectors** (HY-624) capture
+  draft choices, courier snapshots, rune lifetimes, buyback spend, and minute
+  and final ledgers. Differential tests compare these records with Python.
+
 - **Rust combat log and replay messages** (HY-623) decode Source 1 and Source 2
   combat logs, chat and neutral-item events, and the embedded postgame summary.
   A core profiler compares the Rust engine with Python on manifest-pinned files.
