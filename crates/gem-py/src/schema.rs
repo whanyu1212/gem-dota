@@ -1,5 +1,7 @@
 mod field_reader;
 
+pub(crate) use field_reader::snapshot;
+
 use gem_core::binary::BitReader;
 use gem_core::proto::QuantizedFloatEncoderAliasT;
 use gem_core::schema::{

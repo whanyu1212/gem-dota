@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Rust replay dispatcher and entity lifecycle** (HY-622) reconstructs entity
+  state from class baselines and prioritized packet deltas. Native parity
+  checks cover ordered entity changes, replay and network ticks, and partial
+  results from truncated streams.
+
 - **Rust replay state** (HY-620) decodes incremental string tables and typed
   Source 1 game events, and tracks pause-aware game time and OpenDota tick-start
   timestamps in `gem-core`.

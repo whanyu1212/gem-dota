@@ -85,7 +85,7 @@ impl NativeFieldState {
     }
 }
 
-fn snapshot<'py>(py: Python<'py>, state: &FieldState) -> PyResult<Bound<'py, PyAny>> {
+pub(crate) fn snapshot<'py>(py: Python<'py>, state: &FieldState) -> PyResult<Bound<'py, PyAny>> {
     let length = state
         .length()
         .map(|value| field_value_to_py(py, value))

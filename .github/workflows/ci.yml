@@ -90,3 +90,4 @@ jobs:
           tests/test_field_decoder.py
           tests/test_field_path.py
           tests/test_native_field_reader_diff.py
+          tests/test_native_replay_diff.py
