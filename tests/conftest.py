@@ -1,4 +1,6 @@
+import importlib
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -253,3 +255,11 @@ def _reference(match_id: int) -> dict:
 def feature_parity_reference() -> dict:
     """Load the read-only OpenDota reference once, only for tests that need it."""
     return _reference(FEATURE_PARITY_MATCH_ID)
+
+
+@pytest.fixture(scope="session")
+def native_schema():
+    """Load the schema port for differential tests, requiring it in native CI."""
+    if os.environ.get("GEM_REQUIRE_NATIVE") == "1":
+        return importlib.import_module("_gem_native")
+    return pytest.importorskip("_gem_native")
