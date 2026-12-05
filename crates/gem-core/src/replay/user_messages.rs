@@ -17,7 +17,7 @@ use crate::state::{
     string_table::StringTables,
 };
 
-use super::{Replay, ReplayError, decode};
+use super::{Replay, ReplayError, ReplayObserver, decode};
 
 const COMBAT_NAMES: &str = "CombatLogNames";
 const LEGACY_COMBAT_EVENT: &str = "dota_combatlog";
@@ -109,6 +109,7 @@ impl ReplayMessages {
         event: GameEvent<'_>,
         tables: &StringTables,
         tick: u32,
+        observer: &mut impl ReplayObserver,
     ) {
         if event.schema.name != LEGACY_COMBAT_EVENT {
             return;
@@ -122,6 +123,11 @@ impl ReplayMessages {
         {
             self.post_game_tick.get_or_insert(tick);
         }
+        self.record_combat_log(line, observer);
+    }
+
+    fn record_combat_log(&mut self, line: CombatLogEntry, observer: &mut impl ReplayObserver) {
+        observer.on_combat_log(&line);
         self.combat_log.push(line);
     }
 }
@@ -131,29 +137,32 @@ impl Replay {
         &mut self,
         type_id: u32,
         data: &[u8],
+        observer: &mut impl ReplayObserver,
     ) -> Result<(), ReplayError> {
         match type_id {
-            SVC_USER_MESSAGE => self.on_wrapped_user_message(decode(data, "inner", type_id)?)?,
+            SVC_USER_MESSAGE => {
+                self.on_wrapped_user_message(decode(data, "inner", type_id)?, observer)?;
+            }
             COMBAT_LOG => {
                 let entry = decode(data, "inner", type_id)?;
-                self.on_combat_entry(&entry, CombatLogSource::S2Direct)?;
+                self.on_combat_entry(&entry, CombatLogSource::S2Direct, observer)?;
             }
             CHAT_EVENT => {
                 let message: ReplayMessage<CdotaUserMsgChatEvent> =
                     ReplayMessage::decode(data, "inner", type_id)?;
                 let chat = &message.decoded;
                 if chat.r#type() == DotaChatMessage::ChatMessageRunePickup {
-                    self.messages.combat_log.push(CombatLogEntry::rune_pickup(
-                        chat.playerid_1(),
-                        chat.value(),
-                        self.tick,
-                    ));
+                    let entry =
+                        CombatLogEntry::rune_pickup(chat.playerid_1(), chat.value(), self.tick);
+                    self.messages.record_combat_log(entry, observer);
                 }
-                self.messages.chat_events.push(ChatEvent {
+                let event = ChatEvent {
                     tick: self.tick,
                     tick_start_raw_s: self.clock.tick_start_raw_s,
                     message,
-                });
+                };
+                observer.on_chat_event(&event);
+                self.messages.chat_events.push(event);
             }
             CHAT_MESSAGE => {
                 let mut message: CdotaUserMsgChatMessage = decode(data, "inner", type_id)?;
@@ -179,7 +188,11 @@ impl Replay {
         Ok(())
     }
 
-    fn on_wrapped_user_message(&mut self, packet: CsvcMsgUserMessage) -> Result<(), ReplayError> {
+    fn on_wrapped_user_message(
+        &mut self,
+        packet: CsvcMsgUserMessage,
+        observer: &mut impl ReplayObserver,
+    ) -> Result<(), ReplayError> {
         let type_id = packet.msg_type() as u32;
         let data = packet.msg_data();
         match type_id {
@@ -188,7 +201,7 @@ impl Replay {
                 // Python ignores bulk state and entries when the name table is absent.
                 if self.string_tables.by_name(COMBAT_NAMES).is_some() {
                     for entry in &bulk.combat_entries {
-                        self.on_combat_entry(entry, CombatLogSource::S2Bulk)?;
+                        self.on_combat_entry(entry, CombatLogSource::S2Bulk, observer)?;
                     }
                 }
             }
@@ -203,6 +216,7 @@ impl Replay {
         &mut self,
         msg: &CMsgDotaCombatLogEntry,
         source: CombatLogSource,
+        observer: &mut impl ReplayObserver,
     ) -> Result<(), ReplayError> {
         let state = (msg.r#type() == DotaCombatlogTypes::DotaCombatlogGameState)
             .then(|| msg.value() as i32);
@@ -211,9 +225,8 @@ impl Replay {
             .combat_log_time(msg.timestamp.map(f64::from), state)
             .map_err(ReplayError::Clock)?;
         if let Some(names) = self.string_tables.by_name(COMBAT_NAMES) {
-            self.messages.combat_log.push(CombatLogEntry::from_s2(
-                msg, names, self.tick, game_time, source,
-            ));
+            let line = CombatLogEntry::from_s2(msg, names, self.tick, game_time, source);
+            self.messages.record_combat_log(line, observer);
         }
         if state == Some(POST_GAME) {
             self.messages.post_game_tick.get_or_insert(self.tick);

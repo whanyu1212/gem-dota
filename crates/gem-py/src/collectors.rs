@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use gem_core::collectors::{CollectedRecords, EntityCollectors, LedgerSample};
 use gem_core::replay::parse_replay;
 use pyo3::prelude::*;
+use pyo3::types::PyDict;
 
 use crate::replay::read_demo;
 
@@ -35,6 +36,18 @@ type SpawnerRow<'a> = (u32, Option<(f64, f64)>, Option<i64>, &'a [(u32, i64)]);
 type CreepRow = (Option<i64>, u32, Option<u32>);
 type StackRow<'a> = (u32, Option<i64>, Option<&'a str>, usize, usize);
 type StackCreditRow = (u32, u8, usize, i128);
+type HeroVisibilityRow<'a> = (u32, usize, &'a str, u32, u32, &'static str, &'static str);
+type EntityVisibilityRow<'a> = (
+    u32,
+    u32,
+    u32,
+    &'a str,
+    &'a str,
+    Option<i64>,
+    bool,
+    &'static str,
+    &'static str,
+);
 type LedgerValues = (Vec<i64>, Vec<Option<i64>>);
 type LedgerRow = (u32, i64, usize, u8, usize, Option<LedgerValues>);
 
@@ -189,6 +202,158 @@ impl NativeCollectors {
             .credits
             .iter()
             .map(|credit| (credit.tick, credit.team, credit.team_slot, credit.camps))
+            .collect()
+    }
+
+    fn objectives<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let objectives = &self.records.objectives;
+        let records = PyDict::new(py);
+        records.set_item(
+            "tower_kills",
+            objectives
+                .tower_kills
+                .iter()
+                .map(|event| {
+                    (
+                        event.tick,
+                        event.team,
+                        event.killer.as_str(),
+                        event.tower_name.as_str(),
+                        event.killer_source.as_str(),
+                        event.killer_team,
+                    )
+                })
+                .collect::<Vec<_>>(),
+        )?;
+        records.set_item(
+            "barracks_kills",
+            objectives
+                .barracks_kills
+                .iter()
+                .map(|event| {
+                    (
+                        event.tick,
+                        event.team,
+                        event.killer.as_str(),
+                        event.barracks_name.as_str(),
+                        event.killer_source.as_str(),
+                        event.killer_team,
+                    )
+                })
+                .collect::<Vec<_>>(),
+        )?;
+        records.set_item(
+            "roshan_kills",
+            objectives
+                .roshan_kills
+                .iter()
+                .map(|event| {
+                    (
+                        event.tick,
+                        event.killer.as_str(),
+                        event.kill_number,
+                        event.drops.as_slice(),
+                        event.killer_source.as_str(),
+                        event.killer_team,
+                    )
+                })
+                .collect::<Vec<_>>(),
+        )?;
+        records.set_item(
+            "tormentor_kills",
+            objectives
+                .tormentor_kills
+                .iter()
+                .map(|event| {
+                    (
+                        event.tick,
+                        event.killer.as_str(),
+                        event.killer_player_id,
+                        event.kill_number,
+                        event.killer_team,
+                        event.drops.as_slice(),
+                    )
+                })
+                .collect::<Vec<_>>(),
+        )?;
+        records.set_item(
+            "aegis_events",
+            objectives
+                .aegis_events
+                .iter()
+                .map(|event| (event.tick, event.player_id, event.event_type))
+                .collect::<Vec<_>>(),
+        )?;
+        records.set_item(
+            "shrine_kills",
+            objectives
+                .shrine_kills
+                .iter()
+                .map(|event| (event.tick, event.team))
+                .collect::<Vec<_>>(),
+        )?;
+        records.set_item(
+            "banner_plants",
+            objectives
+                .banner_plants
+                .iter()
+                .map(|event| (event.tick, event.team, event.player_id, event.x, event.y))
+                .collect::<Vec<_>>(),
+        )?;
+        records.set_item(
+            "courier_deaths",
+            objectives
+                .courier_deaths
+                .iter()
+                .map(|event| {
+                    (
+                        event.tick,
+                        event.killer.as_str(),
+                        event.killer_source.as_str(),
+                    )
+                })
+                .collect::<Vec<_>>(),
+        )?;
+        Ok(records)
+    }
+
+    fn hero_visibility(&self) -> Vec<HeroVisibilityRow<'_>> {
+        self.records
+            .visibility
+            .hero_events
+            .iter()
+            .map(|event| {
+                (
+                    event.tick,
+                    event.player_id,
+                    event.hero_name.as_ref(),
+                    event.entity_index,
+                    event.entity_serial,
+                    event.radiant_state.as_str(),
+                    event.dire_state.as_str(),
+                )
+            })
+            .collect()
+    }
+
+    fn entity_visibility(&self) -> Vec<EntityVisibilityRow<'_>> {
+        self.records
+            .visibility
+            .entity_events
+            .iter()
+            .map(|event| {
+                (
+                    event.tick,
+                    event.entity_index,
+                    event.entity_serial,
+                    event.class_name.as_ref(),
+                    event.npc_name.as_ref(),
+                    event.team,
+                    event.active,
+                    event.radiant_state.as_str(),
+                    event.dire_state.as_str(),
+                )
+            })
             .collect()
     }
 

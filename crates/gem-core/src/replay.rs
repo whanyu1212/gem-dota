@@ -128,6 +128,12 @@ pub trait ReplayObserver {
     /// Runs for a legacy event with a registered descriptor.
     fn on_game_event(&mut self, _replay: &Replay, _event: GameEvent<'_>) {}
 
+    /// Runs for each decoded combat log entry in replay dispatch order.
+    fn on_combat_log(&mut self, _entry: &crate::state::combat_log::CombatLogEntry) {}
+
+    /// Runs for a decoded chat event after any combat log entry it produces.
+    fn on_chat_event(&mut self, _event: &ChatEvent) {}
+
     /// Selects inner messages to deliver to this observer. The selection must
     /// remain stable during a packet.
     fn wants_inner_message(&self, _type_id: u32) -> bool {
@@ -357,10 +363,10 @@ impl Replay {
                 if let Some(event) = self.game_events.event(&msg) {
                     observer.on_game_event(self, event);
                     self.messages
-                        .on_legacy_event(event, &self.string_tables, self.tick);
+                        .on_legacy_event(event, &self.string_tables, self.tick, observer);
                 }
             }
-            _ => self.dispatch_user_message(*type_id, data)?,
+            _ => self.dispatch_user_message(*type_id, data, observer)?,
         }
         Ok(())
     }

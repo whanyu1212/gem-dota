@@ -14,7 +14,10 @@ from gem.extractors.draft import _HERO_ID_TO_NPC, DraftExtractor
 from gem.extractors.gold_ledger import BuybackSpendTracker
 from gem.extractors.intervals import IntervalExtractor
 from gem.extractors.neutral_camps import _SPAWNER_CLASS, NeutralCampExtractor
+from gem.extractors.objectives import ObjectivesExtractor
+from gem.extractors.players import PlayerExtractor
 from gem.extractors.runes import RuneExtractor
+from gem.extractors.visibility import VisibilityExtractor
 from gem.extractors.wards import _WARD_CLASSES
 from gem.parser import ReplayParser
 from gem.state.entities import Entity, EntityOp
@@ -66,6 +69,29 @@ class _RawEntityReference:
             self.spawner_positions[entity.get_index()] = _pos(entity)
 
 
+def _assert_objectives_and_visibility(native, objectives, visibility):
+    objective_fields = (
+        "tower_kills",
+        "barracks_kills",
+        "roshan_kills",
+        "tormentor_kills",
+        "aegis_events",
+        "shrine_kills",
+        "banner_plants",
+        "courier_deaths",
+    )
+    assert native.objectives() == {
+        name: [astuple(event) for event in getattr(objectives, name)] for name in objective_fields
+    }
+    for label, actual, expected in (
+        ("hero", native.hero_visibility(), visibility.events),
+        ("entity", native.entity_visibility(), visibility.entity_events),
+    ):
+        for index, (row, event) in enumerate(zip(actual, expected, strict=False)):
+            assert row == astuple(event), (label, index)
+        assert len(actual) == len(expected), label
+
+
 @pytest.mark.parametrize(
     "path",
     [
@@ -83,7 +109,20 @@ def test_native_collector_records(native_schema, path):
     intervals = IntervalExtractor()
     camps = NeutralCampExtractor()
     raw = _RawEntityReference(reference)
-    for collector in (draft, courier, runes, buybacks, intervals, camps):
+    objectives = ObjectivesExtractor()
+    players = PlayerExtractor()
+    visibility = VisibilityExtractor(players)
+    for collector in (
+        draft,
+        courier,
+        runes,
+        buybacks,
+        intervals,
+        camps,
+        objectives,
+        players,
+        visibility,
+    ):
         collector.attach(reference)
     reference.parse()
 
@@ -117,6 +156,7 @@ def test_native_collector_records(native_schema, path):
         for stack in stacks
     ]
     assert native.stack_credits() == [astuple(credit) for credit in camps.credits]
+    _assert_objectives_and_visibility(native, objectives, visibility)
 
     ledger_minutes = native.gold_minutes()
     expected_minutes = [
@@ -148,6 +188,11 @@ def test_native_collector_records(native_schema, path):
         assert partial is None
         assert native.courier() and native.runes() and ledger_minutes
         assert raw.wards and raw.spawner_positions and creeps
+        assert objectives.tower_kills and visibility.events and visibility.entity_events
+    if path.stem == "9097868416":
+        (tormentor,) = objectives.tormentor_kills
+        assert tormentor.killer_player_id == -1
+        assert tormentor.drops == ["horn_of_battle_greater"]
     if path.stem in {"8974053011", "9101479361"}:
         midas_values = [values[1][1] for *_, values in ledger_minutes if values is not None]
         assert midas_values
