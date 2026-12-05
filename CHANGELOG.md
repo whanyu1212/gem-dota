@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Rust combat log and replay messages** (HY-623) decode Source 1 and Source 2
+  combat logs, chat and neutral-item events, and the embedded postgame summary.
+  A core profiler compares the Rust engine with Python on manifest-pinned files.
+
 - **Rust replay dispatcher and entity lifecycle** (HY-622) reconstructs entity
   state from class baselines and prioritized packet deltas. Native parity
   checks cover ordered entity changes, replay and network ticks, and partial

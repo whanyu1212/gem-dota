@@ -166,12 +166,12 @@ def _payload_bits(data: bytes) -> str:
 
 
 def _inner_header(type_id: int, size: int) -> str:
-    # All message IDs used by this fixture fit in the short ubitvar forms.
-    kind = (
-        _bits(type_id, 6)
-        if type_id < 16
-        else _bits((type_id & 15) | 16, 6) + _bits(type_id >> 4, 4)
-    )
+    if type_id < 16:
+        kind = _bits(type_id, 6)
+    elif type_id < 256:
+        kind = _bits((type_id & 15) | 16, 6) + _bits(type_id >> 4, 4)
+    else:
+        kind = _bits((type_id & 15) | 32, 6) + _bits(type_id >> 4, 8)
     return kind + _payload_bits(_varuint(size))
 
 
