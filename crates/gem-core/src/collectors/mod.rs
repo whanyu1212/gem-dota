@@ -5,7 +5,9 @@ mod courier;
 mod draft;
 mod fields;
 mod gold_ledger;
+mod neutral_camps;
 mod runes;
+mod wards;
 
 use crate::replay::{Replay, ReplayObserver};
 use crate::schema::SendTableSchema;
@@ -18,7 +20,11 @@ pub use courier::{CourierCollector, CourierSnapshot};
 pub use draft::{DraftCollector, DraftEvent};
 use gold_ledger::GoldLedgerCollector;
 pub use gold_ledger::{BuybackSpend, GoldLedger, LedgerSample};
+use neutral_camps::NeutralCampCollector;
+pub use neutral_camps::{CampStack, NeutralCampRecords, NeutralCreep, NeutralSpawner, StackCredit};
 pub use runes::{Rune, RuneCollector, RuneOutcome};
+use wards::WardCollector;
+pub use wards::{WardObservation, WardType};
 
 /// Raw collector records to be assembled by the result layer.
 pub struct CollectedRecords {
@@ -28,14 +34,18 @@ pub struct CollectedRecords {
     pub buybacks: Vec<BuybackSpend>,
     pub gold_minutes: Vec<LedgerSample>,
     pub gold_final: Vec<LedgerSample>,
+    pub wards: Vec<WardObservation>,
+    pub neutral_camps: NeutralCampRecords,
 }
 
-/// Collects draft, courier, rune, and gold-ledger records during one replay.
+/// Collects draft, courier, rune, gold, ward, and neutral camp records in one replay.
 pub struct EntityCollectors {
     draft: DraftCollector,
     courier: CourierCollector,
     runes: RuneCollector,
     gold_ledger: GoldLedgerCollector,
+    wards: WardCollector,
+    neutral_camps: Option<NeutralCampCollector>,
 }
 
 impl EntityCollectors {
@@ -46,7 +56,16 @@ impl EntityCollectors {
             courier: CourierCollector::new(courier_interval),
             runes: RuneCollector::default(),
             gold_ledger: GoldLedgerCollector::default(),
+            wards: WardCollector::default(),
+            neutral_camps: None,
         }
+    }
+
+    /// Enables neutral camp collection using the host's (ID, world X, world Y) catalog.
+    #[must_use]
+    pub fn with_neutral_camps(mut self, centres: Vec<(i64, f64, f64)>) -> Self {
+        self.neutral_camps = Some(NeutralCampCollector::new(centres));
+        self
     }
 
     /// Finalizes draft names and matches captured runes against the replay's chat events.
@@ -58,6 +77,10 @@ impl EntityCollectors {
             buybacks: self.gold_ledger.buybacks.spends,
             gold_minutes: self.gold_ledger.minutes,
             gold_final: self.gold_ledger.final_ledgers,
+            wards: self.wards.observations,
+            neutral_camps: self
+                .neutral_camps
+                .map_or_else(NeutralCampRecords::default, NeutralCampCollector::finish),
         }
     }
 }
@@ -66,6 +89,9 @@ impl ReplayObserver for EntityCollectors {
     fn on_schema(&mut self, schema: &SendTableSchema) {
         self.draft.on_schema(schema);
         self.gold_ledger.on_schema(schema);
+        if let Some(neutral_camps) = &mut self.neutral_camps {
+            neutral_camps.on_schema(schema);
+        }
     }
 
     fn on_entity_with_state(
@@ -81,6 +107,10 @@ impl ReplayObserver for EntityCollectors {
         self.courier.on_entity(tick, manager, entity, op);
         self.runes.on_entity(tick, manager, entity, op);
         self.gold_ledger.on_entity(tick, manager, entity, op);
+        self.wards.on_entity(tick, manager.schema(), entity, op);
+        if let Some(neutral_camps) = &mut self.neutral_camps {
+            neutral_camps.on_entity(tick, manager.schema(), entity, op);
+        }
     }
 
     fn on_tick_start(&mut self, replay: &Replay, net_tick: u32) {

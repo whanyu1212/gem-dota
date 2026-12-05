@@ -7,12 +7,17 @@ from pathlib import Path
 
 import pytest
 
+from gem.catalog.map import load_neutral_camp_centers
+from gem.extractors._snapshots import _pos
 from gem.extractors.courier import CourierExtractor
 from gem.extractors.draft import _HERO_ID_TO_NPC, DraftExtractor
 from gem.extractors.gold_ledger import BuybackSpendTracker
 from gem.extractors.intervals import IntervalExtractor
+from gem.extractors.neutral_camps import _SPAWNER_CLASS, NeutralCampExtractor
 from gem.extractors.runes import RuneExtractor
+from gem.extractors.wards import _WARD_CLASSES
 from gem.parser import ReplayParser
+from gem.state.entities import Entity, EntityOp
 
 _FIXTURES = Path(__file__).parent / "fixtures"
 _TRUNCATED = _FIXTURES / "ti14_finals_g3_xg_vs_falcons_truncated.dem"
@@ -24,6 +29,41 @@ def _ledger_values(values):
         return None
     required, optional = values
     return list(required), list(optional)
+
+
+class _RawEntityReference:
+    """Capture the Python callback data that precedes the finalized events."""
+
+    def __init__(self, parser: ReplayParser) -> None:
+        self.parser = parser
+        self.wards = []
+        self.spawner_positions = {}
+        parser._on_entity_filtered(self._on_ward, class_names=_WARD_CLASSES)
+        parser._on_entity_filtered(self._on_spawner, class_names=(_SPAWNER_CLASS,))
+
+    def _on_ward(self, entity: Entity, op: EntityOp) -> None:
+        if op.has(EntityOp.DELETED):
+            return
+        life_state = entity.get_int32("m_lifeState")
+        if life_state is None:
+            life_state = 0 if op.has(EntityOp.CREATED) else 2
+        if life_state == 0:
+            self.wards.append(
+                (
+                    self.parser.tick,
+                    entity.get_index(),
+                    entity.get_serial(),
+                    int(op),
+                    "sentry" if "TrueSight" in entity.get_class_name() else "observer",
+                    entity.get_int32("m_iTeamNum"),
+                    _pos(entity),
+                    entity.get_uint32("m_hOwnerEntity"),
+                )
+            )
+
+    def _on_spawner(self, entity: Entity, op: EntityOp) -> None:
+        if not op.has(EntityOp.DELETED) and entity.get_index() not in self.spawner_positions:
+            self.spawner_positions[entity.get_index()] = _pos(entity)
 
 
 @pytest.mark.parametrize(
@@ -41,11 +81,17 @@ def test_native_collector_records(native_schema, path):
     runes = RuneExtractor()
     buybacks = BuybackSpendTracker()
     intervals = IntervalExtractor()
-    for collector in (draft, courier, runes, buybacks, intervals):
+    camps = NeutralCampExtractor()
+    raw = _RawEntityReference(reference)
+    for collector in (draft, courier, runes, buybacks, intervals, camps):
         collector.attach(reference)
     reference.parse()
 
-    native = native_schema.parse_collectors(path, list(_HERO_ID_TO_NPC.items()))
+    native = native_schema.parse_collectors(
+        path,
+        list(_HERO_ID_TO_NPC.items()),
+        camp_centres=[(camp_id, *pos) for camp_id, pos in load_neutral_camp_centers().items()],
+    )
     tick, error, partial = native.progress()
     assert tick == reference.tick
     assert (error is None) == (reference.parse_error is None), error
@@ -56,6 +102,21 @@ def test_native_collector_records(native_schema, path):
     assert native.courier() == [astuple(sample) for sample in courier.snapshots]
     assert native.runes() == [astuple(rune) for rune in runes.finalize()]
     assert native.buybacks() == [astuple(spend) for spend in buybacks.spends]
+
+    assert native.wards() == raw.wards
+    assert native.neutral_spawners() == [
+        (index, raw.spawner_positions[index], camp_id, camps._spawner_types[index])
+        for index, camp_id in camps._spawner_camp.items()
+    ]
+    creeps, stacks = camps.finalize()
+    assert native.neutral_creeps() == [
+        (creep.camp_id, creep.spawned_tick, creep.died_tick) for creep in creeps
+    ]
+    assert native.camp_stacks() == [
+        (stack.tick, stack.camp_id, stack.camp_type, stack.creeps_before, stack.waves_alive)
+        for stack in stacks
+    ]
+    assert native.stack_credits() == [astuple(credit) for credit in camps.credits]
 
     ledger_minutes = native.gold_minutes()
     expected_minutes = [
@@ -86,6 +147,7 @@ def test_native_collector_records(native_schema, path):
     else:
         assert partial is None
         assert native.courier() and native.runes() and ledger_minutes
+        assert raw.wards and raw.spawner_positions and creeps
     if path.stem in {"8974053011", "9101479361"}:
         midas_values = [values[1][1] for *_, values in ledger_minutes if values is not None]
         assert midas_values
