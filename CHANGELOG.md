@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Rust ward and neutral camp collectors** (HY-625) capture live ward
+  observations, neutral spawner positions and tiers, creep lifetimes, stack
+  candidates, and team stack credits.
+
 - **Rust draft, courier, rune, and gold-ledger collectors** (HY-624) capture
   draft choices, courier snapshots, rune lifetimes, buyback spend, and minute
   and final ledgers. Differential tests compare these records with Python.

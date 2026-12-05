@@ -21,6 +21,20 @@ type RuneRow<'a> = (
     Option<u32>,
 );
 type BuybackRow = (u32, u8, usize, i128, Option<i128>, Option<i128>);
+type WardRow<'a> = (
+    u32,
+    u32,
+    u32,
+    u8,
+    &'a str,
+    Option<i64>,
+    Option<(f64, f64)>,
+    Option<u32>,
+);
+type SpawnerRow<'a> = (u32, Option<(f64, f64)>, Option<i64>, &'a [(u32, i64)]);
+type CreepRow = (Option<i64>, u32, Option<u32>);
+type StackRow<'a> = (u32, Option<i64>, Option<&'a str>, usize, usize);
+type StackCreditRow = (u32, u8, usize, i128);
 type LedgerValues = (Vec<i64>, Vec<Option<i64>>);
 type LedgerRow = (u32, i64, usize, u8, usize, Option<LedgerValues>);
 
@@ -108,6 +122,76 @@ impl NativeCollectors {
             .collect()
     }
 
+    fn wards(&self) -> Vec<WardRow<'_>> {
+        self.records
+            .wards
+            .iter()
+            .map(|ward| {
+                (
+                    ward.tick,
+                    ward.index,
+                    ward.serial,
+                    ward.op.bits(),
+                    ward.ward_type.as_str(),
+                    ward.team,
+                    ward.position,
+                    ward.owner_handle,
+                )
+            })
+            .collect()
+    }
+
+    fn neutral_spawners(&self) -> Vec<SpawnerRow<'_>> {
+        self.records
+            .neutral_camps
+            .spawners
+            .iter()
+            .map(|spawner| {
+                (
+                    spawner.index,
+                    spawner.position,
+                    spawner.camp_id,
+                    spawner.types.as_slice(),
+                )
+            })
+            .collect()
+    }
+
+    fn neutral_creeps(&self) -> Vec<CreepRow> {
+        self.records
+            .neutral_camps
+            .creeps
+            .iter()
+            .map(|creep| (creep.camp_id, creep.spawned_tick, creep.died_tick))
+            .collect()
+    }
+
+    fn camp_stacks(&self) -> Vec<StackRow<'_>> {
+        self.records
+            .neutral_camps
+            .stacks
+            .iter()
+            .map(|stack| {
+                (
+                    stack.tick,
+                    stack.camp_id,
+                    stack.camp_type,
+                    stack.creeps_before,
+                    stack.waves_alive,
+                )
+            })
+            .collect()
+    }
+
+    fn stack_credits(&self) -> Vec<StackCreditRow> {
+        self.records
+            .neutral_camps
+            .credits
+            .iter()
+            .map(|credit| (credit.tick, credit.team, credit.team_slot, credit.camps))
+            .collect()
+    }
+
     fn gold_minutes(&self) -> Vec<LedgerRow> {
         self.records.gold_minutes.iter().map(ledger_row).collect()
     }
@@ -131,16 +215,20 @@ fn ledger_row(sample: &LedgerSample) -> LedgerRow {
 }
 
 #[pyfunction]
-#[pyo3(signature = (path, hero_catalog, courier_interval = 150))]
+#[pyo3(signature = (path, hero_catalog, courier_interval = 150, camp_centres = None))]
 fn parse_collectors(
     py: Python<'_>,
     path: PathBuf,
     hero_catalog: Vec<(i32, String)>,
     courier_interval: u32,
+    camp_centres: Option<Vec<(i64, f64, f64)>>,
 ) -> PyResult<NativeCollectors> {
     py.detach(|| {
         let data = read_demo(path)?;
         let mut collectors = EntityCollectors::new(hero_catalog, courier_interval);
+        if let Some(centres) = camp_centres {
+            collectors = collectors.with_neutral_camps(centres);
+        }
         let replay = parse_replay(&data, &mut collectors);
         let records = collectors.finish(&replay);
         Ok(NativeCollectors {
