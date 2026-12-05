@@ -4,6 +4,7 @@
 
 pub mod binary;
 pub mod proto;
+pub mod replay;
 pub mod schema;
 pub mod state;
 
