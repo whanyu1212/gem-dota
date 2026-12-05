@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Rust replay state** (HY-620) decodes incremental string tables and typed
+  Source 1 game events, and tracks pause-aware game time and OpenDota tick-start
+  timestamps in `gem-core`.
+
 - **Rust send-table schema and field decoders** (HY-619) compile versioned
   serializer graphs, build-specific patches, and field codecs in `gem-core`.
   Native CI compares schema metadata, decoded values, and bit positions with

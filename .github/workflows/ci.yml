@@ -85,5 +85,6 @@ jobs:
           uv run --no-sync pytest
           tests/test_native_smoke.py
           tests/binary/test_native_binary_diff.py
+          tests/test_native_state.py
           tests/test_sendtable.py
           tests/test_field_decoder.py
