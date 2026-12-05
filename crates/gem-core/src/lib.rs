@@ -3,6 +3,7 @@
 //! Core Dota 2 replay parsing engine for gem.
 
 pub mod binary;
+pub mod collectors;
 pub mod proto;
 pub mod replay;
 pub mod schema;

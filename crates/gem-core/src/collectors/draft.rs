@@ -1,0 +1,190 @@
+//! Draft picks and bans from GameRules and hero handles from PlayerResource.
+//! Reference: odota/parser `src/main/java/opendota/Parse.java` (pinned in CLAUDE.md).
+
+use std::array;
+use std::collections::{HashMap, HashSet, hash_map::Entry};
+
+use super::fields::{as_unsigned32, read_integer};
+use crate::schema::{FieldPath, SendTableSchema};
+use crate::state::entities::{Entity, EntityManager, EntityOp, resolve_field};
+
+const RULES_CLASS: &str = "CDOTAGamerulesProxy";
+const RESOURCE_CLASS: &str = "CDOTA_PlayerResource";
+const HERO_PREFIX: &str = "CDOTA_Unit_Hero_";
+const BAN_SLOTS: usize = 14;
+const PICK_SLOTS: usize = 10;
+
+/// A pick or ban at the tick its slot first showed this hero.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DraftEvent {
+    pub tick: u32,
+    pub slot_index: usize,
+    pub hero_id: i64,
+    /// The resolved NPC name, or an empty string for an unknown hero.
+    pub hero_name: String,
+    pub is_pick: bool,
+    /// The active team in GameRules when the collector observed this assignment.
+    pub team: i64,
+}
+
+#[derive(Debug, Default)]
+struct DraftFields {
+    team: Option<FieldPath>,
+    bans: [Option<FieldPath>; BAN_SLOTS],
+    picks: [Option<FieldPath>; PICK_SLOTS],
+    players: [(Option<FieldPath>, Option<FieldPath>); PICK_SLOTS],
+}
+
+/// Records draft assignments and resolves their hero names at the end of the replay.
+#[derive(Debug)]
+pub struct DraftCollector {
+    catalog: HashMap<i64, String>,
+    live_names: HashMap<i64, String>,
+    seen: HashSet<(bool, usize, i64)>,
+    events: Vec<DraftEvent>,
+    fields: DraftFields,
+}
+
+impl DraftCollector {
+    /// Use the host's bundled hero IDs and NPC names as fallback names.
+    #[must_use]
+    pub fn new(catalog: impl IntoIterator<Item = (i32, String)>) -> Self {
+        Self {
+            catalog: catalog
+                .into_iter()
+                .map(|(id, name)| (i64::from(id), name))
+                .collect(),
+            live_names: HashMap::new(),
+            seen: HashSet::new(),
+            events: Vec::new(),
+            fields: DraftFields::default(),
+        }
+    }
+
+    /// Bind the two classes' draft fields whenever the replay installs new send tables.
+    pub fn on_schema(&mut self, schema: &SendTableSchema) {
+        let rules = schema.serializer_id(RULES_CLASS);
+        let resource = schema.serializer_id(RESOURCE_CLASS);
+        let rule = |name: &str| resolve_field(schema, rules?, name);
+        let player = |slot, name| {
+            resolve_field(
+                schema,
+                resource?,
+                &format!("m_vecPlayerTeamData.{slot:04}.{name}"),
+            )
+        };
+        self.fields = DraftFields {
+            team: rule("m_pGameRules.m_iActiveTeam"),
+            bans: array::from_fn(|i| rule(&format!("m_pGameRules.m_BannedHeroes.{i:04}"))),
+            picks: array::from_fn(|i| rule(&format!("m_pGameRules.m_SelectedHeroes.{i:04}"))),
+            players: array::from_fn(|i| {
+                (player(i, "m_nSelectedHeroID"), player(i, "m_hSelectedHero"))
+            }),
+        };
+    }
+
+    /// Poll assignments through the start tick and keep resolving hero handles afterward.
+    pub fn on_entity(
+        &mut self,
+        tick: u32,
+        game_start_tick: Option<u32>,
+        manager: &EntityManager,
+        entity: &Entity,
+        op: EntityOp,
+    ) {
+        if op.has(EntityOp::DELETED) {
+            return;
+        }
+        match entity.class_name.as_ref() {
+            RULES_CLASS if game_start_tick.is_none_or(|start| tick <= start) => {
+                self.observe_slots(tick, entity);
+            }
+            RESOURCE_CLASS => self.observe_handles(manager, entity),
+            _ => {}
+        }
+    }
+
+    fn observe_slots(&mut self, tick: u32, entity: &Entity) {
+        let team = read_integer(entity, &self.fields.team).unwrap_or_default();
+        for (is_pick, slots) in [
+            (false, self.fields.bans.as_slice()),
+            (true, self.fields.picks.as_slice()),
+        ] {
+            for (slot_index, field) in slots.iter().enumerate() {
+                let Some(hero_id) = read_integer(entity, field).filter(|id| *id > 0) else {
+                    continue;
+                };
+                if self.seen.insert((is_pick, slot_index, hero_id)) {
+                    self.events.push(DraftEvent {
+                        tick,
+                        slot_index,
+                        hero_id,
+                        hero_name: String::new(),
+                        is_pick,
+                        team,
+                    });
+                }
+            }
+        }
+    }
+
+    fn observe_handles(&mut self, manager: &EntityManager, entity: &Entity) {
+        for (id, handle) in &self.fields.players {
+            let Some(id) = read_integer(entity, id).filter(|id| *id > 0) else {
+                continue;
+            };
+            let Entry::Vacant(entry) = self.live_names.entry(id) else {
+                continue;
+            };
+            let ending = handle
+                .as_ref()
+                .and_then(|path| entity.state.get(path))
+                .and_then(as_unsigned32)
+                .and_then(|handle| manager.find_by_handle(handle))
+                .and_then(|hero| hero.class_name.strip_prefix(HERO_PREFIX));
+            if let Some(ending) = ending {
+                entry.insert(npc_name(ending, &self.catalog));
+            }
+        }
+    }
+
+    /// Return events in detection order with final live names taking precedence over the catalog.
+    #[must_use]
+    pub fn finish(mut self) -> Vec<DraftEvent> {
+        for event in &mut self.events {
+            if let Some(name) = self
+                .live_names
+                .get(&event.hero_id)
+                .or_else(|| self.catalog.get(&event.hero_id))
+            {
+                event.hero_name.clone_from(name);
+            }
+        }
+        self.events
+    }
+}
+
+fn npc_name(ending: &str, catalog: &HashMap<i64, String>) -> String {
+    let direct = format!("npc_dota_hero_{}", ending.to_lowercase());
+    if catalog.values().any(|name| *name == direct) {
+        return direct;
+    }
+
+    // OpenDota also tries an underscore before each ASCII capital, including the first.
+    let mut separated = String::from("npc_dota_hero");
+    for letter in ending.chars() {
+        if letter.is_ascii_uppercase() {
+            separated.push('_');
+        }
+        separated.push(letter);
+    }
+    let separated = separated.to_lowercase();
+    if catalog.values().any(|name| *name == separated) {
+        separated
+    } else {
+        direct
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,3 +1,4 @@
+mod collectors;
 mod replay;
 mod schema;
 mod state;
@@ -257,6 +258,7 @@ fn _gem_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<NativeBitReader>()?;
     m.add_class::<NativeDemoStream>()?;
     replay::register(m)?;
+    collectors::register(m)?;
     schema::register(m)?;
     state::register(m)?;
     Ok(())

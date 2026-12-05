@@ -96,6 +96,9 @@ pub trait ReplayObserver {
     /// Runs after advancing to this outer frame's tick, before applying the frame.
     fn on_outer_message(&mut self, _tick: u32, _type_id: u32) {}
 
+    /// Runs whenever a new send-table schema is installed.
+    fn on_schema(&mut self, _schema: &SendTableSchema) {}
+
     /// Runs after applying this entity operation and before reading the next one.
     fn on_entity(
         &mut self,
@@ -105,6 +108,22 @@ pub trait ReplayObserver {
         _op: EntityOp,
     ) {
     }
+
+    /// Runs after one entity operation, with access to the table at that point
+    /// in the packet. A deleted entity is passed separately from the table.
+    fn on_entity_with_state(
+        &mut self,
+        tick: u32,
+        _clock: &GameClockTracker,
+        manager: &EntityManager,
+        entity: &Entity,
+        op: EntityOp,
+    ) {
+        self.on_entity(tick, manager.schema(), entity, op);
+    }
+
+    /// Runs after a network tick refreshes the clock, before the packet's entity deltas.
+    fn on_tick_start(&mut self, _replay: &Replay, _net_tick: u32) {}
 
     /// Runs for a legacy event with a registered descriptor.
     fn on_game_event(&mut self, _replay: &Replay, _event: GameEvent<'_>) {}
@@ -240,7 +259,12 @@ impl Replay {
                 self.file_info = Some(info);
                 self.file_info_payload = Some(data.to_vec());
             }
-            Ok(DemSendTables) => self.on_send_tables(data)?,
+            Ok(DemSendTables) => {
+                self.on_send_tables(data)?;
+                if let Some(manager) = &self.entity_manager {
+                    observer.on_schema(manager.schema());
+                }
+            }
             Ok(DemClassInfo) => {
                 let msg: CDemoClassInfo = decode(data, "outer", type_id)?;
                 if let Some(manager) = &mut self.entity_manager {
@@ -304,6 +328,7 @@ impl Replay {
                         .update(rules, self.tick)
                         .map_err(ReplayError::Clock)?;
                 }
+                observer.on_tick_start(self, msg.tick());
             }
             SERVER_INFO => self.on_server_info(decode(data, "inner", *type_id)?)?,
             CLEAR_TABLES => self.string_tables.clear(),
@@ -391,17 +416,17 @@ impl Replay {
             return Ok(());
         };
         let message: CsvcMsgPacketEntities = decode(data, "inner", PACKET_ENTITIES)?;
-        manager.try_on_packet_entities(&message, |schema, entity, op| {
+        manager.try_on_packet_entities(&message, |manager, entity, op| {
             if op.has(EntityOp::CREATED) && self.game_rules_index == Some(entity.index) {
                 self.game_rules_index = None;
             }
             if entity.class_name.as_ref() == GAME_RULES_CLASS {
-                let rules = self.game_rules_fields.read(schema, entity);
+                let rules = self.game_rules_fields.read(manager.schema(), entity);
                 self.clock
                     .observe_game_start(rules, self.tick)
                     .map_err(ReplayError::Clock)?;
             }
-            observer.on_entity(self.tick, schema, entity, op);
+            observer.on_entity_with_state(self.tick, &self.clock, manager, entity, op);
             Ok(())
         })
     }
