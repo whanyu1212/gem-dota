@@ -87,3 +87,5 @@ jobs:
           tests/binary/test_native_binary_diff.py
           tests/test_sendtable.py
           tests/test_field_decoder.py
+          tests/test_field_path.py
+          tests/test_native_field_reader_diff.py

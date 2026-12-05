@@ -570,3 +570,154 @@ def test_flat_decode_table_matches_manta_codes():
         index = sum(int(bit) << i for i, bit in enumerate(code))
         assert _HUFF_OPS[index] == index_of[name], name
         assert _HUFF_BITS[index] == len(code), name
+
+
+def _wire_bits(value: int, width: int) -> str:
+    return f"{value:0{width}b}"[::-1]
+
+
+@pytest.mark.parametrize("opcode", range(40))
+def test_native_manta_path_codes(native_schema, opcode):
+    import random
+
+    from gem.binary.reader import BitReader
+    from gem.schema.field_path import FIELD_PATH_OPS
+    from gem.schema.field_path.path_sequence import _read_compact_field_paths
+
+    rng = random.Random(opcode)
+    codes = _MANTA_HUFFMAN_CODES
+    prefix = "0" + (codes["PushOneLeftDeltaOneRightNonZero"] + "101") * 2
+
+    for _ in range(8):
+        small = rng.randrange(1, 4)
+        fp = "1" + _wire_bits(small, 2)
+        ubit = _wire_bits(small, 6)
+        signed = _wire_bits(small * 2, 8)
+        packed3 = _wire_bits(small + 4, 3)
+        packed4 = _wire_bits(small + 8, 4)
+        packed5 = _wire_bits(small + 16, 5)
+        packed6 = _wire_bits(small + 32, 6)
+        pop = "110"  # Remove one level, leaving two active components.
+        flags = "1" + signed + "0" + "1" + signed
+        operands = (
+            "",
+            "",
+            "",
+            "",
+            fp,
+            "",
+            fp,
+            "",
+            fp,
+            fp,
+            fp * 2,
+            packed3 * 2,
+            packed4 * 2,
+            fp * 2,
+            packed5 * 2,
+            fp * 3,
+            packed5 * 3,
+            fp * 2,
+            packed5 * 2,
+            fp * 3,
+            packed5 * 3,
+            ubit + fp * 2,
+            ubit + packed5 * 2,
+            ubit + fp * 3,
+            ubit + packed5 * 3,
+            ubit + ubit + fp * small,
+            flags + ubit + fp * small,
+            "",
+            fp,
+            "",
+            fp,
+            packed3,
+            packed6,
+            pop,
+            pop + signed,
+            pop + "1" + signed + "0",
+            flags,
+            "",
+            "1" + packed4 + "0" + "1" + packed4,
+            "",
+        )
+        wire = prefix + codes[FIELD_PATH_OPS[opcode].name] + operands[opcode]
+        if opcode != 39:
+            wire += codes["FieldPathEncodeFinish"]
+        offset = rng.randrange(8)
+        data = _bits_to_bytes("0" * offset + wire + "101")
+        expected_reader = BitReader(data)
+        rust_reader = native_schema.BitReader(data)
+        expected_reader.read_bits(offset)
+        rust_reader.read_bits(offset)
+
+        expected = _read_compact_field_paths(expected_reader)
+        assert native_schema.read_field_paths(rust_reader) == [list(path) for path in expected]
+        assert rust_reader.read_bits(3) == expected_reader.read_bits(3) == 5
+        assert rust_reader.rem_bits() == expected_reader.rem_bits()
+
+
+def test_native_truncated_path_cursor(native_schema):
+    from gem.binary.reader import BitReader, BufferReadError
+    from gem.schema.field_path.path_sequence import _read_compact_field_paths
+
+    codes = _MANTA_HUFFMAN_CODES
+    wire = "0" * 3 + codes["PlusN"] + "0000" + _wire_bits(123, 31) + codes["FieldPathEncodeFinish"]
+    for size in range(1, len(wire)):
+        offset = (-size) % 8
+        data = _bits_to_bytes("0" * offset + wire[:size])
+        python = BitReader(data)
+        rust = native_schema.BitReader(data)
+        python.read_bits(offset)
+        rust.read_bits(offset)
+        with pytest.raises(BufferReadError):
+            _read_compact_field_paths(python)
+        with pytest.raises(EOFError):
+            native_schema.read_field_paths(rust)
+        assert rust.rem_bits() == python.rem_bits()
+
+
+@pytest.mark.parametrize(
+    "wire",
+    [
+        "0" + _MANTA_HUFFMAN_CODES["PushOneLeftDeltaZeroRightZero"] * 7 + "10",
+        "0" + _MANTA_HUFFMAN_CODES["PopNPlusOne"] + "0000" + "1" * 31 + "10",
+    ],
+)
+def test_native_invalid_path_depth(native_schema, wire):
+    reader = native_schema.BitReader(_bits_to_bytes(wire))
+    with pytest.raises(ValueError, match="field path depth"):
+        native_schema.read_field_paths(reader)
+
+
+def test_native_path_index_overflow(native_schema):
+    codes = _MANTA_HUFFMAN_CODES
+    wire = "0" + codes["PlusN"] + "0000" + "1" * 31 + codes["FieldPathEncodeFinish"]
+    reader = native_schema.BitReader(_bits_to_bytes(wire))
+    with pytest.raises(ValueError, match="field path index .* exceeds i32"):
+        native_schema.read_field_paths(reader)
+
+
+@pytest.mark.parametrize(
+    ("operation", "operands"),
+    [
+        ("PushOneLeftDeltaOneRightNonZero", "110"),
+        ("PushTwoLeftDeltaZero", "110110"),
+        ("PushTwoPack5LeftDeltaZero", "1100011000"),
+        ("PushNAndNonTopological", "0000000" + "100000" + "110"),
+    ],
+)
+def test_native_overdepth_operand_cursor(native_schema, operation, operands):
+    from gem.binary.reader import BitReader
+    from gem.schema.field_path.path_sequence import _read_compact_field_paths
+
+    codes = _MANTA_HUFFMAN_CODES
+    prefix = "0" + codes["PushOneLeftDeltaZeroRightZero"] * 6
+    data = _bits_to_bytes(prefix + codes[operation] + operands + "10")
+    python = BitReader(data)
+    rust = native_schema.BitReader(data)
+    with pytest.raises(IndexError):
+        _read_compact_field_paths(python)
+    with pytest.raises(ValueError, match="field path depth"):
+        native_schema.read_field_paths(rust)
+    assert rust.rem_bits() == python.rem_bits()

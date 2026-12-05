@@ -43,13 +43,20 @@ impl NativeBitReader {
         &mut self,
         f: impl FnOnce(&mut BitReader<'_>) -> Result<T, BinaryError>,
     ) -> PyResult<T> {
-        let mut reader = BitReader::from_parts(&self.buf, self.pos, self.bit_val, self.bit_count);
+        self.with_reader_result(f).map_err(binary_err_to_py)
+    }
+
+    fn with_reader_result<T, E>(
+        &mut self,
+        f: impl FnOnce(&mut BitReader<'_>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let mut reader = self.as_reader();
         let result = f(&mut reader);
         let (pos, bit_val, bit_count) = reader.parts();
         self.pos = pos;
         self.bit_val = bit_val;
         self.bit_count = bit_count;
-        result.map_err(binary_err_to_py)
+        result
     }
 
     fn as_reader(&self) -> BitReader<'_> {

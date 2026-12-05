@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Native CI compares schema metadata, decoded values, and bit positions with
   the Python parser.
 
+- **Rust entity field reader** (HY-621) decodes all 40 Huffman field-path
+  operations before applying values to a native field-state tree. The reader
+  retains changed paths and trims nested arrays when their length shrinks.
+
 - **GCS corpus tooling reliability and progress output**:
   `scripts/collect_hardening_corpus.py` and `scripts/run_hardening_corpus.py`
   raise the default `gcloud storage` timeout to 900s (`--gcs-timeout`), add
