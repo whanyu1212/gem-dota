@@ -1,3 +1,5 @@
+mod field_reader;
+
 use gem_core::binary::BitReader;
 use gem_core::proto::QuantizedFloatEncoderAliasT;
 use gem_core::schema::{
@@ -32,19 +34,23 @@ fn decode_value<'py>(
     data: &[u8],
 ) -> PyResult<(Bound<'py, PyAny>, u64)> {
     let mut reader = BitReader::new(data);
-    let value = match decoder.decode(&mut reader).map_err(binary_err_to_py)? {
-        FieldValue::Bool(value) => value.into_bound_py_any(py)?,
-        FieldValue::Signed(value) => value.into_bound_py_any(py)?,
-        FieldValue::Unsigned(value) => value.into_bound_py_any(py)?,
-        FieldValue::Float(value) => value.into_bound_py_any(py)?,
-        FieldValue::String(value) => value.into_bound_py_any(py)?,
-        FieldValue::Bytes(value) => PyBytes::new(py, &value).into_any(),
-        FieldValue::Vector2(value) => value.as_slice().into_bound_py_any(py)?,
-        FieldValue::Vector3(value) => value.as_slice().into_bound_py_any(py)?,
-        FieldValue::Vector4(value) => value.as_slice().into_bound_py_any(py)?,
-        _ => return Err(PyValueError::new_err("unknown native field value type")),
-    };
-    Ok((value, reader.bit_pos()))
+    let value = decoder.decode(&mut reader).map_err(binary_err_to_py)?;
+    Ok((field_value_to_py(py, &value)?, reader.bit_pos()))
+}
+
+fn field_value_to_py<'py>(py: Python<'py>, value: &FieldValue) -> PyResult<Bound<'py, PyAny>> {
+    match value {
+        FieldValue::Bool(value) => (*value).into_bound_py_any(py),
+        FieldValue::Signed(value) => (*value).into_bound_py_any(py),
+        FieldValue::Unsigned(value) => (*value).into_bound_py_any(py),
+        FieldValue::Float(value) => (*value).into_bound_py_any(py),
+        FieldValue::String(value) => value.as_str().into_bound_py_any(py),
+        FieldValue::Bytes(value) => Ok(PyBytes::new(py, value).into_any()),
+        FieldValue::Vector2(value) => value.as_slice().into_bound_py_any(py),
+        FieldValue::Vector3(value) => value.as_slice().into_bound_py_any(py),
+        FieldValue::Vector4(value) => value.as_slice().into_bound_py_any(py),
+        _ => Err(PyValueError::new_err("unknown native field value type")),
+    }
 }
 
 /// Internal schema inspection for Python differential tests.
@@ -224,5 +230,5 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<NativeQuantizedFloat>()?;
     module.add_function(wrap_pyfunction!(parse_send_tables, module)?)?;
     module.add_function(wrap_pyfunction!(decode_field, module)?)?;
-    Ok(())
+    field_reader::register(module)
 }
