@@ -3,6 +3,9 @@
 Run each invocation in a fresh process, with no concurrent benchmarks. See
 site/src/content/docs/deep-dives/parser-performance.md for the measurement protocol. This harness
 does not change parsing logic (reference: manta/parser.go and field_reader.go).
+Rust supports core timing only and requires a release build of gem-native. The
+Python core run installs no extractors or chat collectors. Rust retains native
+records for later conversion to Python.
 """
 
 from __future__ import annotations
@@ -36,7 +39,10 @@ EXPECTED_OUTPUT_SHA256 = {
 }
 
 
-def _parser_commit() -> str:
+def _parser_commit(engine: str = "python") -> str:
+    sources = ["src/gem", FIXTURE_MANIFEST]
+    if engine == "rust":
+        sources.extend(("crates", "Cargo.toml", "Cargo.lock", "proto-upstream.lock.json"))
     status = subprocess.run(
         [
             "git",
@@ -46,8 +52,7 @@ def _parser_commit() -> str:
             "--porcelain",
             "--untracked-files=all",
             "--",
-            "src/gem",
-            FIXTURE_MANIFEST,
+            *sources,
         ],
         capture_output=True,
         text=True,
@@ -82,6 +87,36 @@ def _checked_output(match: Any) -> dict[str, Any]:
         "combat_log_entries": len(match.combat_log),
         "duration": match.duration,
     }
+
+
+def _checked_fixture(replay: Path, scenario: str) -> dict[str, Any]:
+    manifest = json.loads((ROOT / FIXTURE_MANIFEST).read_text())
+    fixture = next((m for m in manifest["matches"] if m["dem"] == replay.name), None)
+    if fixture is None:
+        raise ValueError(f"Replay {replay.name} has no entry in {FIXTURE_MANIFEST}")
+    if scenario == "public" and fixture["match_id"] not in EXPECTED_OUTPUT_SHA256:
+        raise ValueError(f"No validated public output hash for {fixture['match_id']}")
+    if replay.stat().st_size != fixture["dem_size_bytes"]:
+        raise RuntimeError(f"Fixture size mismatch for {replay.name}")
+    if _sha256_file(replay) != fixture["dem_sha256"]:
+        raise RuntimeError(f"Fixture SHA-256 mismatch for {replay.name}")
+    return fixture
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while block := stream.read(1024 * 1024):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _checked_native_metadata(replay: Any) -> dict[str, Any]:
+    tick, _, error, truncated_at_tick = replay.progress()
+    if error is not None or truncated_at_tick is not None:
+        raise RuntimeError(f"Incomplete replay at {tick}: {error}")
+    match_id, *_ = replay.terminal_metadata()
+    return {"match_id": match_id, "tick": tick, "game_build": replay.game_build()}
 
 
 def _command(*args: str) -> str:
@@ -146,7 +181,7 @@ def _sample_summary(session: Any) -> dict[str, Any]:
 
 
 def _run(args: argparse.Namespace) -> dict[str, Any]:
-    commit = _parser_commit()
+    commit = _parser_commit(args.engine)
     sys.path.insert(0, str(ROOT / "src"))
     import gem
     from gem.parser import ReplayParser
@@ -166,23 +201,26 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
     ):
         importlib.import_module(module)
     _rss()  # Import psutil outside the timer.
+    native_parse = None
+    if args.engine == "rust":
+        try:
+            from _gem_native import parse_core
+        except ImportError as exc:
+            raise RuntimeError("Rust timing requires a gem-native build with parse_core") from exc
+        native_parse = parse_core
+        native_binary = importlib.import_module(parse_core.__module__).__file__
+        if native_binary is None:
+            raise RuntimeError("Cannot locate the gem-native binary for profiling provenance")
+        native_sha256 = _sha256_file(Path(native_binary))
+
     replay = args.replay.resolve()
-    manifest = json.loads((ROOT / FIXTURE_MANIFEST).read_text())
-    fixture = next(m for m in manifest["matches"] if m["dem"] == replay.name)
-    if args.scenario == "public" and fixture["match_id"] not in EXPECTED_OUTPUT_SHA256:
-        raise ValueError(f"No validated public output hash for {fixture['match_id']}")
-    digest = hashlib.sha256()
-    with replay.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    assert replay.stat().st_size == fixture["dem_size_bytes"]
-    assert digest.hexdigest() == fixture["dem_sha256"]
-    del chunk
+    fixture = _checked_fixture(replay, args.scenario)
 
     report: dict[str, Any] = {
         "started_utc": datetime.now(timezone.utc).isoformat(),
         "mode": args.mode,
         "scenario": args.scenario,
+        "engine": args.engine,
         "commit": commit,
         "harness_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "python": sys.version,
@@ -198,6 +236,8 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
         },
         "power_start": _command("pmset", "-g", "batt") if sys.platform == "darwin" else None,
     }
+    if native_parse is not None:
+        report["native_sha256"] = native_sha256
     original_parse = ReplayParser.parse
     parsed: dict[str, Any] = {}
 
@@ -207,8 +247,11 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
             raise RuntimeError(f"Incomplete replay at {parser.tick}") from parser.parse_error
         parsed.update(match_id=parser.match_id, tick=parser.tick, game_build=parser.game_build)
 
-    ReplayParser.parse = checked_parse  # type: ignore[method-assign, assignment]
-    parser = ReplayParser(replay) if args.scenario == "core" else None
+    parser = None
+    if native_parse is None:
+        ReplayParser.parse = checked_parse  # type: ignore[method-assign, assignment]
+        if args.scenario == "core":
+            parser = ReplayParser(replay)
     sample = None
     deterministic = None
     if args.mode == "sample":
@@ -241,9 +284,13 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
         sample.start()
     if deterministic:
         deterministic.enable()
+    match = native_replay = None
     cpu_start = resource.getrusage(resource.RUSAGE_SELF)
     start = time.perf_counter()
-    match = gem.parse(replay) if parser is None else parser.parse()  # type: ignore[func-returns-value]
+    if native_parse is not None:
+        native_replay = native_parse(replay)
+    else:
+        match = gem.parse(replay) if parser is None else parser.parse()  # type: ignore[func-returns-value]
     elapsed = time.perf_counter() - start
     cpu_end = resource.getrusage(resource.RUSAGE_SELF)
     if sample:
@@ -268,7 +315,12 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
         report["after_gc"] = _snapshot()
         tracemalloc.stop()
     report["power_end"] = _command("pmset", "-g", "batt") if sys.platform == "darwin" else None
-    assert parsed["match_id"] == fixture["match_id"]
+    if native_replay is not None:
+        parsed.update(_checked_native_metadata(native_replay))
+    if parsed["match_id"] != fixture["match_id"]:
+        raise RuntimeError(
+            f"Replay match ID mismatch: expected {fixture['match_id']}, got {parsed['match_id']}"
+        )
     if match is not None:
         assert match.match_id == fixture["match_id"] and len(match.players) == 10
         assert match.duration == fixture["duration"]
@@ -294,7 +346,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
                 for k, v in sorted(stats.stats.items(), key=lambda item: -item[1][2])  # type: ignore[attr-defined]
             ],
         }
-    if _parser_commit() != commit:
+    if _parser_commit(args.engine) != commit:
         raise RuntimeError("Git HEAD changed during profiling")
     return report
 
@@ -305,11 +357,14 @@ def main() -> None:
     cli.add_argument("--replay", type=Path, required=True)
     cli.add_argument("--scenario", choices=("public", "core"), required=True)
     cli.add_argument("--mode", choices=("timing", "sample", "memory", "cprofile"), default="timing")
+    cli.add_argument("--engine", choices=("python", "rust"), default="python")
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument(
         "--profiler-path", type=Path, help="Optional isolated pyinstrument installation"
     )
     args = cli.parse_args()
+    if args.engine == "rust" and (args.scenario != "core" or args.mode != "timing"):
+        cli.error("--engine rust requires --scenario core --mode timing")
     if args.output.exists():
         cli.error(f"Refusing to overwrite {args.output}")
     report = _run(args)
@@ -323,7 +378,7 @@ def main() -> None:
                 "output": str(args.output),
                 **{
                     k: report[k]
-                    for k in ("mode", "scenario", "elapsed_s", "user_s", "peak_rss_bytes")
+                    for k in ("engine", "mode", "scenario", "elapsed_s", "user_s", "peak_rss_bytes")
                 },
             }
         ),

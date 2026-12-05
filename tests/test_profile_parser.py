@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -132,6 +133,119 @@ def test_parser_provenance_fails_when_git_is_unavailable(tmp_path, monkeypatch) 
     monkeypatch.setattr(profile_parser, "ROOT", tmp_path)
     with pytest.raises(subprocess.CalledProcessError):
         profile_parser._parser_commit()
+
+
+def test_rust_requires_clean_crates(parser_checkout) -> None:
+    root, git = parser_checkout
+    source = root / "crates/gem-py/src/lib.rs"
+    source.parent.mkdir(parents=True)
+    source.write_text("// native work in progress\n")
+    assert profile_parser._parser_commit() == git("rev-parse", "HEAD")
+    with pytest.raises(RuntimeError, match="crates/gem-py/src/lib.rs"):
+        profile_parser._parser_commit("rust")
+
+
+@pytest.mark.parametrize(("scenario", "mode"), [("public", "timing"), ("core", "memory")])
+def test_rust_requires_core_timing(monkeypatch, tmp_path, scenario, mode, capsys) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "profile_parser.py",
+            "--engine",
+            "rust",
+            "--scenario",
+            scenario,
+            "--mode",
+            mode,
+            "--replay",
+            "unused.dem",
+            "--output",
+            str(tmp_path / "profile.json"),
+        ],
+    )
+    with pytest.raises(SystemExit) as exc:
+        profile_parser.main()
+    assert exc.value.code == 2
+    assert "--engine rust requires --scenario core --mode timing" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("match_id", "error", "truncated_tick", "valid_digest", "expected_error"),
+    [
+        (42, None, None, True, None),
+        (42, "broken frame", 100, True, "Incomplete replay at 100: broken frame"),
+        (42, None, 0, True, "Incomplete replay at 100"),
+        (43, None, None, True, "Replay match ID mismatch: expected 42, got 43"),
+        (42, None, None, False, "Fixture SHA-256 mismatch for 42.dem"),
+    ],
+)
+def test_rust_validates_replay(
+    parser_checkout, monkeypatch, match_id, error, truncated_tick, valid_digest, expected_error
+) -> None:
+    import gem
+
+    root, git = parser_checkout
+    monkeypatch.syspath_prepend(str(root / "src"))
+    monkeypatch.setattr(gem, "__file__", str(root / "src/gem/__init__.py"))
+    monkeypatch.setattr(profile_parser, "_rss", lambda: 1024)
+    monkeypatch.setattr(profile_parser, "_command", lambda *_: "")
+    replay = root / "42.dem"
+    replay.write_bytes(b"fake replay")
+    fixture = {
+        "match_id": 42,
+        "dem": replay.name,
+        "duration": 60,
+        "dem_size_bytes": replay.stat().st_size,
+        "dem_sha256": hashlib.sha256(replay.read_bytes() if valid_digest else b"other").hexdigest(),
+    }
+    (root / profile_parser.FIXTURE_MANIFEST).write_text(json.dumps({"matches": [fixture]}))
+    git("add", profile_parser.FIXTURE_MANIFEST)
+    git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "replay")
+
+    def parse_core(path: Path) -> SimpleNamespace:
+        assert path == replay.resolve()
+        return SimpleNamespace(
+            progress=lambda: (100, 200, error, truncated_tick),
+            terminal_metadata=lambda: (match_id, 2, 1, True, 100, 60, 60),
+            game_build=lambda: 1234,
+        )
+
+    binary = root / "native.so"
+    binary.write_bytes(b"fake native binary")
+    parse_core.__module__ = "_gem_native"
+    monkeypatch.setitem(
+        sys.modules, "_gem_native", SimpleNamespace(parse_core=parse_core, __file__=str(binary))
+    )
+    output = root / "profile.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "profile_parser.py",
+            "--engine",
+            "rust",
+            "--scenario",
+            "core",
+            "--replay",
+            str(replay),
+            "--output",
+            str(output),
+        ],
+    )
+    if expected_error is not None:
+        with pytest.raises(RuntimeError, match=expected_error):
+            profile_parser.main()
+        assert not output.exists()
+        return
+
+    profile_parser.main()
+    report = json.loads(output.read_text())
+    assert report["engine"] == "rust"
+    assert report["native_sha256"] == hashlib.sha256(binary.read_bytes()).hexdigest()
+    assert report["fixture"]["dem_sha256"] == fixture["dem_sha256"]
+    assert report["parser"] == {"match_id": 42, "tick": 100, "game_build": 1234}
+    assert report["elapsed_s"] >= 0
 
 
 def test_recorded_public_hashes_match_enforced_baselines() -> None:

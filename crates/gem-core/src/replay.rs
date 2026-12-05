@@ -1,6 +1,8 @@
 //! Linear replay dispatch and the reconstructed state at the last readable tick.
 
 mod clock_fields;
+mod match_identity;
+mod user_messages;
 
 use std::error::Error;
 use std::fmt;
@@ -10,8 +12,8 @@ use prost::Message;
 use crate::binary::{BinaryError, DemoStream, InnerMessage, read_inner_messages_filtered};
 use crate::proto::{
     CDemoClassInfo, CDemoFileInfo, CDemoFullPacket, CDemoPacket, CMsgSource1LegacyGameEvent,
-    CnetMsgTick, CsvcMsgPacketEntities, CsvcMsgServerInfo, EBaseGameEvents, EBaseUserMessages,
-    EDemoCommands, EDotaUserMessages, NetMessages, QuantizedFloatEncoderAliasT, SvcMessages,
+    CnetMsgTick, CsvcMsgPacketEntities, CsvcMsgServerInfo, EBaseGameEvents, EDemoCommands,
+    NetMessages, QuantizedFloatEncoderAliasT, SvcMessages,
 };
 use crate::schema::{SendTableError, SendTableSchema, parse_send_tables};
 use crate::state::{
@@ -22,6 +24,10 @@ use crate::state::{
 };
 
 use self::clock_fields::{GAME_RULES_CLASS, GameRulesFields};
+use self::user_messages::{COMBAT_LOG, SAY_TEXT};
+
+pub use match_identity::MatchIdentity;
+pub use user_messages::{ChatEvent, ChatMessage, NeutralItemFound, ReplayMessage, ReplayMessages};
 
 const NET_TICK: u32 = NetMessages::NetTick as u32;
 const SERVER_INFO: u32 = SvcMessages::SvcServerInfo as u32;
@@ -31,8 +37,6 @@ const UPDATE_TABLE: u32 = SvcMessages::SvcUpdateStringTable as u32;
 const PACKET_ENTITIES: u32 = SvcMessages::SvcPacketEntities as u32;
 const GAME_EVENT_LIST: u32 = EBaseGameEvents::GeSource1LegacyGameEventList as u32;
 const GAME_EVENT: u32 = EBaseGameEvents::GeSource1LegacyGameEvent as u32;
-const COMBAT_LOG: u32 = EDotaUserMessages::DotaUmCombatLogDataHltv as u32;
-const SAY_TEXT: u32 = EBaseUserMessages::UmSayText2 as u32;
 const INSTANCE_BASELINE: &str = "instancebaseline";
 
 /// A failure reading or applying replay data.
@@ -116,6 +120,9 @@ pub trait ReplayObserver {
 
     /// Runs after all messages in a packet have been applied.
     fn on_packet_end(&mut self, _replay: &Replay) {}
+
+    /// Runs after the completed packet carrying the first post-game marker.
+    fn on_game_end(&mut self, _replay: &Replay) {}
 }
 
 impl ReplayObserver for () {}
@@ -129,6 +136,10 @@ pub struct Replay {
     pub string_tables: StringTables,
     pub game_events: GameEvents,
     pub file_info: Option<CDemoFileInfo>,
+    /// Original file info, including legacy player names that are not UTF-8.
+    pub file_info_payload: Option<Vec<u8>>,
+    pub match_identity: MatchIdentity,
+    pub messages: ReplayMessages,
     pub game_build: i32,
     pub parse_error: Option<ReplayError>,
     pub truncated_at_tick: Option<u32>,
@@ -170,7 +181,7 @@ fn is_core_message(type_id: u32) -> bool {
             | PACKET_ENTITIES
             | GAME_EVENT_LIST
             | GAME_EVENT
-    )
+    ) || user_messages::handles(type_id)
 }
 
 /// Reconstructs entity state and dispatches messages from a Source 2 demo.
@@ -186,6 +197,7 @@ pub fn parse_replay(data: &[u8], observer: &mut impl ReplayObserver) -> Replay {
         replay.truncated_at_tick = Some(replay.tick);
     }
     replay.clock.finish();
+    replay.fill_match_identity();
     replay
 }
 
@@ -216,7 +228,18 @@ impl Replay {
     ) -> Result<(), ReplayError> {
         use EDemoCommands::*;
         match EDemoCommands::try_from(type_id as i32) {
-            Ok(DemFileInfo) => self.file_info = Some(decode(data, "outer", type_id)?),
+            Ok(DemFileInfo) => {
+                let info = match_identity::decode_file_info(data).map_err(|source| {
+                    ReplayError::Protobuf {
+                        layer: "outer",
+                        type_id,
+                        source,
+                    }
+                })?;
+                self.match_identity.apply_file_info(&info);
+                self.file_info = Some(info);
+                self.file_info_payload = Some(data.to_vec());
+            }
             Ok(DemSendTables) => self.on_send_tables(data)?,
             Ok(DemClassInfo) => {
                 let msg: CDemoClassInfo = decode(data, "outer", type_id)?;
@@ -252,6 +275,7 @@ impl Replay {
         // Stable sorting preserves wire order within each group. In particular,
         // the baselines must be ready before decoding any entity delta.
         messages.sort_by_key(|message| priority(message.type_id));
+        let game_already_ended = self.messages.post_game_tick.is_some();
         for message in messages {
             self.dispatch_inner(&message, observer)?;
             if observer.wants_inner_message(message.type_id) {
@@ -259,6 +283,9 @@ impl Replay {
             }
         }
         observer.on_packet_end(self);
+        if !game_already_ended && self.messages.post_game_tick.is_some() {
+            observer.on_game_end(self);
+        }
         Ok(())
     }
 
@@ -304,9 +331,11 @@ impl Replay {
                 let msg: CMsgSource1LegacyGameEvent = decode(data, "inner", *type_id)?;
                 if let Some(event) = self.game_events.event(&msg) {
                     observer.on_game_event(self, event);
+                    self.messages
+                        .on_legacy_event(event, &self.string_tables, self.tick);
                 }
             }
-            _ => (),
+            _ => self.dispatch_user_message(*type_id, data)?,
         }
         Ok(())
     }
