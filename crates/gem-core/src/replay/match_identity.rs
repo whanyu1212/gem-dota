@@ -1,9 +1,55 @@
 //! Core match identifiers from demo metadata and the OpenDota GameRules fallback.
 
+use prost::{
+    DecodeError, Message,
+    encoding::{
+        DecodeContext, WireType, decode_key, decode_length_delimiter, encode_key, encode_varint,
+        skip_field,
+    },
+};
+
 use crate::proto::{CDemoFileInfo, EMatchOutcome};
 use crate::schema::FieldValue;
 
 use super::{GAME_RULES_CLASS, Replay};
+
+pub(super) fn decode_file_info(data: &[u8]) -> Result<CDemoFileInfo, DecodeError> {
+    CDemoFileInfo::decode(data).or_else(|original| {
+        // Proto2 readers can expose player_name as bytes. Rust's generated
+        // String needs valid UTF-8, so repair only this known text field.
+        // CDemoFileInfo.game_info.dota.player_info.player_name
+        let Some(repaired) = repair_player_name(data, &[4, 4, 4, 2]) else {
+            return Err(original);
+        };
+        CDemoFileInfo::decode(repaired.as_slice())
+    })
+}
+
+fn repair_player_name(mut data: &[u8], path: &[u32]) -> Option<Vec<u8>> {
+    let (&selected, nested) = path.split_first()?;
+    let mut repaired = Vec::with_capacity(data.len());
+    while !data.is_empty() {
+        let start = data;
+        let (tag, wire_type) = decode_key(&mut data).ok()?;
+        if tag != selected || wire_type != WireType::LengthDelimited {
+            skip_field(wire_type, tag, &mut data, DecodeContext::default()).ok()?;
+            repaired.extend_from_slice(&start[..start.len() - data.len()]);
+            continue;
+        }
+        let size = decode_length_delimiter(&mut data).ok()?;
+        let (payload, rest) = data.split_at_checked(size)?;
+        let replacement = if nested.is_empty() {
+            String::from_utf8_lossy(payload).into_owned().into_bytes()
+        } else {
+            repair_player_name(payload, nested)?
+        };
+        encode_key(tag, wire_type, &mut repaired);
+        encode_varint(replacement.len() as u64, &mut repaired);
+        repaired.extend_from_slice(&replacement);
+        data = rest;
+    }
+    Some(repaired)
+}
 
 /// Match identity available after the end of a replay or a partial parse.
 #[derive(Debug, Default, PartialEq, Eq)]

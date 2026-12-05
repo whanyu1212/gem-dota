@@ -9,7 +9,7 @@ import pytest
 
 from gem.catalog.items import item_key_by_id
 from gem.parser import ReplayParser
-from gem.proto.demo_pb2 import DEM_Packet
+from gem.proto.demo_pb2 import DEM_FileInfo, DEM_Packet
 from gem.proto.dota_gcmessages_common_pb2 import CMsgDOTAMatch
 from gem.proto.dota_match_metadata_pb2 import CDOTAMatchMetadataFile
 from gem.proto.dota_shared_enums_pb2 import (
@@ -262,3 +262,30 @@ def test_wire_paths_preserve_order(native_schema, tmp_path):
     assert native.chat() == [(2, 6, "team", "hello"), (2, -1, "all", "console")]
     assert _neutral_item(*native.neutral_items()[0]).item_key == "stonefeather_satchel"
     assert native.terminal_metadata() == (9251234567, 0, 0, None, 3, 11, 3)
+
+
+def _legacy_file_info(dota_tail: bytes = b"") -> bytes:
+    def field(tag: int, data: bytes) -> bytes:
+        return _varuint(tag << 3 | 2) + _varuint(len(data)) + data
+
+    player = field(2, b"invalid-\xff")
+    dota = b"\x08" + _varuint(8822520406) + b"\x10\x02\x18\x03" + field(4, player) + dota_tail
+    return _build_dem([(DEM_FileInfo, 12, field(4, field(4, dota)))])
+
+
+def test_legacy_name_keeps_match_identity(native_schema, tmp_path):
+    path = tmp_path / "legacy-name.dem"
+    path.write_bytes(_legacy_file_info())
+    native = _compare_messages(native_schema, path)
+    assert native.progress() == (12, None, None, None)
+    assert native.terminal_metadata()[:4] == (8822520406, 2, 0, False)
+
+
+def test_legacy_name_preserves_decode_errors(native_schema, tmp_path):
+    path = tmp_path / "legacy-name-corrupt.dem"
+    # game_winner is a varint, but the final field declares wire type fixed32.
+    path.write_bytes(_legacy_file_info(b"\x1d\x00\x00\x00\x00"))
+    native = native_schema.parse_core(path)
+    tick, _, error, partial = native.progress()
+    assert tick == partial == 12
+    assert "CDotaGameInfo.game_winner" in error

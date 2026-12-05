@@ -136,6 +136,8 @@ pub struct Replay {
     pub string_tables: StringTables,
     pub game_events: GameEvents,
     pub file_info: Option<CDemoFileInfo>,
+    /// Original file info, including legacy player names that are not UTF-8.
+    pub file_info_payload: Option<Vec<u8>>,
     pub match_identity: MatchIdentity,
     pub messages: ReplayMessages,
     pub game_build: i32,
@@ -227,9 +229,16 @@ impl Replay {
         use EDemoCommands::*;
         match EDemoCommands::try_from(type_id as i32) {
             Ok(DemFileInfo) => {
-                let info = decode(data, "outer", type_id)?;
+                let info = match_identity::decode_file_info(data).map_err(|source| {
+                    ReplayError::Protobuf {
+                        layer: "outer",
+                        type_id,
+                        source,
+                    }
+                })?;
                 self.match_identity.apply_file_info(&info);
                 self.file_info = Some(info);
+                self.file_info_payload = Some(data.to_vec());
             }
             Ok(DemSendTables) => self.on_send_tables(data)?,
             Ok(DemClassInfo) => {
