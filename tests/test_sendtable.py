@@ -714,3 +714,224 @@ def test_a_signed_enum_read_unsigned_is_refused() -> None:
     )
     with pytest.raises(UnsupportedReplayError, match="'m_eTeam' \\(TeamFlag_t\\) is a signed enum"):
         parse_send_tables(tables)
+
+
+def _assert_native_schema(native, python):
+    """Compare the full serializer graph, including reused fields and versioned links."""
+    assert [name for name, _ in native.roots()] == list(python)
+    seen = {}
+    native_fields = {}
+
+    def visit(native_id, serializer):
+        if id(serializer) in seen:
+            assert native_id == seen[id(serializer)]
+            return
+        seen[id(serializer)] = native_id
+        name, version, field_ids = native.serializer(native_id)
+        assert (name, version) == (serializer.name, serializer.version)
+        for field_id, field in zip(field_ids, serializer.fields, strict=True):
+            if id(field) in native_fields:
+                assert field_id == native_fields[id(field)]
+            native_fields[id(field)] = field_id
+            metadata, nested_id = native.field(field_id)
+            assert metadata == (
+                field.var_name,
+                field.var_type,
+                field.send_node,
+                field.serializer_name,
+                field.serializer_version,
+                field.encoder,
+                (field.bit_count, field.encode_flags, field.low_value, field.high_value),
+                field.parent_name,
+                str(field.field_type),
+                field.model_name(),
+            ), f"{name} v{version}.{field.var_name}"
+            if field.serializer is None:
+                assert nested_id is None
+            else:
+                assert nested_id is not None
+                visit(nested_id, field.serializer)
+
+    for name, native_id in native.roots():
+        visit(native_id, python[name])
+    assert len(set(seen.values())) == len(seen)
+    assert len(set(native_fields.values())) == len(native_fields)
+
+
+@pytest.mark.parametrize(
+    "replay_name",
+    [
+        "ti14_finals_g3_xg_vs_falcons_truncated.dem",
+        pytest.param("opendota/8974053011.dem", marks=[pytest.mark.integration, pytest.mark.slow]),
+        pytest.param("opendota/9101479361.dem", marks=[pytest.mark.integration, pytest.mark.slow]),
+    ],
+)
+def test_native_replay_schema_parity(native_schema, replay_name):
+    from pathlib import Path
+
+    from gem.binary.packet import read_inner_messages
+    from gem.binary.stream import DemoStream
+    from gem.proto.demo_pb2 import CDemoPacket, DEM_Packet, DEM_SendTables, DEM_SignonPacket
+    from gem.proto.netmessages_pb2 import CSVCMsg_ServerInfo, svc_ServerInfo
+    from gem.schema.sendtable import parse_send_tables
+    from gem.state.entities import game_build_from_game_dir
+
+    path = Path(__file__).parent / "fixtures" / replay_name
+    if not path.is_file():
+        pytest.skip("full local replay fixture unavailable")
+    build = 0
+    aliases = []
+    with DemoStream(path) as stream:
+        for _, command, data in stream:
+            if command == DEM_SendTables:
+                break
+            if command in (DEM_Packet, DEM_SignonPacket):
+                for kind, payload in read_inner_messages(CDemoPacket.FromString(data).data):
+                    if kind == svc_ServerInfo:
+                        info = CSVCMsg_ServerInfo.FromString(payload)
+                        build = game_build_from_game_dir(info.game_dir) or build
+                        aliases = list(info.game_session_config.quantized_float_encoder_aliases)
+        else:
+            pytest.fail(f"no send tables in {replay_name}")
+
+    python = parse_send_tables(data, build, aliases)
+    native = native_schema.parse_send_tables(
+        data, build, [_alias_settings(alias) for alias in aliases]
+    )
+    assert len(python) > 100
+    _assert_native_schema(native, python)
+
+
+@pytest.mark.parametrize("build", [0, 954, 955, 990, 991, 1015, 1016, 1027, 1028, 6956])
+def test_native_build_patch_parity(native_schema, build):
+    from gem.proto.netmessages_pb2 import CSVCMsg_FlattenedSerializer
+    from gem.schema.sendtable import parse_send_tables
+
+    names = [
+        "CBodyComponentBaseAnimatingOverlay",
+        "QAngle",
+        "float32",
+        "uint64",
+        "m_angRotation",
+        "m_flMana",
+        "m_iPlayerSteamID",
+        "m_flRuneTime",
+    ]
+    data = _wrap_flattened_serializer(
+        CSVCMsg_FlattenedSerializer(
+            symbols=names,
+            serializers=[{"serializer_name_sym": 0, "fields_index": [0, 1, 2, 3]}],
+            fields=[
+                {"var_type_sym": 1, "var_name_sym": 4},
+                {"var_type_sym": 2, "var_name_sym": 5, "bit_count": 16, "low_value": 1.0},
+                {"var_type_sym": 3, "var_name_sym": 6},
+                {"var_type_sym": 2, "var_name_sym": 7},
+            ],
+        )
+    )
+    _assert_native_schema(
+        native_schema.parse_send_tables(data, build), parse_send_tables(data, build)
+    )
+
+
+@pytest.mark.parametrize(("requested", "resolved"), [(1, 1), (3, 2)], ids=["exact", "fallback"])
+def test_native_versioned_links_and_decoders(native_schema, requested, resolved):
+    from gem.proto.netmessages_pb2 import CSVCMsg_FlattenedSerializer
+    from gem.schema.sendtable import parse_send_tables
+
+    data = _wrap_flattened_serializer(
+        CSVCMsg_FlattenedSerializer(
+            symbols=[
+                "Owner",
+                "Nested",
+                "CBodyComponent*",
+                "m_pInner",
+                "AbilityID_t",
+                "m_nID",
+                "CNetworkUtlVectorBase< int8 >",
+                "m_Values",
+                "fixed8",
+            ],
+            serializers=[
+                {"serializer_name_sym": 0, "fields_index": [0, 1, 2]},
+                {"serializer_name_sym": 1, "serializer_version": 1, "fields_index": [1]},
+                {"serializer_name_sym": 1, "serializer_version": 2, "fields_index": [2]},
+            ],
+            fields=[
+                {
+                    "var_type_sym": 2,
+                    "var_name_sym": 3,
+                    "field_serializer_name_sym": 1,
+                    "field_serializer_version": requested,
+                },
+                {"var_type_sym": 4, "var_name_sym": 5},
+                {"var_type_sym": 6, "var_name_sym": 7, "var_encoder_sym": 8},
+            ],
+        )
+    )
+    native = native_schema.parse_send_tables(data)
+    _assert_native_schema(native, parse_send_tables(data))
+    _, _, (table, ability, array) = native.serializer(dict(native.roots())["Owner"])
+    _, nested = native.field(table)
+    assert native.serializer(nested)[1] == resolved
+    assert native.decode(table, "base", b"\x01") == (True, 1)
+    assert native.decode(ability, "value", b"\x01") == (-1, 8)
+    assert native.decode(array, "base", b"\x81\x01") == (129, 16)
+    assert native.decode(array, "child", b"\xff\x00") == (-1, 8)
+
+
+def _alias_settings(alias):
+    return alias.name, alias.bit_count, alias.encode_flags, alias.min_value, alias.max_value
+
+
+def test_native_encoder_alias_parity(native_schema):
+    from gem.schema.sendtable import parse_send_tables
+
+    data = _one_field_tables(
+        {"var_type_sym": 1, "var_name_sym": 2, "var_encoder_sym": 3},
+        ["float32", "m_vecX", "origin_cell_offset"],
+    )
+    alias = _alias()
+    native = native_schema.parse_send_tables(data, 6956, [_alias_settings(alias)])
+    _assert_native_schema(native, parse_send_tables(data, 6956, [alias]))
+
+
+@pytest.mark.parametrize(
+    ("change", "error", "message"),
+    [
+        ({"field": {"var_type_sym": -1}}, ValueError, "invalid symbol index"),
+        ({"field": {"field_serializer_name_sym": 1}}, ValueError, "unresolved serializer"),
+        ({"field": {"var_enum_info": {"is_signed_enum": True}}}, ValueError, "signed enum"),
+        ({"field": {"bit_count": 10, "var_encoder_sym": 3}}, ValueError, "alias"),
+        ({"coords": {"angle_bits": 16}}, ValueError, "angle_bits=16"),
+        ({"index": -1}, ValueError, "invalid field index"),
+        ({"raw": b"\xff"}, ValueError, "invalid CDemoSendTables"),
+        ({"raw": b"\x0a\x01\x02"}, EOFError, "unexpected end of buffer reading 2 bytes"),
+        ({"raw": b"\x0a\x02\x01\xff"}, ValueError, "invalid CSVCMsg_FlattenedSerializer"),
+    ],
+)
+def test_native_bad_sendtable_errors(native_schema, change, error, message):
+    from gem.proto.netmessages_pb2 import CSVCMsg_FlattenedSerializer
+
+    data = change.get("raw")
+    if data is None:
+        data = _wrap_flattened_serializer(
+            CSVCMsg_FlattenedSerializer(
+                symbols=["Owner", "uint32", "m_Value", "origin_cell_offset"],
+                serializers=[{"serializer_name_sym": 0, "fields_index": [change.get("index", 0)]}],
+                fields=[{"var_type_sym": 1, "var_name_sym": 2, **change.get("field", {})}],
+                coord_size_params=change.get("coords"),
+            )
+        )
+    with pytest.raises(error, match=message):
+        native_schema.parse_send_tables(data, 6956, [_alias_settings(_alias())])
+
+
+def test_native_default_serializer_symbol(native_schema):
+    from gem.proto.netmessages_pb2 import CSVCMsg_FlattenedSerializer
+    from gem.schema.sendtable import parse_send_tables
+
+    data = _wrap_flattened_serializer(
+        CSVCMsg_FlattenedSerializer(symbols=["Owner"], serializers=[{}])
+    )
+    _assert_native_schema(native_schema.parse_send_tables(data), parse_send_tables(data))

@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Rust send-table schema and field decoders** (HY-619) compile versioned
+  serializer graphs, build-specific patches, and field codecs in `gem-core`.
+  Native CI compares schema metadata, decoded values, and bit positions with
+  the Python parser.
+
 - **GCS corpus tooling reliability and progress output**:
   `scripts/collect_hardening_corpus.py` and `scripts/run_hardening_corpus.py`
   raise the default `gcloud storage` timeout to 900s (`--gcs-timeout`), add

@@ -1,3 +1,5 @@
+mod schema;
+
 use std::collections::HashSet;
 
 use gem_core::binary::{
@@ -245,5 +247,6 @@ fn _gem_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(read_inner_messages, m)?)?;
     m.add_class::<NativeBitReader>()?;
     m.add_class::<NativeDemoStream>()?;
+    schema::register(m)?;
     Ok(())
 }

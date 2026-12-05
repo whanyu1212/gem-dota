@@ -78,7 +78,12 @@ jobs:
           VIRTUAL_ENV: ${{ github.workspace }}/.venv
         run: uvx --from "maturin>=1.7,<2.0" maturin develop --manifest-path crates/gem-py/Cargo.toml --locked
 
-      - name: Smoke test PyO3 extension
+      - name: Check native parity
         env:
           GEM_REQUIRE_NATIVE: "1"
-        run: uv run --no-sync pytest tests/test_native_smoke.py tests/binary/test_native_binary_diff.py
+        run: >-
+          uv run --no-sync pytest
+          tests/test_native_smoke.py
+          tests/binary/test_native_binary_diff.py
+          tests/test_sendtable.py
+          tests/test_field_decoder.py

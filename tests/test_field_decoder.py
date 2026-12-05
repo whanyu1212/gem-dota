@@ -963,3 +963,96 @@ class TestFixed8Encoder:
         assert find_decoder_by_base_type("uint8") is unsigned_decoder
         assert find_decoder_by_base_type("uint8", "fixed8") is fixed8_decoder
         assert find_decoder_by_base_type("int8", "fixed8") is fixed8_signed_decoder
+
+
+@pytest.mark.parametrize(
+    "setup",
+    [setup for setup, _ in (_MANTA_QUANTIZED_SETUPS + _MANTA_UNFUSED_SYNTHETIC_SETUPS)]
+    + [
+        (None, None, None, None),
+        (32, 7, -1.0, 1.0),
+        (3, _QFF_ENCODE_INTEGERS, -10.0, 200.0),
+        (8, _QFF_ENCODE_ZERO, 0.0, 60.0),
+        (8, _QFF_ENCODE_ZERO, -60.0, 0.0),
+    ],
+)
+def test_native_quantized_float_parity(native_schema, setup):
+    """Match Manta-pinned setup decisions and Python's exact values and cursors."""
+    python = QuantizedFloatDecoder(*setup)
+    native = native_schema.QuantizedFloatDecoder(*setup)
+    assert native.settings() == (python.bitcount, python.flags, python.low, python.high)
+
+    # Walk all combinations of the first three flag bits, at a non-byte offset.
+    for first in range(8):
+        data = bytes([first << 3 | 0b101, 0xA5, 0x3C, 0x58, 0x00, 0xFF])
+        reader = BitReader(data)
+        reader.read_bits(3)
+        value, pos = native.decode(data, 3)
+        assert struct.pack("<d", value) == struct.pack("<d", python.decode(reader))
+        assert pos == len(data) * 8 - reader.rem_bits()
+
+    with pytest.raises(EOFError):
+        native.decode(b"", 0)
+
+
+@pytest.mark.parametrize(
+    ("base_type", "encoder", "bit_count", "data"),
+    [
+        ("bool", "", None, b"\x01"),
+        ("int64", "", None, b"\xff" * 9 + b"\x01"),
+        ("AbilityID_t", "", None, b"\x01"),
+        ("PlayerID_t", "", None, b"\x03"),
+        ("HeroID_t", "", None, b"\x05"),
+        ("uint32", "", None, b"\xff\xff\xff\xff\x7f"),
+        ("Unknown_t", "", None, b"\x81\x01"),
+        ("CHandle", "", None, b"\xff\x01"),
+        ("CStrongHandle", "fixed64", None, b"\xff" * 8),
+        ("ResourceId_t", "", None, b"\x80\x80\x80\x80\x10"),
+        ("uint64", "fixed64", None, b"\x01\x02\x03\x04\x05\x06\x07\x08"),
+        ("uint64", "", None, b"\x80\x80\x80\x80\x10"),
+        ("HSequence", "", None, b"\x00"),
+        ("HSequence", "", None, b"\xff\xff\xff\xff\x0f"),
+        ("CBodyComponent", "", None, b"\x01"),
+        ("BloodType", "", None, b"\xff"),
+        ("MoveType_t", "fixed8", None, b"\xff"),
+        ("int8", "fixed8", None, b"\x80"),
+        ("CUtlBinaryBlock", "", None, b"\x03\xff\x00\xef"),
+        ("CUtlString", "", None, b"\xe2\x98\x83\xff\x00"),
+        ("CGlobalSymbol", "", None, b"name\x00"),
+        ("float32", "coord", None, _bits_to_bytes("01110000")),
+        ("float32", "simtime", None, b"\x83\x01"),
+        ("float32", "runetime", None, b"\x0f"),
+        ("float32", "", 32, struct.pack("<f", -0.0)),
+        ("float32", "", 6, b"\x22"),
+        ("CNetworkedQuantizedFloat", "", None, struct.pack("<f", 1.25)),
+        ("GameTime_t", "", None, struct.pack("<f", 0.125)),
+        ("Vector", "normal", None, b"\x07\x31\x3e\x03"),
+        ("VectorWS", "coord", None, _bits_to_bytes("01110000" * 3)),
+        ("Vector2D", "", 6, b"\x13\x08"),
+        ("Vector4D", "", 6, b"\x13\x08\x11"),
+        ("Quaternion", "", 32, struct.pack("<4f", 0.5, -0.5, 0.25, 1.0)),
+        ("QAngle", "qangle_pitch_yaw", 0, struct.pack("<2f", -50.0, 150.0)),
+        ("QAngle", "qangle_pitch_yaw", 8, b"\x40\xc0"),
+        ("QAngle", "qangle_precise", 32, struct.pack("<3f", 0.5, -0.5, -0.0)),
+        ("QAngle", "qangle_precise", 0, b"\x05\x00\x01\x02\x03\x04"),
+        ("QAngle", "", 8, b"\x40\x80\xc0"),
+        ("QAngle", "", 0, _bits_to_bytes("10001110000")),
+    ],
+)
+def test_native_field_decoder_parity(native_schema, base_type, encoder, bit_count, data):
+    """Check the selected codec, Python value type, and cursor."""
+    # An extra byte detects accidental over-reads at fixed-width boundaries.
+    data += b"\xff"
+    reader = BitReader(data)
+    expected = find_decoder(FakeField(base_type, encoder=encoder, bit_count=bit_count))(reader)
+    value, bit_pos = native_schema.decode_field(base_type, data, encoder, bit_count)
+    assert type(value) is type(expected)
+    if isinstance(expected, float):
+        assert struct.pack("<d", value) == struct.pack("<d", expected)
+    elif isinstance(expected, list):
+        assert struct.pack("<" + "d" * len(value), *value) == struct.pack(
+            "<" + "d" * len(expected), *expected
+        )
+    else:
+        assert value == expected
+    assert bit_pos == len(data) * 8 - reader.rem_bits()
