@@ -89,6 +89,7 @@ name = "gem-py"
 version = "0.15.0"
 dependencies = [
  "gem-core",
+ "prost",
  "pyo3",
 ]
 

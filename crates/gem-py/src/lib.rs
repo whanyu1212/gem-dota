@@ -1,4 +1,5 @@
 mod schema;
+mod state;
 
 use std::collections::HashSet;
 
@@ -255,5 +256,6 @@ fn _gem_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<NativeBitReader>()?;
     m.add_class::<NativeDemoStream>()?;
     schema::register(m)?;
+    state::register(m)?;
     Ok(())
 }

@@ -5,6 +5,7 @@
 pub mod binary;
 pub mod proto;
 pub mod schema;
+pub mod state;
 
 /// Returns the version of the Rust replay engine crate.
 pub fn engine_version() -> &'static str {
