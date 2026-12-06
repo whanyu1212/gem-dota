@@ -2,7 +2,9 @@
 
 use std::path::PathBuf;
 
-use gem_core::collectors::{CollectedRecords, EntityCollectors, LedgerSample, PlayerSnapshot};
+use gem_core::collectors::{
+    CollectedRecords, EntityCollectors, GoldLedger, LedgerSample, PlayerSnapshot,
+};
 use gem_core::replay::parse_replay;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -49,6 +51,21 @@ type EntityVisibilityRow<'a> = (
     &'static str,
 );
 type LedgerValues = (Vec<i64>, Vec<Option<i64>>);
+type IntervalMetrics = (i64, i64, i64, i64, i64);
+type IntervalRow<'a> = (
+    u32,
+    i64,
+    usize,
+    usize,
+    u8,
+    usize,
+    &'a str,
+    IntervalMetrics,
+    Option<LedgerValues>,
+);
+type IntervalPlayerRow = (i64, i64, i64, i64, i64, i64, f64, i64);
+type IntervalAdvantage = (Vec<i64>, Vec<i128>, Vec<i128>);
+type BuffRow = (usize, u8, u8, u8);
 type LedgerRow = (u32, i64, usize, u8, usize, Option<LedgerValues>);
 
 #[pyclass]
@@ -455,6 +472,84 @@ impl NativeCollectors {
         Ok(records)
     }
 
+    fn interval_snapshots(&self) -> Vec<IntervalRow<'_>> {
+        self.records
+            .intervals
+            .iter()
+            .map(|row| {
+                (
+                    row.tick,
+                    row.time_s,
+                    row.player_id,
+                    row.player_slot,
+                    row.team,
+                    row.team_slot,
+                    row.hero_name.as_str(),
+                    (row.gold, row.xp, row.lh, row.dn, row.net_worth),
+                    row.ledger.map(ledger_values),
+                )
+            })
+            .collect()
+    }
+
+    fn interval_players(&self) -> Vec<IntervalPlayerRow> {
+        self.records
+            .interval_players
+            .iter()
+            .map(|row| {
+                (
+                    row.camps_stacked,
+                    row.creeps_stacked,
+                    row.obs_placed,
+                    row.sen_placed,
+                    row.rune_pickups,
+                    row.tower_kills,
+                    row.teamfight_participation,
+                    row.firstblood_claimed,
+                )
+            })
+            .collect()
+    }
+
+    fn interval_advantage(&self) -> Option<IntervalAdvantage> {
+        let samples = &self.records.interval_advantage;
+        (!samples.is_empty()).then(|| {
+            (
+                samples.iter().map(|row| row.time_s).collect(),
+                samples.iter().map(|row| row.gold).collect(),
+                samples.iter().map(|row| row.xp).collect(),
+            )
+        })
+    }
+
+    fn building_status(&self) -> (u32, u32, u32, u32) {
+        let mask = &self.records.postgame.building_status;
+        (
+            mask.tower_status_radiant,
+            mask.tower_status_dire,
+            mask.barracks_status_radiant,
+            mask.barracks_status_dire,
+        )
+    }
+
+    fn permanent_buffs(&self) -> Vec<BuffRow> {
+        self.records
+            .postgame
+            .permanent_buffs
+            .iter()
+            .enumerate()
+            .filter_map(|(player_id, flags)| {
+                let flags = flags.as_ref()?;
+                Some((
+                    player_id,
+                    flags.aghanims_scepter,
+                    flags.aghanims_shard,
+                    flags.moonshard,
+                ))
+            })
+            .collect()
+    }
+
     fn gold_minutes(&self) -> Vec<LedgerRow> {
         self.records.gold_minutes.iter().map(ledger_row).collect()
     }
@@ -523,10 +618,12 @@ fn ledger_row(sample: &LedgerSample) -> LedgerRow {
         sample.player_id,
         sample.team,
         sample.team_slot,
-        sample
-            .ledger
-            .map(|ledger| (ledger.required.to_vec(), ledger.optional.to_vec())),
+        sample.ledger.map(ledger_values),
     )
+}
+
+fn ledger_values(ledger: GoldLedger) -> LedgerValues {
+    (ledger.required.to_vec(), ledger.optional.to_vec())
 }
 
 #[pyfunction]

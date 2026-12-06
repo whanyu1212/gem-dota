@@ -191,7 +191,8 @@ def _synthetic_messages() -> bytes:
         combat_entries=[{"type": DOTA_COMBATLOG_PURCHASE, "value": 2, "timestamp": 11.0}]
     )
     terminal = CMsgDOTAMatch(match_id=9251234567, duration=3, tower_status=[1920, 1536])
-    terminal.players.add(player_slot=128, hero_damage=12345, gold_per_min=641)
+    player = terminal.players.add(player_slot=128, hero_damage=12345, gold_per_min=641)
+    player.permanent_buffs.add(permanent_buff=12)
     metadata = CDOTAMatchMetadataFile(match_id=terminal.match_id)
     metadata.metadata.teams.add().players.add(player_slot=128, ability_upgrades=[1, 2, 3])
     rune = CDOTAUserMsg_ChatEvent(type=CHAT_MESSAGE_RUNE_PICKUP, playerid_1=6, value=4)
@@ -264,6 +265,15 @@ def test_wire_paths_preserve_order(native_schema, tmp_path):
     assert native.chat() == [(2, 6, "team", "hello"), (2, -1, "all", "console")]
     assert _neutral_item(*native.neutral_items()[0]).item_key == "stonefeather_satchel"
     assert native.terminal_metadata() == (9251234567, 0, 0, None, 3, 11, 3)
+
+
+def test_collects_embedded_postgame(native_schema, tmp_path):
+    path = tmp_path / "postgame.dem"
+    path.write_bytes(_synthetic_messages())
+    records = native_schema.parse_collectors(path, [])
+    assert records.progress() == (3, None, None)
+    assert records.building_status() == (1920, 1536, 63, 63)
+    assert records.permanent_buffs() == [(5, 0, 1, 0)]
 
 
 def test_objectives_follow_dispatch_order(native_schema, tmp_path):

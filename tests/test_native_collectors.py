@@ -22,6 +22,9 @@ from gem.extractors.runes import RuneExtractor
 from gem.extractors.visibility import VisibilityExtractor
 from gem.extractors.wards import _WARD_CLASSES
 from gem.parser import ReplayParser
+from gem.results.assembly import _player_slot_to_player_id, _radiant_adv_from_intervals
+from gem.results.derived import building_status
+from gem.results.permanent_buffs import permanent_buff_flags
 from gem.state.entities import Entity, EntityOp
 
 _FIXTURES = Path(__file__).parent / "fixtures"
@@ -140,6 +143,69 @@ def _assert_player_snapshots(native, players, starting_items):
     }
 
 
+def _assert_interval_records(native, reference):
+    assert native.interval_snapshots() == [
+        (
+            row.tick,
+            row.time_s,
+            row.player_id,
+            row.player_slot,
+            row.team,
+            row.team_slot,
+            row.hero_name,
+            (row.gold, row.xp, row.lh, row.dn, row.net_worth),
+            _ledger_values(row.ledger),
+        )
+        for row in reference.all_snapshots
+    ]
+    expected = []
+    for player_id in range(10):
+        counts = reference.team_counters(player_id)
+        scalars = reference.player_resource_scalars(player_id)
+        expected.append(
+            (
+                counts["camps_stacked"],
+                counts["creeps_stacked"],
+                counts["obs_placed"],
+                counts["sen_placed"],
+                counts["rune_pickups"],
+                counts["tower_kills"],
+                scalars["teamfight_participation"],
+                scalars["firstblood_claimed"],
+            )
+        )
+    assert native.interval_players() == expected
+    assert native.interval_advantage() == _radiant_adv_from_intervals(reference)
+
+
+def _assert_postgame_records(native, objectives, details):
+    masks = building_status(objectives.tower_kills, objectives.barracks_kills)
+    flags = {}
+    if details is not None:
+        if len(details.tower_status) >= 2:
+            masks["tower_status_radiant"], masks["tower_status_dire"] = details.tower_status[:2]
+        for player in details.players:
+            if not player.HasField("player_slot"):
+                continue
+            player_id = _player_slot_to_player_id(player.player_slot)
+            if player_id is not None:
+                flags[player_id] = permanent_buff_flags(
+                    buff.permanent_buff
+                    for buff in player.permanent_buffs
+                    if buff.HasField("permanent_buff")
+                )
+    assert native.building_status() == (
+        masks["tower_status_radiant"],
+        masks["tower_status_dire"],
+        masks["barracks_status_radiant"],
+        masks["barracks_status_dire"],
+    )
+    assert native.permanent_buffs() == [
+        (pid, values["aghanims_scepter"], values["aghanims_shard"], values["moonshard"])
+        for pid, values in sorted(flags.items())
+    ]
+
+
 @pytest.mark.parametrize(
     "path",
     [
@@ -213,6 +279,8 @@ def test_native_collector_records(native_schema, path):
     assert native.stack_credits() == [astuple(credit) for credit in camps.credits]
     _assert_objectives_and_visibility(native, objectives, visibility)
     _assert_player_snapshots(native, players, starting_items)
+    _assert_interval_records(native, intervals)
+    _assert_postgame_records(native, objectives, reference.match_details)
 
     ledger_minutes = native.gold_minutes()
     expected_minutes = [
@@ -246,6 +314,7 @@ def test_native_collector_records(native_schema, path):
         assert raw.wards and raw.spawner_positions and creeps
         assert objectives.tower_kills and visibility.events and visibility.entity_events
         assert players._minute_snaps and players.scoreboard and players.interval_samples
+        assert native.interval_advantage()
         assert any(snapshot.items and snapshot.ability_levels for snapshot in players.snapshots)
     if path.stem == "9097868416":
         (tormentor,) = objectives.tormentor_kills

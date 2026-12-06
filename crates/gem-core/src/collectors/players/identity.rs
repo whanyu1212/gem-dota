@@ -258,7 +258,7 @@ impl PlayerIdentity {
 }
 
 /// OpenDota registers both the class suffix and its word-separated combat-log spelling.
-pub(super) fn hero_aliases(class_name: &str) -> [String; 2] {
+pub(in crate::collectors) fn hero_aliases(class_name: &str) -> [String; 2] {
     let ending = class_name.strip_prefix(HERO_PREFIX).unwrap_or_default();
     let mut separated = String::from("npc_dota_hero");
     for ch in ending.chars().filter(|&ch| ch != '_') {

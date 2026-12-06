@@ -1,0 +1,165 @@
+//! Cached paths, minute frames and terminal counters from the HLTV team entities.
+
+use super::{SLOTS, team_slot_field};
+use crate::collectors::fields::{read_integer, resolve};
+use crate::schema::{FieldPath, SendTableSchema};
+use crate::state::entities::Entity;
+
+const SERIES_FIELDS: [&str; 5] = [
+    "m_iTotalEarnedGold",
+    "m_iTotalEarnedXP",
+    "m_iLastHitCount",
+    "m_iDenyCount",
+    "m_iNetWorth",
+];
+const COUNTER_FIELDS: [&str; 6] = [
+    "m_iCampsStacked",
+    "m_iCreepsStacked",
+    "m_iObserverWardsPlaced",
+    "m_iSentryWardsPlaced",
+    "m_iRunePickups",
+    "m_iTowerKills",
+];
+
+#[derive(Default, Clone, Copy)]
+pub(super) struct SlotValues {
+    pub(super) gold: i64,
+    pub(super) xp: i64,
+    pub(super) lh: i64,
+    pub(super) dn: i64,
+    pub(super) net_worth: i64,
+    pub(super) ledger: Option<GoldLedger>,
+}
+
+pub(super) type FrameValues = [SlotValues; SLOTS];
+
+const REQUIRED_FIELDS: [&str; 19] = [
+    "m_iHeroKillGold",
+    "m_iCreepKillGold",
+    "m_iNeutralKillGold",
+    "m_iIncomeGold",
+    "m_iBuildingGold",
+    "m_iRoshanGold",
+    "m_iBountyGold",
+    "m_iWardKillGold",
+    "m_iCourierGold",
+    "m_iAbilityGold",
+    "m_iComebackGold",
+    "m_iCreepDenyGold",
+    "m_iOtherGold",
+    "m_iSharedGold",
+    "m_iGoldSpentOnItems",
+    "m_iGoldSpentOnConsumables",
+    "m_iGoldSpentOnSupport",
+    "m_iGoldSpentOnBuybacks",
+    "m_iGoldLostToDeath",
+];
+const OPTIONAL_FIELDS: [&str; 4] = [
+    "m_iSummonKillGold",
+    "m_iMidasGold",
+    "m_iExperimentalGold",
+    "m_iExperimental2Gold",
+];
+
+/// A complete raw ledger in the field order of Python's interval collector.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GoldLedger {
+    pub required: [i64; REQUIRED_FIELDS.len()],
+    pub optional: [Option<i64>; OPTIONAL_FIELDS.len()],
+}
+
+pub(super) struct SlotPaths {
+    series: [Option<FieldPath>; 5],
+    counters: [Option<FieldPath>; 6],
+    required: [Option<FieldPath>; REQUIRED_FIELDS.len()],
+    optional: [Option<FieldPath>; OPTIONAL_FIELDS.len()],
+}
+
+impl SlotPaths {
+    pub(super) fn for_slot(slot: usize, schema: &SendTableSchema, entity: &Entity) -> Self {
+        let field = |name| resolve(entity, schema, &team_slot_field(slot, name));
+        Self {
+            series: SERIES_FIELDS.map(field),
+            counters: COUNTER_FIELDS.map(field),
+            required: REQUIRED_FIELDS.map(field),
+            optional: OPTIONAL_FIELDS.map(field),
+        }
+    }
+
+    pub(super) fn update_counters(&self, entity: &Entity, counters: &mut [i64; 6]) {
+        for (counter, path) in counters.iter_mut().zip(&self.counters) {
+            if let Some(value) = read_integer(entity, path) {
+                *counter = value;
+            }
+        }
+    }
+
+    pub(super) fn read(&self, entity: &Entity) -> SlotValues {
+        let [gold, xp, lh, dn, net_worth] = self
+            .series
+            .each_ref()
+            .map(|path| read_integer(entity, path).unwrap_or_default());
+        SlotValues {
+            gold,
+            xp,
+            lh,
+            dn,
+            net_worth,
+            ledger: self.ledger(entity),
+        }
+    }
+
+    fn ledger(&self, entity: &Entity) -> Option<GoldLedger> {
+        let mut required = [0; REQUIRED_FIELDS.len()];
+        for (value, path) in required.iter_mut().zip(&self.required) {
+            *value = read_integer(entity, path)?;
+        }
+        Some(GoldLedger {
+            required,
+            optional: self
+                .optional
+                .each_ref()
+                .map(|path| read_integer(entity, path)),
+        })
+    }
+}
+
+struct TeamFrame {
+    tick: u32,
+    values: FrameValues,
+}
+
+#[derive(Default)]
+pub(super) struct TeamData {
+    pub(super) counters: [[i64; 6]; SLOTS],
+    pub(super) present: bool,
+    current: Option<TeamFrame>,
+    previous: Option<TeamFrame>,
+}
+
+impl TeamData {
+    pub(super) fn discard_previous(&mut self) {
+        self.previous = None;
+    }
+    pub(super) fn observe(&mut self, tick: u32, values: FrameValues, retain_previous: bool) {
+        self.present = true;
+        let old = self.current.replace(TeamFrame { tick, values });
+        if retain_previous {
+            if let Some(old) = old.filter(|frame| frame.tick != tick) {
+                self.previous = Some(old);
+            }
+        }
+    }
+
+    pub(super) fn values(&self, prefer_previous: bool) -> Option<&FrameValues> {
+        if !self.present {
+            return None;
+        }
+        let frame = if prefer_previous {
+            self.previous.as_ref().or(self.current.as_ref())
+        } else {
+            self.current.as_ref()
+        };
+        frame.map(|frame| &frame.values)
+    }
+}

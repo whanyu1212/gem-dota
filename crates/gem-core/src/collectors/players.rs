@@ -22,6 +22,7 @@ use crate::state::{
 };
 
 use identity::PlayerIdentity;
+pub(super) use identity::hero_aliases;
 use sampling::{SampleKind, Sampling};
 use scoreboard::Scoreboard;
 use snapshot::SnapshotReader;
