@@ -86,12 +86,38 @@
 .button:hover {
   border-color: var(--accent);
 }
-.home .install {
-  margin-left: 6px;
+.install-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 14px 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.install-copy:hover,
+.install-copy:focus-visible {
+  border-color: var(--accent);
+}
+.home .install-copy code {
   padding: 0;
   background: none;
+  color: inherit;
+  font-size: 13.5px;
+}
+.install-copy-label {
+  font-size: 12px;
+  font-weight: 600;
   color: var(--muted);
-  font-size: 14px;
+  transition: color 0.15s;
+}
+.install-copy:hover .install-copy-label,
+.install-copy[data-copied="true"] .install-copy-label {
+  color: var(--accent);
 }
 
 .facts {

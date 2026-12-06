@@ -4,15 +4,16 @@ import { SECTIONS, activeLink, type Section } from "../nav";
 interface Props {
   path: string;
   section?: Section;
+  mobileOnly?: boolean;
 }
 
-const { path, section } = Astro.props;
+const { path, section, mobileOnly = false } = Astro.props;
 const base = import.meta.env.BASE_URL;
 const groups = section?.groups ?? [];
 const active = activeLink(path, groups);
 ---
 
-<nav class="sidebar" id="site-menu" aria-label="Pages in this section">
+<nav class={mobileOnly ? "sidebar sidebar--mobile-only" : "sidebar"} id="site-menu" aria-label={groups.length ? "Pages in this section" : "Sections"}>
   <div class="sidebar-tabs">
     {SECTIONS.map((s) => (
       <a href={`${base}${s.link}`} aria-current={s.key === section?.key ? "true" : undefined}>{s.text}</a>

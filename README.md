@@ -110,9 +110,9 @@ python -m gem batch replays/ --format parquet --output out/ --workers 4
 | Exports | Dataclasses, DataFrames, JSON, Parquet, parallel multi-replay batches |
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/whanyu1212/gem-dota/main/site/public/map-annotations.jpg" alt="gem's map regions and the 28 neutral camps on the 7.41 map" width="720">
+  <img src="https://raw.githubusercontent.com/whanyu1212/gem-dota/main/site/public/map-annotations.jpg" alt="gem's map regions and the 28 neutral camps drawn over the 7.41 map (camp catalog covers 7.41 and 7.42)" width="720">
   <br>
-  <sub>gem's map model: the river, both halves, the lotus pools and all 28 neutral camps, checked against the replays.
+  <sub>gem's map model: the river, both halves, the lotus pools and all 28 neutral camps, drawn over the 7.41 map (the camp catalog covers both 7.41 and 7.42, checked against the replays).
   <code>gem.region_of(x, y)</code> labels any position.</sub>
 </p>
 
@@ -135,6 +135,7 @@ answer across the test replays, and the code to run on yours:
 - [What moved the gold and XP lead?](https://whanyu1212.github.io/gem-dota/cookbook/lead)
 - [When did each objective fall, and did teams convert their edges?](https://whanyu1212.github.io/gem-dota/cookbook/objectives)
 - [Who took each rune, and what happened while a power rune lasted?](https://whanyu1212.github.io/gem-dota/cookbook/runes)
+- [Who stacked each camp, who cleared it, and what did the stacks give?](https://whanyu1212.github.io/gem-dota/cookbook/stacks)
 - [Did the Roshan team win the next fight?](https://whanyu1212.github.io/gem-dota/cookbook/roshan-next-fight) ·
   [How fast did each core farm from 10 to 20 minutes?](https://whanyu1212.github.io/gem-dota/cookbook/core-farm) ·
   [How often did a smoke lead to a kill?](https://whanyu1212.github.io/gem-dota/cookbook/smoke-to-kill)
@@ -174,7 +175,9 @@ for the details.
 gem is pure Python, built for research and batch analysis. A 40-minute professional
 match parses in about a minute and a half on an Apple M2; `gem.parse_many()` spreads replays
 across processes, and bounded Parquet export doesn't keep every finished match in
-memory. The [performance study](https://whanyu1212.github.io/gem-dota/deep-dives/parser-performance)
+memory. An incremental Rust backend (`crates/`) for the core decoding pipeline is actively
+in progress to cut per-replay parse time while keeping the same Python API and output schema.
+The [performance study](https://whanyu1212.github.io/gem-dota/deep-dives/parser-performance)
 has the method and numbers.
 
 ## Documentation

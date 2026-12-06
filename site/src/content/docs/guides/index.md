@@ -27,7 +27,7 @@ client under **Watch -> Recent Games**.
 
 | Guide | Use it when you want to |
 |---|---|
-| [CLI Reference](09_cli.md) | Run `parse`, `batch`, and report asset-cache commands |
+| [CLI Reference](09_cli.md) | Run `parse` and `batch` commands for summaries, JSON, and Parquet |
 | [JSON Output Shape](10_json_output.md) | Understand the nested JSON structure returned by `to_json()` |
 | [Custom Extractors](07_custom_extractors.md) | Register parser callbacks and collect custom outputs |
 

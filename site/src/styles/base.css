@@ -216,7 +216,8 @@ button {
   display: none;
 }
 /* Pages without a sidebar still get the menu on narrow screens (below). */
-.shell--no-sidebar .sidebar {
+.shell--no-sidebar .sidebar,
+.sidebar--mobile-only {
   display: none;
 }
 .sidebar-group + .sidebar-group {
@@ -515,7 +516,8 @@ button {
     padding: 20px 16px 48px;
     background: var(--bg);
   }
-  .menu-toggle:checked ~ .shell .sidebar {
+  .menu-toggle:checked ~ .shell .sidebar,
+  .menu-toggle:checked ~ .sidebar {
     display: block;
   }
   body:has(.menu-toggle:checked) {
@@ -528,6 +530,11 @@ button {
     margin-bottom: 24px;
     padding-bottom: 16px;
     border-bottom: 1px solid var(--line);
+  }
+  .sidebar-tabs:last-child {
+    margin-bottom: 0;
+    padding-bottom: 0;
+    border-bottom: 0;
   }
   .sidebar-tabs a {
     color: var(--muted);

@@ -35,6 +35,37 @@ function trackOverflow(block: HTMLElement, pre: HTMLPreElement) {
   update();
 }
 
+export function enhanceCopyButtons(root: ParentNode = document) {
+  for (const button of root.querySelectorAll<HTMLButtonElement>("button[data-copy]")) {
+    const label = button.querySelector<HTMLElement>(".install-copy-label") ?? button;
+    const code = button.querySelector<HTMLElement>("code");
+    const defaultLabel = label.textContent ?? "Copy";
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    button.addEventListener("click", async () => {
+      const text = button.dataset.copy ?? "";
+      try {
+        await navigator.clipboard.writeText(text);
+        label.textContent = "Copied";
+      } catch {
+        if (code) {
+          const range = document.createRange();
+          range.selectNodeContents(code);
+          getSelection()?.removeAllRanges();
+          getSelection()?.addRange(range);
+        }
+        label.textContent = "Selected";
+      }
+      button.dataset.copied = "true";
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        label.textContent = defaultLabel;
+        delete button.dataset.copied;
+      }, 1500);
+    });
+  }
+}
+
 export function enhanceCodeBlocks(root: ParentNode = document) {
   for (const block of root.querySelectorAll<HTMLElement>(".code-block")) {
     const pre = block.querySelector<HTMLPreElement>(":scope > pre");
@@ -42,4 +73,5 @@ export function enhanceCodeBlocks(root: ParentNode = document) {
     addCopyButton(block, pre);
     trackOverflow(block, pre);
   }
+  enhanceCopyButtons(root);
 }

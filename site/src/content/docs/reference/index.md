@@ -33,11 +33,11 @@ Use the canonical grouped modules documented below.
 | [Models](models.md) | `ParsedMatch`, `ParsedPlayer`, output dataclasses |
 | [Catalog](catalog.md) | Grouped hero, item, ability, league, XP, and map-data lookups |
 | [Constants](constants.md) | Compatibility facade for `hero_display()`, `item_display()`, name lookups |
-| [Analysis Helpers](analysis.md) | Spatial, combat, vision, map-context, and Roshan conversion helpers |
+| [Analysis Helpers](analysis.md) | Spatial, combat, vision, regions, farming, smoke, and Roshan helpers |
 | [Results Assembly](assembly.md) | Assembles extractor output into `ParsedMatch` |
 | [Combat Aggregator](combat_aggregator.md) | Per-player combat stat aggregation |
 | [DataFrames](dataframes.md) | `parse_to_dataframe()`, `to_parquet()`, `to_json()`, `to_dict()` — export to pandas, Parquet, or JSON |
-| [Batch](batch.md) | `parse_many()`, `parse_many_to_dataframe()`, `parse_many_to_parquet()` — parallel multi-replay processing |
+| [Batch](batch.md) | `parse_many()`, `parse_many_to_parquet()`, `read_parquet_table()` — parallel multi-replay processing (`parse_many_to_dataframe()` is deprecated) |
 
 ## Extractors
 

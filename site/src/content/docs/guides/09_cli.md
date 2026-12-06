@@ -42,7 +42,7 @@ The `parse` keyword is optional. `python -m gem match.dem` is identical to
 | `<path>` | path to `.dem` | - | Replay file to parse |
 | `--format` | `summary`, `json`, `parquet` | `summary` | Output format |
 | `--output` | file or directory | stdout / cwd | Output destination. Required for `parquet`; optional for `json` |
-| `--include` | `analysis`, `opendota` (repeatable) | none | Add optional Parquet table groups |
+| `--include` | `analysis`, `gold_ledger`, `opendota` (repeatable) | none | Add optional Parquet table groups |
 | `--analysis` | flag | off | With `--format json`, embed `gem.analyze()` results under an `analysis` key |
 | `--progress` | flag | off | Show a live phase-by-phase progress bar |
 | `--timings` | flag | off | Print a timing breakdown after parsing |
@@ -91,9 +91,10 @@ python -m gem parse my_replay.dem --format parquet --output ./out
 ```
 
 Every table starts with a `match_id` column. Add `--include analysis` for the
-farming, Roshan and fight-positioning tables, or
-`--include opendota` for the OpenDota-shaped objective and teamfight views. See
-[Time-Series & DataFrames](05_timeseries.md) for the table list.
+farming, Roshan and fight-positioning tables, `--include gold_ledger` for the
+per-player earned/spent gold breakdown, or `--include opendota` for the OpenDota-shaped
+objective and teamfight views. See [Time-Series & DataFrames](05_timeseries.md) for the
+table list.
 
 ::: info Parquet dependency
 Requires `pyarrow` or `fastparquet`.
@@ -114,7 +115,7 @@ python -m gem batch <source> [options]
 | `--output` | directory | - | Required root output directory |
 | `--workers` | integer | `os.cpu_count()` | Number of parallel worker processes |
 | `--recursive` | flag | off | Scan source directories recursively |
-| `--include` | `analysis`, `opendota` (repeatable) | none | Add optional Parquet table groups |
+| `--include` | `analysis`, `gold_ledger`, `opendota` (repeatable) | none | Add optional Parquet table groups |
 | `--progress` | flag | off | Show a Rich progress bar |
 | `--timings` | flag | off | Print timing breakdown after all replays |
 | `--quiet`, `-q` | flag | off | Suppress all non-essential output |
