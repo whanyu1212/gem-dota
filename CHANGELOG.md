@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **README and docs-site sync for v0.16.0**: update `README.md`, `index.astro`,
+  and the Quickstart / Match Data / JSON guides with the shipped Rust engine's
+  measured timings (3.5–3.8 s on typical 38-minute replays, 16.6×–20.4× faster
+  and 11–17% lower peak RSS than Python) and prebuilt wheel support, and add
+  narrative December 2026 (`v0.16.0`) and November 2026 (`v0.15.0`) sections to
+  `site/src/content/docs/changelog.md`.
+
 ## [0.16.0] - 2026-12-06
 
 Bundled Rust replay ingestion (`gem-core` + PyO3 `gem-py`, HY-615) replaces

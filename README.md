@@ -4,8 +4,8 @@
 
 <p align="center">
   <strong>Turn Dota 2 replays into analysis-ready Python data.</strong><br>
-  Parse Source 2 <code>.dem</code> files offline into typed models, pandas DataFrames,
-  JSON and Parquet.
+  Parse Source 2 <code>.dem</code> files offline in seconds with a bundled Rust engine —
+  into typed models, pandas DataFrames, JSON and Parquet.
 </p>
 
 <p align="center">
@@ -190,11 +190,12 @@ for the details.
 ## Performance
 
 `gem.parse()` decodes replays and collects match data in Rust, then assembles
-the Python results. `gem.parse_many()` uses threads, and bounded Parquet export
-keeps at most one replay outstanding per worker.
+the Python results. `gem.parse_many()` releases the GIL across worker threads, and
+bounded Parquet export keeps at most one replay outstanding per worker.
 
-On an Apple M2, complete replays ran about **12–15× faster** than the former
-Python backend and used **51–72% more peak memory** in the measured runs.
+On an Apple M2, complete replays ran **16.6×–20.4× faster** than the former
+pure-Python backend (**3.5–3.8 s** on typical 38-minute replays, down from 62–77 s)
+and used **11–17% less peak memory** with byte-identical output.
 See the [cutover benchmark](https://whanyu1212.github.io/gem-dota/deep-dives/parser-performance#rust-cutover)
 for end-to-end timings, peak memory, and output parity.
 

@@ -63,9 +63,9 @@ frames = gem.parse_to_dataframe("${match.match_id}.dem")`;
           </div>
         </div>
         <dl class="facts">
-          <div><dt>Offline</dt><dd>No servers, no API keys; works on scrims and unparsed replays</dd></div>
+          <div><dt>~3.5 s / replay</dt><dd>Bundled Rust engine (17–20× faster than Python); 5-platform wheels</dd></div>
           <div><dt>OpenDota parity</dt><dd>Checked on 57 patch-7.42 pro &amp; ranked replays across 127 heroes</dd></div>
-          <div><dt>Python-native</dt><dd>Typed dataclasses, DataFrames &amp; Parquet · Python 3.10+, MIT</dd></div>
+          <div><dt>Offline &amp; Python</dt><dd>No API keys; dataclasses, DataFrames &amp; Parquet · Python 3.10+, MIT</dd></div>
         </dl>
       </div>
     </header>
@@ -160,7 +160,7 @@ frames = gem.parse_to_dataframe("${match.match_id}.dem")`;
             <a href={`${base}/reference/`}><span>Integrate it</span><b>API reference</b>Every public class and function, from the docstrings.</a>
           </div>
           <p class="status">
-            Hosted sites like OpenDota, STRATZ, and Dotabuff are the fastest way to browse public match histories and meta stats. Go's <a href="https://github.com/dotabuff/manta">Manta</a> and Java's <a href="https://github.com/skadistats/clarity">Clarity</a> are built for high-throughput parsing services. <code>gem</code> is for when you have <code>.dem</code> files and want raw replay facts directly in Python. The bundled Rust engine ingests replays, and Python gives you typed objects, DataFrames, and Parquet. See the <a href={`${base}/deep-dives/parser-performance#rust-cutover`}>cutover benchmark</a> for measured timings.
+            Hosted sites like OpenDota, STRATZ, and Dotabuff are the fastest way to browse public match histories and meta stats. Go's <a href="https://github.com/dotabuff/manta">Manta</a> and Java's <a href="https://github.com/skadistats/clarity">Clarity</a> are built for high-throughput parsing services. <code>gem</code> is for when you have <code>.dem</code> files and want raw replay facts directly in Python: the bundled Rust engine parses a typical 38-minute replay in 3.5–3.8 s (16.6×–20.4× faster than the former Python backend with 11–17% lower peak RSS), and Python returns typed objects, DataFrames, and Parquet. See the <a href={`${base}/deep-dives/parser-performance#rust-cutover`}>cutover benchmark</a> for measured timings.
           </p>
         </div>
       </div>
