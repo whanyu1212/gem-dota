@@ -8,7 +8,7 @@ questions the core parser leaves open:
    `.dem` from the OpenDota / Valve CDN given a match ID, and optionally enrich a
    parsed match with Game-Coordinator scalars from the OpenDota API.
 2. **How do I parse many at once?** (`batch.py`) — run `gem.parse()` across a
-   directory of replays using a process pool, returning per-replay results or
+   directory of replays using a thread pool, returning per-replay results or
    writing one Parquet directory per replay.
 
 Everything here is exposed through the public API (`gem.fetch_replay`,
@@ -19,7 +19,7 @@ Everything here is exposed through the public API (`gem.fetch_replay`,
 ```text
 fetch_replay(match_id)  ──►  match.dem  ──►  gem.parse(path)  ──►  ParsedMatch
                                                   ▲
-parse_many([paths]) ──── ProcessPoolExecutor ─────┘   (one worker per replay)
+parse_many([paths]) ──── ThreadPoolExecutor ─────┘   (one worker per replay)
 ```
 
 - **`fetch.py`** is I/O over the network: resolve the replay URL, stream-download
@@ -28,9 +28,9 @@ parse_many([paths]) ──── ProcessPoolExecutor ─────┘   (one w
   `hero_damage`/`tower_damage`/`hero_healing`/`gpm`/`xpm` scalars on a
   `ParsedMatch`. Complete current replays already provide the same exact values
   in their embedded `CMsgDOTAMatch` postgame summary.
-- **`batch.py`** is CPU parallelism: each replay is parsed in its own process
-  (`_parse_one`), so a failed replay yields a `ParseResult` with the exception
-  rather than aborting the whole run. `parse_many_to_parquet`
+- **`batch.py`** is parallel ingestion: each replay is parsed on a worker thread
+  (`_parse_one`), releasing the GIL during Rust ingestion, so a failed replay
+  yields a `ParseResult` with the exception rather than aborting the whole run. `parse_many_to_parquet`
   adds a bounded per-replay export step on top, and `read_parquet_table` loads one
   table back across replays. `parse_many_to_dataframe` is deprecated because it
   keeps every match and table in memory.
@@ -49,8 +49,10 @@ parse_many([paths]) ──── ProcessPoolExecutor ─────┘   (one w
 
 - **Parquet needs an engine.** `parse_many_to_parquet` requires `pyarrow`
   (recommended) or `fastparquet` in the environment.
-- **Process-pool pickling.** Workers parse in separate processes, so results are
-  pickled back; keep custom post-processing out of the worker path.
+- **Bounded batch memory.** `parse_many` retains every `ParsedMatch` in memory
+  for the whole batch, whereas `parse_many_to_parquet` bounds outstanding
+  replays to one per worker and exports sequentially; worker exceptions are
+  captured in `ParseResult.error` rather than aborting the run.
 - **API enrichment is rate-limited and best-effort.** `fetch_opendota_match`
   hits the public OpenDota API; for private/high-MMR matches it may return
   nothing, which is exactly the case `gem` exists to handle offline.

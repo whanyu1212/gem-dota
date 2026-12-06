@@ -87,6 +87,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Packaging and release-build hygiene** (HY-615): move `protoc-wheel-0` from
+  runtime dependencies to the `dev` dependency group (needed only for
+  regenerating protobuf schemas), and strip symbols with thin LTO in
+  `[profile.release]` for smaller native wheels.
+
 - **Streaming replay ingestion and draining PyO3 bridge** (HY-615): stream
   `.dem` frames from disk in `gem-core` instead of buffering the full file,
   intern repeated string-table/combat-log/snapshot names with `Arc<str>` and a
@@ -98,9 +103,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (223–476 MiB), with byte-identical output.
 
 - **Rust parser cutover** (HY-632). The public parse helpers and CLI use the
-  bundled Rust engine. Remove `backend=` and `--backend` from existing calls.
-  The Python `ParsedMatch` and export schemas stay the same, and the low-level
-  `ReplayParser` remains available for custom extractor callbacks.
+  bundled Rust engine. The Python `ParsedMatch` and export schemas stay the
+  same, and the low-level `ReplayParser` remains available for custom extractor
+  callbacks.
 
 - **Native wheels** (HY-631) include the Rust backend for CPython 3.10 and newer
   on Linux x86-64 and ARM64 (glibc 2.28+), macOS ARM64 and Intel, and Windows

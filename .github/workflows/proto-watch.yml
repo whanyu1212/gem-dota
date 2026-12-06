@@ -133,7 +133,7 @@ jobs:
       - name: Clippy
         env:
           PYO3_PYTHON: ${{ github.workspace }}/.venv/bin/python
-        run: cargo gc clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo gc clippy --workspace --all-targets --all-features --locked -- -D warnings
 
       - name: Run the full fast test suite
         run: uv run pytest tests/ -m "not slow and not integration and not network" -q

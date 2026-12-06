@@ -15,3 +15,7 @@ rust-version = "1.85"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+
+[profile.release]
+strip = "symbols"
+lto = "thin"
