@@ -4,9 +4,37 @@ pageClass: changelog-minimal
 
 # Changelog
 
-This page is a curated narrative summary of the parser, validation, and report changes that materially affect how `gem` behaves today.
+This page is a curated narrative summary of the parser, validation, and site changes that materially affect how `gem` behaves today.
 
 It is intentionally short-range. The full per-release SemVer history lives in the canonical [CHANGELOG.md](https://github.com/whanyu1212/gem-dota/blob/main/CHANGELOG.md).
+
+## December 2026 — Bundled Rust engine (v0.16.0)
+
+`gem.parse()`, `parse_to_*()`, `parse_many()`, and the CLI now ingest replays
+through a bundled Rust engine (`gem-core` + PyO3 `gem-py`) instead of the
+pure-Python decode loop. End-to-end wall time dropped by **16.6×–20.4×**
+(3.5–3.8 s on typical 38-minute replays, down from 62–77 s) and peak RSS fell
+**11–17%** below Python while keeping byte-identical `ParsedMatch`, DataFrame,
+Parquet, and JSON output.
+
+`parse_many()` and `parse_many_to_parquet()` now release the GIL across worker
+threads and work from stdin or notebooks without a `__main__` guard. Prebuilt
+`cp310-abi3` wheels ship for Linux (x86-64/ARM64), macOS (Intel/ARM64), and
+Windows (x86-64); the low-level Python `ReplayParser` stays available for custom
+callbacks.
+
+See the [cutover benchmark](./deep-dives/parser-performance.md#rust-cutover) and
+[Rust kernel notes](./deep-dives/rust-kernel-plan.md).
+
+## November 2026 — Patch 7.42 and 57-match hardening (v0.15.0)
+
+Constants, neutral camps, fountain anchors, Tormentor drops (`TormentorKill.drops`),
+and `summon_kill_gold` / `midas_gold` ledger fields were updated for Dota 2 patch
+7.42 while keeping 7.41 compatibility, and checked against a 57-match / 127-hero
+tournament and ranked-pub corpus.
+
+See [Full Match Data](./guides/04_match_data.md) and
+[Map Regions and Camps](./experimental/map-annotations.md).
 
 ## September 2026 — In-game clock and match end
 

@@ -24,9 +24,10 @@ python -m gem my_replay.dem --format json --analysis --output match.json
 
 ## Saving and loading
 
-Save a parsed match once and load it back later instead of re-parsing the replay.
-Loading a 40-minute replay's ~57 MB JSON takes a few seconds; parsing the `.dem` again
-takes about a minute.
+Save a parsed match when you want a portable, versioned snapshot you can inspect,
+archive without keeping the raw `.dem`, share with non-Python consumers, or reuse
+with embedded `--analysis` output. Loading a 40-minute replay's ~57 MB JSON takes a
+few seconds, comparable to re-parsing the `.dem` with the bundled Rust engine.
 
 ```python
 from pathlib import Path

@@ -15,7 +15,9 @@ uv add gem-dota
 ```
 
 ::: info Requirements
-Python 3.10 or later is required. The import name is `gem`.
+Python 3.10 or later is required. The import name is `gem`. Prebuilt wheels bundle
+the Rust engine for Linux (x86-64/ARM64), macOS (Intel/ARM64), and Windows
+(x86-64); only building from source requires a Rust toolchain.
 :::
 
 ## Get a replay

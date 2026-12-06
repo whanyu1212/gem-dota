@@ -13,10 +13,10 @@ import gem
 match = gem.parse("my_replay.dem")
 ```
 
-`gem.parse()` runs the complete pipeline and builds the `ParsedMatch` in Python.
-See [Parser Performance](../deep-dives/parser-performance.md#rust-cutover) for
-timings by replay. Save the result with `gem.to_json()` or Parquet to reuse it
-without parsing again.
+`gem.parse()` runs the bundled Rust replay engine and builds the `ParsedMatch` in
+Python (about 3.5–3.8 seconds for a typical 38-minute replay on an Apple M2; see
+[Parser Performance](../deep-dives/parser-performance.md#rust-cutover)). Save the
+result with `gem.to_json()` or Parquet to reuse it without parsing again.
 
 ---
 
