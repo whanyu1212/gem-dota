@@ -35,9 +35,11 @@ describe("sidebar state", () => {
 
   it("steps through pages in sidebar order, across groups", () => {
     const { prev, next } = prevNext("/architecture", guide.groups);
-    expect(prev?.link).toBe("/guides/01_quickstart");
-    expect(next?.link).toBe("/guides/");
+    expect(prev?.link).toBe("/guides/10_json_output");
+    expect(next?.link).toBe("/guides/02_entity_state");
     expect(prevNext("/guides/01_quickstart", guide.groups).prev).toBeUndefined();
+    expect(prevNext("/guides/01_quickstart", guide.groups).next?.link).toBe("/guides/");
+    expect(prevNext("/guides/05_timeseries", guide.groups).next?.link).toBe("/guides/03_combat_log");
     expect(prevNext("/cookbook/proto-fields/demo", internals.groups)).toEqual({});
   });
 });

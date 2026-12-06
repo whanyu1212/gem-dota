@@ -54,23 +54,33 @@ export const SECTIONS: Section[] = [
         text: "Getting started",
         items: [
           { text: "Quickstart", link: "/guides/01_quickstart" },
-          { text: "Architecture", link: "/architecture" },
+          { text: "Guides Overview", link: "/guides/" },
+          { text: "Full Match Data", link: "/guides/04_match_data" },
+          { text: "Time Series and DataFrames", link: "/guides/05_timeseries" },
         ],
       },
       {
-        text: "Guides",
+        text: "Analyzing matches",
         items: [
-          { text: "Overview", link: "/guides/" },
-          { text: "Entity State", link: "/guides/02_entity_state" },
           { text: "Combat Log", link: "/guides/03_combat_log" },
-          { text: "Full Match Data", link: "/guides/04_match_data" },
-          { text: "Time Series and DataFrames", link: "/guides/05_timeseries" },
           { text: "Fight Detection", link: "/guides/06_fights" },
-          { text: "Custom Extractors", link: "/guides/07_custom_extractors" },
           { text: "Laning Analysis", link: "/guides/08_laning" },
+          { text: "Map Regions and Camps", link: "/experimental/map-annotations" },
+        ],
+      },
+      {
+        text: "CLI and export",
+        items: [
           { text: "CLI Reference", link: "/guides/09_cli" },
           { text: "JSON Output Shape", link: "/guides/10_json_output" },
-          { text: "Map Regions and Camps", link: "/experimental/map-annotations" },
+        ],
+      },
+      {
+        text: "Extending the parser",
+        items: [
+          { text: "Architecture", link: "/architecture" },
+          { text: "Entity State", link: "/guides/02_entity_state" },
+          { text: "Custom Extractors", link: "/guides/07_custom_extractors" },
         ],
       },
       {

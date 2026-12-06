@@ -63,9 +63,9 @@ frames = gem.parse_to_dataframe("${match.match_id}.dem")`;
           </div>
         </div>
         <dl class="facts">
-          <div><dt>Offline</dt><dd>No servers, no API keys</dd></div>
-          <div><dt>Old and new</dt><dd>Both combat-log formats, one schema</dd></div>
-          <div><dt>Pure Python</dt><dd>3.10 and newer, MIT licensed</dd></div>
+          <div><dt>Offline</dt><dd>No servers, no API keys; works on scrims and unparsed replays</dd></div>
+          <div><dt>OpenDota parity</dt><dd>Checked on 57 patch-7.42 pro &amp; ranked replays across 127 heroes</dd></div>
+          <div><dt>Python-native</dt><dd>Typed dataclasses, DataFrames &amp; Parquet · Python 3.10+, MIT</dd></div>
         </dl>
       </div>
     </header>
@@ -145,6 +145,7 @@ frames = gem.parse_to_dataframe("${match.match_id}.dem")`;
               );
             })}
           </div>
+          <p class="recipes-more"><a href={`${base}/cookbook/questions`}>Browse all 10 recipes →</a></p>
         </div>
       </div>
     </section>
@@ -155,13 +156,11 @@ frames = gem.parse_to_dataframe("${match.match_id}.dem")`;
         <div class="chapter-body">
           <div class="starts">
             <a href={`${base}/guides/01_quickstart`}><span>Use it</span><b>Quickstart</b>Install gem, parse a replay and export data.</a>
-            <a href={`${base}/cookbook/proto-parsing-pipeline`}><span>Understand it</span><b>How proto parsing works</b>What a replay is made of and how gem reads it.</a>
+            <a href={`${base}/guides/04_match_data`}><span>Explore it</span><b>Full Match Data</b>Walk through ParsedMatch, players, combat logs, and pandas tables.</a>
             <a href={`${base}/reference/`}><span>Integrate it</span><b>API reference</b>Every public class and function, from the docstrings.</a>
           </div>
           <p class="status">
-            gem is a pure-Python parser. The Go (<a href="https://github.com/dotabuff/manta">Manta</a>) and Java
-            (<a href="https://github.com/skadistats/clarity">Clarity</a>) parsers are faster; gem aims for
-            Python-native data and an implementation you can read end to end. An incremental Rust backend for the core decoder is actively in progress (<a href={`${base}/deep-dives/rust-kernel-plan`}>Rust kernel notes</a>) to reduce parse time without changing the Python API.
+            Hosted sites like OpenDota, STRATZ, and Dotabuff are the fastest way to browse public match histories and meta stats; Go's <a href="https://github.com/dotabuff/manta">Manta</a> and Java's <a href="https://github.com/skadistats/clarity">Clarity</a> are built for high-throughput parsing services. <code>gem</code> is for when you have <code>.dem</code> files and want raw replay facts directly in Python — typed objects, DataFrames, and Parquet — with an implementation you can read end to end. An incremental Rust backend for the core decoder is actively in progress (<a href={`${base}/deep-dives/rust-kernel-plan`}>Rust kernel notes</a>) to reduce parse time without changing the Python API.
           </p>
         </div>
       </div>

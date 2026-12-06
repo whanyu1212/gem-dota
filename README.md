@@ -46,17 +46,9 @@ new, do expect the occasional edge case here and there — if you hit one, pleas
 gem needs Python 3.10 or newer.
 
 ```bash
-# pip
 pip install gem-dota
-
-# uv (in a project)
+# or with uv:
 uv add gem-dota
-
-# uv (pip interface)
-uv pip install gem-dota
-
-# Poetry
-poetry add gem-dota
 ```
 
 Parquet export also needs `pyarrow` or `fastparquet`
@@ -96,6 +88,25 @@ python -m gem match.dem --format json --output match.json
 python -m gem batch replays/ --format parquet --output out/ --workers 4
 ```
 
+Beyond the scoreboard:
+
+```python
+obs = [w for w in match.wards if w.ward_type == "observer"]
+print(f"{len(obs)} observers placed; first in {gem.region_of(obs[0].x, obs[0].y)}")
+
+for p in match.players:
+    if p.buybacks:
+        print(gem.constants.hero_display(p.hero_name), [bb.cost for bb in p.buybacks])
+
+state = gem.hero_visibility_at(match, player_id=5, observing_team=2, tick=60_000)
+```
+
+## When to use gem
+
+- **Want match histories, hero meta stats, or quick summaries without handling `.dem` files?** Use hosted platforms and APIs like [OpenDota](https://www.opendota.com), [STRATZ](https://stratz.com), or [Dotabuff](https://www.dotabuff.com) — they have already indexed millions of public matches.
+- **Building a high-throughput parsing service in Go or on the JVM?** Use [Manta](https://github.com/dotabuff/manta) or [Clarity](https://github.com/skadistats/clarity).
+- **Working in Python directly from `.dem` files?** That is what `gem` is for: offline analysis, private/scrim or unparsed replays, and tick-level facts (hero movement trails, exact ward positions, per-team fog visibility, per-source gold ledgers, buyback costs, smoke lifecycles, or custom entity hooks) straight into dataclasses, pandas DataFrames, and Parquet.
+
 ## What you get
 
 | Domain | Examples |
@@ -127,7 +138,9 @@ Good entry points:
 
 The [recipes](https://whanyu1212.github.io/gem-dota/cookbook/questions) answer one
 question each from gem's facts and pandas. Every page has a figure for one match, the
-answer across the test replays, and the code to run on yours:
+answer across the test replays, and the code to run on yours — seven of them (fights,
+wards, lanes, lead, objectives, runes, and stacks) include interactive maps or timelines on
+the docs site (try the [live fight player](https://whanyu1212.github.io/gem-dota/#fight-caption)):
 
 - [Where were the fights, and who got the kills?](https://whanyu1212.github.io/gem-dota/cookbook/fights)
 - [Where did each team ward, and what could the wards see?](https://whanyu1212.github.io/gem-dota/cookbook/wards)
