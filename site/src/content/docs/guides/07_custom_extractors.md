@@ -9,7 +9,9 @@ custom analysis outputs.
 ## Extension model (high level)
 
 A custom extractor is usually a small stateful class with an `attach(parser)` method.
-Inside `attach`, register handlers on `ReplayParser` callback hooks.
+Instantiate `gem.parser.ReplayParser` directly and register its callbacks in
+`attach`. Use `gem.parse()` for standard `ParsedMatch` results from the Rust
+engine.
 
 Common hooks:
 

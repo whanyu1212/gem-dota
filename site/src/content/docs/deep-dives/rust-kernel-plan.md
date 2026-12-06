@@ -1,20 +1,23 @@
 # Rust Kernel Plan
 
-gem is pure Python, and most of a parse is spent in one small, busy loop: decoding
-entity updates. This page is the plan for moving that loop into an optional native
-extension, written in Rust with [PyO3](https://pyo3.rs) and
-[maturin](https://www.maturin.rs). It collects what each stop of the
-"How Entities Are Decoded" series measured and learned, and it builds on the
-[final Python parser profile](parser-profile-2026-09.md), which chose the first
-native boundary.
+## Shipped engine
 
-**Status: original profiling plan; incremental implementation underway.** This page
-records the profiling measurements and exact-behavior rules that scoped the native
-port. An incremental Rust backend is now actively landing in `crates/` (binary stream,
-protobuf codegen, send tables, field decoders/paths/state, string tables, combat log,
-and core collectors), while full Python integration and end-to-end benchmarks are
-still ahead — so no end-to-end speedup is promised yet. The numbers below are upper
-bounds from the planning profile, used to decide what is worth building.
+`gem.parse()` now runs the replay reader, schema and state updates, combat log,
+and entity collectors in Rust. [PyO3](https://pyo3.rs) passes the replay records
+to Python for result assembly and analysis. [maturin](https://www.maturin.rs)
+ships the extension in the `gem-dota` wheels. Batch ingestion releases the GIL
+and runs on threads.
+
+See the [cutover benchmark](parser-performance.md#rust-cutover) for measured
+end-to-end speed, peak RSS, and parity. The direct Python `ReplayParser` remains
+available for custom callbacks and protocol reference tests.
+
+## Original design
+
+The sections below preserve the original proposal for a smaller, optional
+entity-decoding kernel. They record the measurements and exact-behavior rules
+that shaped the port. The [final Python parser profile](parser-profile-2026-09.md)
+explains the original boundary selection.
 
 ## The short version
 

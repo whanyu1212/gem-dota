@@ -73,7 +73,11 @@ driven by a schema (send tables) decoded at replay start.
 
 ### Module dependency order (read in this order)
 
-Low-level binary parsing → entity reconstruction → extraction → output.
+Standard replay parsing runs through `crates/gem-core/src/replay.rs` and the
+collectors under `crates/gem-core/src/collectors/`. The PyO3 bindings in
+`crates/gem-py` pass replay records to `results/_native_parse.py` for Python
+assembly. The Python low-level modules below also support custom callbacks,
+format inspection, and differential tests.
 
 ```
 binary/reader.py          ← BitReader, all bit/byte/varint primitives
@@ -90,7 +94,7 @@ state/game_events.py            ← game event schema + typed dispatch
 state/game_clock.py             ← pause-aware GameClock + live GameClockTracker (fed by the parser)
 combat/log.py              ← S1 (game event) + S2 (user message) combat log
 combat/aggregator.py      ← per-player combat log accumulation → damage/heal/kill/purchase tallies
-parser.py                 ← top-level orchestrator wiring everything together
+parser.py                 ← low-level Python parser for custom callbacks and reference tests
 extractors/               ← per-tick polling of entity state for output (see below)
 catalog/                  ← hero/item/ability/league/XP/map lookups over bundled src/gem/data/ JSON
 constants.py              ← backwards-compatible facade over catalog lookups
@@ -225,9 +229,10 @@ Headline exports (see `__all__` for the full list):
 
 The CLI is `python -m gem`; `__main__.py` is a small adapter over `gem.cli`.
 
-### ReplayParser — the internal orchestrator
+### ReplayParser for custom callbacks
 
-`parser.py` wires all subsystems together. Key implementation details:
+`parser.py` wires the Python reference components together for direct
+`ReplayParser` use. `gem.parse()` uses the native replay reader.
 
 - **Outer vs inner messages**: `DemoStream` yields outer `EDemoCommands` frames. `DEM_Packet`/`DEM_SignonPacket`/`DEM_FullPacket` contain a `CDemoPacket` whose `.data` is a packed stream of `{ubit_var type_id, varuint32 size, bytes}` inner net messages — `binary/packet.py` (`read_inner_messages`) unpacks them.
 - **`svc_ServerInfo` arrives before `DEM_SendTables`**: the `_pending_server_info` pattern caches it and applies it immediately after the entity manager is created in `_on_send_tables`.
@@ -601,13 +606,10 @@ expose OpenDota-compatible consumed Aghanim's Scepter, Aghanim's Shard, and Moon
 Shard flags from the embedded Game Coordinator postgame summary. `gem-dota` is
 published to PyPI.
 
-In flight / deferred:
-- **Rust extension** (PyO3 + maturin). Implementation deferred. The plan is
-  `site/src/content/docs/deep-dives/rust-kernel-plan.md`: an optional kernel with a pure-Python
-  fallback, stage 1 `read_fields()` (the boundary chosen by the v0.8.0 profile,
-  `site/src/content/docs/deep-dives/parser-profile-2026-09.md`), stage 2 the per-entity packet
-  loop. It lists the exact-behaviour rules a kernel must keep. No end-to-end
-  speedup is promised.
+The standard parse helpers and batch CLI use the bundled Rust engine. The
+[cutover benchmark](site/src/content/docs/deep-dives/parser-performance.md#rust-cutover)
+records end-to-end wall time, peak RSS, and output parity against the previous
+Python backend. Use `ReplayParser` directly for custom callback work.
 
 `CHANGELOG.md` is the per-release record; consult it before assuming a feature's
 state rather than trusting a static table here.

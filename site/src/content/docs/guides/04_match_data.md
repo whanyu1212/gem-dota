@@ -13,10 +13,10 @@ import gem
 match = gem.parse("my_replay.dem")
 ```
 
-`gem.parse()` runs the complete pipeline: entity parsing, combat log, game events, all
-extractors. A typical 40-minute replay takes about a minute and a half on an Apple M2 in
-pure Python (see [Parser Performance](../deep-dives/parser-performance.md)); save once
-with `gem.to_json()` or Parquet so you do not have to re-parse.
+`gem.parse()` runs the complete pipeline and builds the `ParsedMatch` in Python.
+See [Parser Performance](../deep-dives/parser-performance.md#rust-cutover) for
+timings by replay. Save the result with `gem.to_json()` or Parquet to reuse it
+without parsing again.
 
 ---
 

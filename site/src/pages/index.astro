@@ -160,7 +160,7 @@ frames = gem.parse_to_dataframe("${match.match_id}.dem")`;
             <a href={`${base}/reference/`}><span>Integrate it</span><b>API reference</b>Every public class and function, from the docstrings.</a>
           </div>
           <p class="status">
-            Hosted sites like OpenDota, STRATZ, and Dotabuff are the fastest way to browse public match histories and meta stats; Go's <a href="https://github.com/dotabuff/manta">Manta</a> and Java's <a href="https://github.com/skadistats/clarity">Clarity</a> are built for high-throughput parsing services. <code>gem</code> is for when you have <code>.dem</code> files and want raw replay facts directly in Python — typed objects, DataFrames, and Parquet — with an implementation you can read end to end. An incremental Rust backend for the core decoder is actively in progress (<a href={`${base}/deep-dives/rust-kernel-plan`}>Rust kernel notes</a>) to reduce parse time without changing the Python API.
+            Hosted sites like OpenDota, STRATZ, and Dotabuff are the fastest way to browse public match histories and meta stats. Go's <a href="https://github.com/dotabuff/manta">Manta</a> and Java's <a href="https://github.com/skadistats/clarity">Clarity</a> are built for high-throughput parsing services. <code>gem</code> is for when you have <code>.dem</code> files and want raw replay facts directly in Python. The bundled Rust engine ingests replays, and Python gives you typed objects, DataFrames, and Parquet. See the <a href={`${base}/deep-dives/parser-performance#rust-cutover`}>cutover benchmark</a> for measured timings.
           </p>
         </div>
       </div>

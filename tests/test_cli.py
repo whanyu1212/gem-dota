@@ -143,7 +143,7 @@ class TestCli:
         out = capsys.readouterr().out
         assert "Wrote 1 parquet file(s)" in out
 
-    def test_batch_forwards_backend_and_groups(self, monkeypatch, tmp_path, capsys):
+    def test_batch_forwards_groups_and_workers(self, monkeypatch, tmp_path, capsys):
         import gem.replays.batch as batch
 
         called: dict[str, object] = {}
@@ -151,7 +151,7 @@ class TestCli:
         def _fake_parse_many_to_parquet(source, output_dir, **kwargs):
             called["source"] = source
             called["include"] = kwargs["include"]
-            called["backend"] = kwargs["backend"]
+            called["workers"] = kwargs["workers"]
             return [Path(output_dir) / "a" / "combat_log.parquet"]
 
         monkeypatch.setattr(batch, "parse_many_to_parquet", _fake_parse_many_to_parquet)
@@ -163,8 +163,8 @@ class TestCli:
                 str(tmp_path),
                 "--output",
                 str(tmp_path / "out"),
-                "--backend",
-                "rust",
+                "--workers",
+                "2",
                 "--include",
                 "analysis",
                 "--include",
@@ -176,8 +176,20 @@ class TestCli:
 
         assert called["source"] == tmp_path
         assert called["include"] == ["analysis", "opendota"]
-        assert called["backend"] == "rust"
+        assert called["workers"] == 2
         assert "Wrote 1 parquet file(s)" in capsys.readouterr().out
+
+    def test_batch_rejects_removed_backend(self, monkeypatch, tmp_path, capsys):
+        monkeypatch.setattr(
+            "sys.argv",
+            ["gem", "batch", str(tmp_path), "--output", str(tmp_path), "--backend", "python"],
+        )
+
+        with pytest.raises(SystemExit) as exc:
+            main()
+
+        assert exc.value.code == 2
+        assert "unrecognized arguments: --backend" in capsys.readouterr().err
 
     def test_batch_rejects_removed_dataframe_format(self, monkeypatch, tmp_path, capsys):
         monkeypatch.setattr(

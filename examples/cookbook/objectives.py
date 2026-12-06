@@ -437,5 +437,5 @@ def main(paths: list[str]) -> None:
     print(wisdom_summary(runes).to_string(index=False))
 
 
-if __name__ == "__main__":  # parse_many's worker processes re-import this file
+if __name__ == "__main__":
     main(sys.argv[1:])

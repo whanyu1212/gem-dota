@@ -9,11 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Threaded Rust batch parsing** (HY-630): pass `backend="rust"` to
-  `gem.parse_many()` or `gem.parse_many_to_parquet()`, or use
-  `gem batch --backend rust`, with the native extension installed. Rust
-  ingestion releases the GIL and works from stdin and scripts without a
-  `__main__` guard. Parquet export keeps one outstanding replay per worker.
+- **Threaded Rust batch parsing** (HY-630) releases the GIL during replay
+  ingestion and works from stdin and scripts without a `__main__` guard.
+  Parquet export keeps one outstanding replay per worker.
 
 - **Docs site copyable install pill and social-preview metadata**: the home
   page hero turns `pip install gem-dota` into a click-to-copy pill button, and
@@ -85,10 +83,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stale report/`map-context` references, document `gem.fetch_replay()` in
   Quickstart and `--include gold_ledger` in the CLI guide, add the missing Camp
   Stacks recipe in `README.md`, clarify 7.41 map graphic vs. 7.41/7.42 camp
-  catalog coverage, and note the ongoing Rust backend progress under Performance
-  and in `rust-kernel-plan.md`.
+  catalog coverage, and link to the parser performance study.
 
 ### Changed
+
+- **Rust parser cutover** (HY-632). The public parse helpers and CLI use the
+  bundled Rust engine. Remove `backend=` and `--backend` from existing calls.
+  The Python `ParsedMatch` and export schemas stay the same, and the low-level
+  `ReplayParser` remains available for custom extractor callbacks.
 
 - **Native wheels** (HY-631) include the Rust backend for CPython 3.10 and newer
   on Linux x86-64 and ARM64 (glibc 2.28+), macOS ARM64 and Intel, and Windows

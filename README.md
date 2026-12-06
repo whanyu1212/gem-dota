@@ -54,6 +54,10 @@ uv add gem-dota
 Parquet export also needs `pyarrow` or `fastparquet`
 ([engine notes](https://whanyu1212.github.io/gem-dota/reference/dataframes)).
 
+The wheels include the Rust parser for CPython on Linux (x86-64 and ARM64),
+macOS (Intel and ARM64), and Windows (x86-64). A source install needs a Rust
+toolchain.
+
 ## Quickstart
 
 ```python
@@ -161,7 +165,7 @@ python examples/cookbook/fights.py replays/*.dem
 
 ## Accuracy
 
-gem is an independent Python implementation, checked against the
+gem's parser is checked against the
 [Manta](https://github.com/dotabuff/manta), [Clarity](https://github.com/skadistats/clarity)
 and [OpenDota](https://github.com/odota/parser) parsers at pinned revisions. On the
 test replays and a 57-match patch 7.42 tournament + ranked corpus (November 2026),
@@ -185,13 +189,14 @@ for the details.
 
 ## Performance
 
-gem is pure Python, built for research and batch analysis. A 40-minute professional
-match parses in about a minute and a half on an Apple M2; `gem.parse_many()` spreads replays
-across processes, and bounded Parquet export doesn't keep every finished match in
-memory. An incremental Rust backend (`crates/`) for the core decoding pipeline is actively
-in progress to cut per-replay parse time while keeping the same Python API and output schema.
-The [performance study](https://whanyu1212.github.io/gem-dota/deep-dives/parser-performance)
-has the method and numbers.
+`gem.parse()` decodes replays and collects match data in Rust, then assembles
+the Python results. `gem.parse_many()` uses threads, and bounded Parquet export
+keeps at most one replay outstanding per worker.
+
+On an Apple M2, complete replays ran about **12–15× faster** than the former
+Python backend and used **51–72% more peak memory** in the measured runs.
+See the [cutover benchmark](https://whanyu1212.github.io/gem-dota/deep-dives/parser-performance#rust-cutover)
+for end-to-end timings, peak memory, and output parity.
 
 ## Documentation
 

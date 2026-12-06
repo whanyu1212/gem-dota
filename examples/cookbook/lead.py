@@ -326,5 +326,5 @@ def main(paths: list[str]) -> None:
             print(f"\nThe gold lead changed hands at: {times}")
 
 
-if __name__ == "__main__":  # parse_many's worker processes re-import this file
+if __name__ == "__main__":
     main(sys.argv[1:])

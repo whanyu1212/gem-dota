@@ -44,11 +44,8 @@ python examples/cookbook/roshan_next_fight.py replays/*.dem
 ```
 
 With more than one replay, `main` parses them in parallel with
-`gem.parse_many`. The default Python backend uses worker processes. On systems
-that start them with spawn, call it from a file with an
-`if __name__ == "__main__":` guard. With the native extension installed, you can
-use `gem.parse_many(paths, backend="rust")` to parse from stdin or without the
-guard.
+`gem.parse_many`. It runs the Rust replay reader on threads and also works
+from stdin or notebooks.
 
 The functions are tested in `tests/test_cookbook.py`, both on small built
 matches and on a fixture replay, so the code on these pages runs as shown.

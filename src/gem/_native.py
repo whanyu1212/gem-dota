@@ -1,4 +1,4 @@
-"""Optional loader for the internal Rust PyO3 extension module."""
+"""Availability and version checks for the internal Rust extension."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def native_engine_version() -> str | None:
 
     Returns:
         The version string reported by ``_gem_native``, or ``None`` when the
-        pure-Python fallback is active.
+        extension cannot be imported.
     """
     if _NATIVE_MODULE is None:
         return None

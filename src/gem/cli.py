@@ -113,13 +113,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--workers",
         type=int,
         default=None,
-        help="Number of parallel workers (default: os.cpu_count()).",
-    )
-    batch_cmd.add_argument(
-        "--backend",
-        choices=("python", "rust"),
-        default="python",
-        help="Replay backend. Rust uses threads and requires the native extension.",
+        help="Number of worker threads (default: os.cpu_count()).",
     )
     batch_cmd.add_argument(
         "--recursive",
@@ -461,7 +455,6 @@ def _run_batch(args: argparse.Namespace, console: Console) -> None:
             recursive=args.recursive,
             progress=not args.quiet,
             include=args.include,
-            backend=args.backend,
         )
         tracker.end("batch_parquet")
 

@@ -32,7 +32,7 @@ def test_results_isolate_replay_errors(native_batch, tmp_path):
     missing = tmp_path / "missing.dem"
     paths = [missing, _TRUNCATED, partial]
 
-    results = gem.parse_many(paths, backend="rust", workers=2, progress=False)
+    results = gem.parse_many(paths, workers=2, progress=False)
 
     assert len(results) == len(paths)
     by_path = {result.path: result for result in results}
@@ -41,9 +41,7 @@ def test_results_isolate_replay_errors(native_batch, tmp_path):
     assert by_path[partial].ok
     assert by_path[partial].match.parse_error is not None
     assert by_path[_TRUNCATED].ok
-    assert gem.to_json(by_path[_TRUNCATED].match) == gem.to_json(
-        gem.parse(_TRUNCATED, backend="rust")
-    )
+    assert gem.to_json(by_path[_TRUNCATED].match) == gem.to_json(gem.parse(_TRUNCATED))
 
 
 def test_later_submission_can_finish_first(native_schema, monkeypatch, tmp_path):
@@ -51,14 +49,14 @@ def test_later_submission_can_finish_first(native_schema, monkeypatch, tmp_path)
     fast = tmp_path / "fast.dem"
     first_result = Event()
 
-    def parse(path, *, backend):
+    def parse(path):
         if path == slow:
             assert first_result.wait(5), "later replay never completed"
         return ParsedMatch()
 
     monkeypatch.setattr(gem, "parse", parse)
     monkeypatch.setattr("rich.progress.Progress.advance", lambda *args: first_result.set())
-    results = gem.parse_many([slow, fast], backend="rust", workers=2)
+    results = gem.parse_many([slow, fast], workers=2)
     assert [result.path for result in results] == [fast, slow]
     assert all(result.ok for result in results)
 
@@ -71,7 +69,7 @@ def test_errors_release_parse_state(native_schema, monkeypatch, tmp_path):
         refs.append(weakref.ref(state))
         raise ValueError("invalid replay data")
 
-    def parse(path, *, backend):
+    def parse(path):
         try:
             decode()
         except ValueError as error:
@@ -80,7 +78,7 @@ def test_errors_release_parse_state(native_schema, monkeypatch, tmp_path):
     monkeypatch.setattr(gem, "parse", parse)
     replay = tmp_path / "corrupt.dem"
 
-    [result] = gem.parse_many([replay], backend="rust", progress=False)
+    [result] = gem.parse_many([replay], progress=False)
 
     assert isinstance(result.error, RuntimeError)
     assert str(result.error) == "could not parse replay"
@@ -91,7 +89,7 @@ def test_errors_release_parse_state(native_schema, monkeypatch, tmp_path):
 def test_parquet_matches_single_export(native_batch, tmp_path):
     pytest.importorskip("pyarrow")
     expected = gem.to_parquet(
-        gem.parse(_TRUNCATED, backend="rust"),
+        gem.parse(_TRUNCATED),
         tmp_path / "expected",
         include=["opendota"],
         index=True,
@@ -101,7 +99,6 @@ def test_parquet_matches_single_export(native_batch, tmp_path):
     written = gem.parse_many_to_parquet(
         [missing, _TRUNCATED],
         tmp_path / "batch",
-        backend="rust",
         workers=2,
         progress=False,
         include=["opendota"],
@@ -114,12 +111,12 @@ def test_parquet_matches_single_export(native_batch, tmp_path):
         pd.testing.assert_frame_equal(pd.read_parquet(actual), pd.read_parquet(reference))
 
 
-def test_dataframe_forwards_backend(native_batch, tmp_path):
+def test_dataframe_skips_failed_replays(native_batch, tmp_path):
     replay = tmp_path / "partial.dem"
     replay.write_bytes(b"bad replay")
     with pytest.warns(DeprecationWarning, match="parse_many_to_parquet"):
         tables = gem.parse_many_to_dataframe(
-            [replay, tmp_path / "missing.dem"], backend="rust", workers=2, progress=False
+            [replay, tmp_path / "missing.dem"], workers=2, progress=False
         )
 
     assert tables["match"]["match_path"].tolist() == [str(replay)]
@@ -140,10 +137,10 @@ def test_runs_without_main_guard(native_schema, tmp_path, mode):
 
         multiprocessing.set_start_method("spawn")
         paths = [Path(arg) for arg in sys.argv[1:]]
-        results = gem.parse_many(paths, backend="rust", workers=2, progress=False)
+        results = gem.parse_many(paths, workers=2, progress=False)
         assert len(results) == 2 and all(result.ok for result in results)
         written = gem.parse_many_to_parquet(
-            paths, paths[0].parent / "out", backend="rust", workers=2, progress=False
+            paths, paths[0].parent / "out", workers=2, progress=False
         )
         assert {path.parent.name for path in written} == {"first", "second"}
         assert all(path.is_file() for path in written)

@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import logging
+import os
 from collections import defaultdict
 from dataclasses import dataclass, field
+from errno import ENOENT
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from gem.binary.stream import _MAGIC_S2
@@ -14,10 +18,10 @@ from gem.errors import ReplayDataError, TruncatedReplayError
 from gem.extractors.draft import _HERO_ID_TO_NPC
 from gem.extractors.smoke_vision import SmokeExtractor, VisionModifierExtractor
 from gem.extractors.wards import WardEvent
-from gem.parser import _neutral_item_found_event
 from gem.proto.dota_gcmessages_common_pb2 import CMsgDOTAMatch
 from gem.proto.dota_match_metadata_pb2 import CDOTAMatchMetadataFile
 from gem.proto.dota_usermessages_pb2 import CDOTAUserMsg_ChatEvent, CDOTAUserMsg_FoundNeutralItem
+from gem.replays._messages import neutral_item_found_event
 from gem.results._native_collectors import collect_native_inputs
 from gem.results.assembly import _ChatEventTime, build_parsed_match
 from gem.results.models import ChatEntry, NeutralItemFoundEvent, ParsedMatch
@@ -25,7 +29,8 @@ from gem.state.game_clock import GameClock, GamePause
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(slots=True)
@@ -175,14 +180,17 @@ def _chat_event(tick: int, raw_s: int | None, data: bytes) -> _ChatEventTime:
 
 
 def _neutral_item(tick: int, data: bytes) -> NeutralItemFoundEvent:
-    return _neutral_item_found_event(tick, CDOTAUserMsg_FoundNeutralItem.FromString(data))
+    return neutral_item_found_event(tick, CDOTAUserMsg_FoundNeutralItem.FromString(data))
 
 
 def _require_native_parser() -> Callable[..., tuple[Any, Any]]:
     try:
         from _gem_native import parse_match
     except ImportError as error:
-        raise RuntimeError("the Rust replay backend requires the gem native extension") from error
+        raise RuntimeError(
+            "Replay parsing requires the gem native extension. "
+            "Reinstall gem-dota from a compatible wheel or build it with a Rust toolchain."
+        ) from error
     return parse_match
 
 
@@ -191,8 +199,13 @@ def parse_native(path: str | Path) -> ParsedMatch:
     parse_match = _require_native_parser()
 
     camps = [(camp, x, y) for camp, (x, y) in load_neutral_camp_centers().items()]
-    replay, native = parse_match(path, list(_HERO_ID_TO_NPC.items()), camps)
+    try:
+        replay, native = parse_match(path, list(_HERO_ID_TO_NPC.items()), camps)
+    except FileNotFoundError as error:
+        raise FileNotFoundError(ENOENT, os.strerror(ENOENT), str(Path(path))) from error
     state = _replay_state(replay, path)
+    if state.parse_error is not None:
+        logger.warning("Replay stream ended early at tick %d: %r", state.tick, state.parse_error)
     inputs = collect_native_inputs(native, state.game_start_tick)
     smoke = SmokeExtractor(inputs.player_ext)
     vision = VisionModifierExtractor(inputs.player_ext)

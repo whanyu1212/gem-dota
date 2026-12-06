@@ -53,7 +53,6 @@ from google.protobuf.message import DecodeError, Message
 
 from gem.binary.packet import read_inner_messages
 from gem.binary.stream import DemoStream
-from gem.catalog import item_key_by_id
 from gem.combat.log import CombatLogHandler, CombatLogProcessor, CombatLogSource
 from gem.errors import ReplayDataError
 from gem.proto.demo_pb2 import (
@@ -113,6 +112,7 @@ from gem.proto.netmessages_pb2 import (
 )
 from gem.proto.networkbasetypes_pb2 import CNETMsg_Tick, QuantizedFloatEncoderAlias_t, net_Tick
 from gem.proto.usermessages_pb2 import CUserMessageSayText2, UM_SayText2
+from gem.replays._messages import neutral_item_found_event
 from gem.results.models import ChatEntry, NeutralItemFoundEvent
 from gem.schema.sendtable import parse_send_tables
 from gem.schema.sendtable.models import FieldAccessPlan
@@ -226,23 +226,6 @@ PacketEndCallback = Callable[[int], None]
 ChatCallback = Callable[["ChatEntry"], None]
 ChatEventCallback = Callable[["CDOTAUserMsg_ChatEvent", int], None]
 NeutralItemFoundCallback = Callable[["NeutralItemFoundEvent"], None]
-
-
-def _neutral_item_found_event(
-    tick: int, msg: CDOTAUserMsg_FoundNeutralItem
-) -> NeutralItemFoundEvent:
-    return NeutralItemFoundEvent(
-        tick=tick,
-        player_id=msg.player_id,
-        item_ability_id=msg.item_ability_id,
-        item_key=item_key_by_id(msg.item_ability_id) or "",
-        item_tier=msg.item_tier,
-        tier_item_count=msg.tier_item_count,
-        enhancement_ability_id=msg.enhancement_ability_id,
-        enhancement_key=item_key_by_id(msg.enhancement_ability_id) or "",
-        enhancement_level=msg.enhancement_level,
-        trinket_level=msg.trinket_level,
-    )
 
 
 class ReplayParser:
@@ -991,6 +974,6 @@ class ReplayParser:
             return
         msg = CDOTAUserMsg_FoundNeutralItem()
         _parse_proto(msg, payload)
-        event = _neutral_item_found_event(self.tick, msg)
+        event = neutral_item_found_event(self.tick, msg)
         for cb in self._neutral_item_found_callbacks:
             cb(event)
