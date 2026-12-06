@@ -6,8 +6,11 @@ limits; historical optimization measurements are preserved below.
 
 ## Rust cutover
 
+The [full benchmark report](../benchmarks/2026-12-06-rust-cutover/index.md)
+includes process CPU times, replay and output hashes, and individual runs.
+
 The cutover compares `gem.parse()` with each engine on the same pre-cutover
-wheel, built from [70bac90](https://github.com/whanyu1212/gem-dota/commit/70bac9075c3423ec2184c0020b2a1eccdc2b9e27).
+wheel from [HY-631 CI](https://github.com/whanyu1212/gem-dota/actions/runs/47615040510).
 Both engines return a Python `ParsedMatch`. Wall time covers ingestion,
 collectors and Python assembly. It excludes imports and JSON serialization.
 Peak RSS is the fresh process's high-water mark through the end of the parse.

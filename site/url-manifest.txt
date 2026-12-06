@@ -1,6 +1,7 @@
 /
 /architecture
 /benchmarks/2026-09-08-parser/
+/benchmarks/2026-12-06-rust-cutover/
 /changelog
 /cookbook/
 /cookbook/bits-and-bytes-primer

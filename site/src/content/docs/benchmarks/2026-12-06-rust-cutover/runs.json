@@ -1,0 +1,388 @@
+{
+  "merged_source_commit": "70bac9075c3423ec2184c0020b2a1eccdc2b9e27",
+  "ci_run": "https://github.com/whanyu1212/gem-dota/actions/runs/47615040510",
+  "ci_head_sha": "6ca648d2914c3a965261e70095efa6e867bc0d42",
+  "wheel": {
+    "filename": "gem_dota-0.15.0-cp310-abi3-macosx_11_0_arm64.whl",
+    "sha256": "9d57b3581ff2bab649a7ba1f64c25ee1d7c1a587f41774f1a0973e5c15075995",
+    "maturin_flags": [
+      "--release",
+      "--locked"
+    ]
+  },
+  "host": {
+    "cpu": "Apple M2",
+    "performance_cores": 4,
+    "efficiency_cores": 4,
+    "memory_gib": 16,
+    "os": "macOS 27.0.1",
+    "architecture": "arm64",
+    "python": "3.10.19",
+    "power_source": "AC"
+  },
+  "inputs": [
+    {
+      "fixture": "9097870389.dem",
+      "sha256": "3f545fdf30d9a5722ee014c30a045cf14693b71c1fcfae9b8e9238f7586826ce",
+      "bytes": 96251075,
+      "match_id": 9097870389,
+      "duration_s": 1516,
+      "patch": "7.42"
+    },
+    {
+      "fixture": "9101299342.dem",
+      "sha256": "7baa1d999e9a82f02b2069c62457575e94a0aca73de9b215c5fd8ca309b8ed22",
+      "bytes": 267419395,
+      "match_id": 9101299342,
+      "duration_s": 4411,
+      "patch": "7.42"
+    },
+    {
+      "fixture": "9101479361.dem",
+      "sha256": "6a6f094f332a10f73d8afe9178abd8f73a88062883513752d9c9c0ba695d48b3",
+      "bytes": 139859371,
+      "match_id": 9101479361,
+      "duration_s": 2296,
+      "patch": "7.42"
+    },
+    {
+      "fixture": "8974053011.dem",
+      "sha256": "8e17a913425908be62aa85d0fd501a3527c54f8a76d896120f3943249886b1da",
+      "bytes": 128411224,
+      "match_id": 8974053011,
+      "duration_s": 2279,
+      "patch": "7.41"
+    },
+    {
+      "fixture": "ti14_finals_g3_xg_vs_falcons_truncated.dem",
+      "sha256": "a743f44fda8eb008bfc897e5fee027585c058379bd165b7134eb6896b9ef48f9",
+      "bytes": 5242880,
+      "truncated": true
+    }
+  ],
+  "observations": [
+    {
+      "backend": "rust",
+      "cpu_s": 0.051,
+      "encoded_bytes": 30947,
+      "fixture": "ti14_finals_g3_xg_vs_falcons_truncated",
+      "iteration": 1,
+      "match_id": 4166767845,
+      "output_sha256": "e7609d2887dc1a01f7cc7170ff25d717ebcaddc1be9a20424cccabdfdc75d764",
+      "parse_error": "TruncatedReplayError('replay ends inside a frame at byte 5241481: 3879 payload bytes needed, 1394 left')",
+      "peak_mib": 72.55,
+      "players": 10,
+      "wall_s": 0.06
+    },
+    {
+      "backend": "python",
+      "cpu_s": 0.704,
+      "encoded_bytes": 30947,
+      "fixture": "ti14_finals_g3_xg_vs_falcons_truncated",
+      "iteration": 1,
+      "match_id": 4166767845,
+      "output_sha256": "e7609d2887dc1a01f7cc7170ff25d717ebcaddc1be9a20424cccabdfdc75d764",
+      "parse_error": "TruncatedReplayError('replay ends inside a frame at byte 5241481: 3879 payload bytes needed, 1394 left')",
+      "peak_mib": 75.75,
+      "players": 10,
+      "wall_s": 0.71
+    },
+    {
+      "backend": "python",
+      "cpu_s": 49.642,
+      "encoded_bytes": 100053588,
+      "fixture": "9097870389",
+      "iteration": 1,
+      "match_id": 9097870389,
+      "output_sha256": "c221c8935e4b0e94c0d617c5e8d6a20a1caf74f3f2f92cd3e75d50ec809bfdfe",
+      "parse_error": null,
+      "peak_mib": 250.88,
+      "players": 10,
+      "wall_s": 49.929
+    },
+    {
+      "backend": "rust",
+      "cpu_s": 3.637,
+      "encoded_bytes": 100053588,
+      "fixture": "9097870389",
+      "iteration": 1,
+      "match_id": 9097870389,
+      "output_sha256": "c221c8935e4b0e94c0d617c5e8d6a20a1caf74f3f2f92cd3e75d50ec809bfdfe",
+      "parse_error": null,
+      "peak_mib": 379.94,
+      "players": 10,
+      "wall_s": 3.64
+    },
+    {
+      "backend": "rust",
+      "cpu_s": 5.189,
+      "encoded_bytes": 147655980,
+      "fixture": "8974053011",
+      "iteration": 1,
+      "match_id": 8974053011,
+      "output_sha256": "0082fb74d3126e1d6002ab2a5bd5cdefa266c939dac2c118edadfe9ad979ed4e",
+      "parse_error": null,
+      "peak_mib": 502.16,
+      "players": 10,
+      "wall_s": 5.256
+    },
+    {
+      "backend": "python",
+      "cpu_s": 61.938,
+      "encoded_bytes": 147655980,
+      "fixture": "8974053011",
+      "iteration": 1,
+      "match_id": 8974053011,
+      "output_sha256": "0082fb74d3126e1d6002ab2a5bd5cdefa266c939dac2c118edadfe9ad979ed4e",
+      "parse_error": null,
+      "peak_mib": 313.14,
+      "players": 10,
+      "wall_s": 62.439
+    },
+    {
+      "backend": "python",
+      "cpu_s": 69.746,
+      "encoded_bytes": 125681319,
+      "fixture": "9101479361",
+      "iteration": 1,
+      "match_id": 9101479361,
+      "output_sha256": "6fb5aca152000ef0d7c687fc8f21d11bca5be6139008bffa59c7c3a1b460f020",
+      "parse_error": null,
+      "peak_mib": 315.89,
+      "players": 10,
+      "wall_s": 70.139
+    },
+    {
+      "backend": "rust",
+      "cpu_s": 4.974,
+      "encoded_bytes": 125681319,
+      "fixture": "9101479361",
+      "iteration": 1,
+      "match_id": 9101479361,
+      "output_sha256": "6fb5aca152000ef0d7c687fc8f21d11bca5be6139008bffa59c7c3a1b460f020",
+      "parse_error": null,
+      "peak_mib": 488.91,
+      "players": 10,
+      "wall_s": 5.005
+    },
+    {
+      "backend": "rust",
+      "cpu_s": 10.924,
+      "encoded_bytes": 315643756,
+      "fixture": "9101299342",
+      "iteration": 1,
+      "match_id": 9101299342,
+      "output_sha256": "64c1a23ed28042de47944a09daef7ef930187e5129c14b8d0a90ec304b1d02e2",
+      "parse_error": null,
+      "peak_mib": 972.17,
+      "players": 10,
+      "wall_s": 11.057
+    },
+    {
+      "backend": "python",
+      "cpu_s": 130.728,
+      "encoded_bytes": 315643756,
+      "fixture": "9101299342",
+      "iteration": 1,
+      "match_id": 9101299342,
+      "output_sha256": "64c1a23ed28042de47944a09daef7ef930187e5129c14b8d0a90ec304b1d02e2",
+      "parse_error": null,
+      "peak_mib": 565.72,
+      "players": 10,
+      "wall_s": 131.777
+    },
+    {
+      "backend": "python",
+      "cpu_s": 0.67,
+      "encoded_bytes": 30947,
+      "fixture": "ti14_finals_g3_xg_vs_falcons_truncated",
+      "iteration": 2,
+      "match_id": 4166767845,
+      "output_sha256": "e7609d2887dc1a01f7cc7170ff25d717ebcaddc1be9a20424cccabdfdc75d764",
+      "parse_error": "TruncatedReplayError('replay ends inside a frame at byte 5241481: 3879 payload bytes needed, 1394 left')",
+      "peak_mib": 75.84,
+      "players": 10,
+      "wall_s": 0.676
+    },
+    {
+      "backend": "rust",
+      "cpu_s": 0.05,
+      "encoded_bytes": 30947,
+      "fixture": "ti14_finals_g3_xg_vs_falcons_truncated",
+      "iteration": 2,
+      "match_id": 4166767845,
+      "output_sha256": "e7609d2887dc1a01f7cc7170ff25d717ebcaddc1be9a20424cccabdfdc75d764",
+      "parse_error": "TruncatedReplayError('replay ends inside a frame at byte 5241481: 3879 payload bytes needed, 1394 left')",
+      "peak_mib": 72.17,
+      "players": 10,
+      "wall_s": 0.051
+    },
+    {
+      "backend": "rust",
+      "cpu_s": 3.642,
+      "encoded_bytes": 100053588,
+      "fixture": "9097870389",
+      "iteration": 2,
+      "match_id": 9097870389,
+      "output_sha256": "c221c8935e4b0e94c0d617c5e8d6a20a1caf74f3f2f92cd3e75d50ec809bfdfe",
+      "parse_error": null,
+      "peak_mib": 380.14,
+      "players": 10,
+      "wall_s": 3.642
+    },
+    {
+      "backend": "python",
+      "cpu_s": 49.937,
+      "encoded_bytes": 100053588,
+      "fixture": "9097870389",
+      "iteration": 2,
+      "match_id": 9097870389,
+      "output_sha256": "c221c8935e4b0e94c0d617c5e8d6a20a1caf74f3f2f92cd3e75d50ec809bfdfe",
+      "parse_error": null,
+      "peak_mib": 251.0,
+      "players": 10,
+      "wall_s": 49.957
+    },
+    {
+      "backend": "rust",
+      "cpu_s": 4.741,
+      "encoded_bytes": 125681319,
+      "fixture": "9101479361",
+      "iteration": 2,
+      "match_id": 9101479361,
+      "output_sha256": "6fb5aca152000ef0d7c687fc8f21d11bca5be6139008bffa59c7c3a1b460f020",
+      "parse_error": null,
+      "peak_mib": 491.41,
+      "players": 10,
+      "wall_s": 4.801
+    },
+    {
+      "backend": "python",
+      "cpu_s": 76.815,
+      "encoded_bytes": 125681319,
+      "fixture": "9101479361",
+      "iteration": 2,
+      "match_id": 9101479361,
+      "output_sha256": "6fb5aca152000ef0d7c687fc8f21d11bca5be6139008bffa59c7c3a1b460f020",
+      "parse_error": null,
+      "peak_mib": 315.92,
+      "players": 10,
+      "wall_s": 76.864
+    },
+    {
+      "backend": "rust",
+      "cpu_s": 0.062,
+      "encoded_bytes": 30947,
+      "fixture": "ti14_finals_g3_xg_vs_falcons_truncated",
+      "iteration": 3,
+      "match_id": 4166767845,
+      "output_sha256": "e7609d2887dc1a01f7cc7170ff25d717ebcaddc1be9a20424cccabdfdc75d764",
+      "parse_error": "TruncatedReplayError('replay ends inside a frame at byte 5241481: 3879 payload bytes needed, 1394 left')",
+      "peak_mib": 72.5,
+      "players": 10,
+      "wall_s": 0.068
+    },
+    {
+      "backend": "python",
+      "cpu_s": 0.828,
+      "encoded_bytes": 30947,
+      "fixture": "ti14_finals_g3_xg_vs_falcons_truncated",
+      "iteration": 3,
+      "match_id": 4166767845,
+      "output_sha256": "e7609d2887dc1a01f7cc7170ff25d717ebcaddc1be9a20424cccabdfdc75d764",
+      "parse_error": "TruncatedReplayError('replay ends inside a frame at byte 5241481: 3879 payload bytes needed, 1394 left')",
+      "peak_mib": 75.81,
+      "players": 10,
+      "wall_s": 0.833
+    },
+    {
+      "backend": "python",
+      "cpu_s": 58.186,
+      "encoded_bytes": 100053588,
+      "fixture": "9097870389",
+      "iteration": 3,
+      "match_id": 9097870389,
+      "output_sha256": "c221c8935e4b0e94c0d617c5e8d6a20a1caf74f3f2f92cd3e75d50ec809bfdfe",
+      "parse_error": null,
+      "peak_mib": 251.02,
+      "players": 10,
+      "wall_s": 58.472
+    },
+    {
+      "backend": "rust",
+      "cpu_s": 3.923,
+      "encoded_bytes": 100053588,
+      "fixture": "9097870389",
+      "iteration": 3,
+      "match_id": 9097870389,
+      "output_sha256": "c221c8935e4b0e94c0d617c5e8d6a20a1caf74f3f2f92cd3e75d50ec809bfdfe",
+      "parse_error": null,
+      "peak_mib": 379.86,
+      "players": 10,
+      "wall_s": 3.927
+    },
+    {
+      "backend": "python",
+      "cpu_s": 77.993,
+      "encoded_bytes": 125681319,
+      "fixture": "9101479361",
+      "iteration": 3,
+      "match_id": 9101479361,
+      "output_sha256": "6fb5aca152000ef0d7c687fc8f21d11bca5be6139008bffa59c7c3a1b460f020",
+      "parse_error": null,
+      "peak_mib": 290.33,
+      "players": 10,
+      "wall_s": 79.175
+    },
+    {
+      "backend": "rust",
+      "cpu_s": 5.294,
+      "encoded_bytes": 125681319,
+      "fixture": "9101479361",
+      "iteration": 3,
+      "match_id": 9101479361,
+      "output_sha256": "6fb5aca152000ef0d7c687fc8f21d11bca5be6139008bffa59c7c3a1b460f020",
+      "parse_error": null,
+      "peak_mib": 488.78,
+      "players": 10,
+      "wall_s": 5.312
+    }
+  ],
+  "batch": {
+    "workers": 2,
+    "inputs": [
+      "9097870389.dem",
+      "ti14_finals_g3_xg_vs_falcons_truncated.dem",
+      "intentionally_missing.dem"
+    ],
+    "parquet_include": [
+      "analysis",
+      "opendota"
+    ],
+    "batch_differences": {
+      "intentionally_missing": {
+        "error_message": {
+          "python": "[Errno 2] No such file or directory: 'intentionally_missing.dem'",
+          "rust": "[Errno 2] No such file or directory (os error 2): PosixPath('intentionally_missing.dem')"
+        }
+      }
+    },
+    "parquet_comparison": {
+      "byte_equal": 68,
+      "combined_tables": 34,
+      "failures": [],
+      "files": 68,
+      "rows": 174186
+    },
+    "wall_s": {
+      "python": {
+        "batch": 50.651,
+        "parquet": 54.285
+      },
+      "rust": {
+        "batch": 3.784,
+        "parquet": 7.976
+      }
+    }
+  }
+}
