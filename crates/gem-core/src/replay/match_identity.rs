@@ -15,17 +15,16 @@ use super::{GAME_RULES_CLASS, Replay};
 
 pub(super) fn decode_file_info(data: &[u8]) -> Result<CDemoFileInfo, DecodeError> {
     CDemoFileInfo::decode(data).or_else(|original| {
-        // Proto2 readers can expose player_name as bytes. Rust's generated
-        // String needs valid UTF-8, so repair only this known text field.
-        // CDemoFileInfo.game_info.dota.player_info.player_name
-        let Some(repaired) = repair_player_name(data, &[4, 4, 4, 2]) else {
+        // The path leads to CDemoFileInfo.game_info.dota.player_info.player_name.
+        // Proto2 readers can expose the name as bytes, while Rust needs UTF-8.
+        let Some(repaired) = repair_legacy_fields(data, &[4, 4, 4, 2]) else {
             return Err(original);
         };
         CDemoFileInfo::decode(repaired.as_slice())
     })
 }
 
-fn repair_player_name(mut data: &[u8], path: &[u32]) -> Option<Vec<u8>> {
+fn repair_legacy_fields(mut data: &[u8], path: &[u32]) -> Option<Vec<u8>> {
     let (&selected, nested) = path.split_first()?;
     let mut repaired = Vec::with_capacity(data.len());
     while !data.is_empty() {
@@ -33,7 +32,12 @@ fn repair_player_name(mut data: &[u8], path: &[u32]) -> Option<Vec<u8>> {
         let (tag, wire_type) = decode_key(&mut data).ok()?;
         if tag != selected || wire_type != WireType::LengthDelimited {
             skip_field(wire_type, tag, &mut data, DecodeContext::default()).ok()?;
-            repaired.extend_from_slice(&start[..start.len() - data.len()]);
+            // At CDotaGameInfo, the remaining path is player_info.player_name.
+            // Match Python's treatment of a well-formed, wrong-wire game_winner.
+            let ignore_winner = path == [4, 2] && tag == 3 && wire_type != WireType::Varint;
+            if !ignore_winner {
+                repaired.extend_from_slice(&start[..start.len() - data.len()]);
+            }
             continue;
         }
         let size = decode_length_delimiter(&mut data).ok()?;
@@ -41,7 +45,7 @@ fn repair_player_name(mut data: &[u8], path: &[u32]) -> Option<Vec<u8>> {
         let replacement = if nested.is_empty() {
             String::from_utf8_lossy(payload).into_owned().into_bytes()
         } else {
-            repair_player_name(payload, nested)?
+            repair_legacy_fields(payload, nested)?
         };
         encode_key(tag, wire_type, &mut repaired);
         encode_varint(replacement.len() as u64, &mut repaired);
