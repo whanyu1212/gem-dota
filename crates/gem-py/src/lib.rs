@@ -23,6 +23,7 @@ fn binary_err_to_py(err: BinaryError) -> PyErr {
         BinaryError::InvalidMagic { .. }
         | BinaryError::EmptyReplay
         | BinaryError::CorruptSnappy(_)
+        | BinaryError::OversizedFrame(_)
         | BinaryError::InvalidBitWidth(_) => PyValueError::new_err(msg),
     }
 }

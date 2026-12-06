@@ -25,6 +25,8 @@ pub enum BinaryError {
     EmptyReplay,
     /// Snappy decompression of an outer frame payload failed.
     CorruptSnappy(String),
+    /// An outer demo frame declared a payload larger than `MAX_OUTER_FRAME_BYTES`.
+    OversizedFrame(String),
     /// A bit-level read requested more than 32 bits.
     InvalidBitWidth(u32),
     /// Reading a replay file from disk failed.
@@ -38,6 +40,7 @@ impl fmt::Display for BinaryError {
             | Self::TruncatedReplay(msg)
             | Self::VarintOverflow(msg)
             | Self::CorruptSnappy(msg)
+            | Self::OversizedFrame(msg)
             | Self::Io(msg) => f.write_str(msg),
             Self::InvalidMagic { expected, actual } => {
                 write!(f, "unexpected magic: expected {expected:?}, got {actual:?}")

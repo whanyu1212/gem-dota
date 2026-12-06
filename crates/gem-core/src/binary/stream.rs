@@ -19,8 +19,8 @@ const METADATA_SKIP: usize = 8;
 const DEM_IS_COMPRESSED: u32 = 64;
 const PREGAME_TICK: u32 = 0xFFFF_FFFF;
 
-/// Hard cap on a single decompressed outer demo frame (64 MiB), guarding
-/// against malformed Snappy headers claiming multi-GiB uncompressed sizes.
+/// Hard cap on a single raw or decompressed outer demo frame (64 MiB), guarding
+/// against malformed headers claiming multi-GiB frame or Snappy sizes.
 pub const MAX_OUTER_FRAME_BYTES: usize = 64 * 1024 * 1024;
 
 /// A single top-level demo message frame decoded from a Source 2 `.dem` stream.
@@ -138,6 +138,12 @@ impl<'a> DemoStream<'a> {
                     "replay ends inside a frame at byte {start}: {size} payload bytes needed, {remaining} left"
                 ))
             })?;
+        if size > MAX_OUTER_FRAME_BYTES {
+            self.pos = end;
+            return Err(BinaryError::OversizedFrame(format!(
+                "outer frame at byte {start} claims {size} payload bytes, exceeding {MAX_OUTER_FRAME_BYTES}-byte limit"
+            )));
+        }
 
         let msg_type = command & !DEM_IS_COMPRESSED;
         let compressed = (command & DEM_IS_COMPRESSED) != 0;
@@ -354,33 +360,24 @@ impl<R: BufRead> DemoReader<R> {
         }
 
         let size_usize = size as usize;
+        if size_usize > MAX_OUTER_FRAME_BYTES {
+            self.finished = true;
+            return Err(BinaryError::OversizedFrame(format!(
+                "outer frame at byte {start} claims {size} payload bytes, exceeding {MAX_OUTER_FRAME_BYTES}-byte limit"
+            ))
+            .into());
+        }
+
         self.raw_buf.clear();
-        if size_usize <= MAX_OUTER_FRAME_BYTES {
-            self.raw_buf.resize(size_usize, 0);
-            let got = read_up_to(&mut self.reader, &mut self.raw_buf)?;
-            if got < size_usize {
-                self.pos += got as u64;
-                self.finished = true;
-                return Err(BinaryError::TruncatedReplay(format!(
-                    "replay ends inside a frame at byte {start}: {size} payload bytes needed, {got} left"
-                ))
-                .into());
-            }
-        } else {
-            self.raw_buf.reserve(64 * 1024);
-            (&mut self.reader)
-                .take(size_u64)
-                .read_to_end(&mut self.raw_buf)
-                .map_err(StreamReadError::Io)?;
-            let got = self.raw_buf.len();
-            if got < size_usize {
-                self.pos += got as u64;
-                self.finished = true;
-                return Err(BinaryError::TruncatedReplay(format!(
-                    "replay ends inside a frame at byte {start}: {size} payload bytes needed, {got} left"
-                ))
-                .into());
-            }
+        self.raw_buf.resize(size_usize, 0);
+        let got = read_up_to(&mut self.reader, &mut self.raw_buf)?;
+        if got < size_usize {
+            self.pos += got as u64;
+            self.finished = true;
+            return Err(BinaryError::TruncatedReplay(format!(
+                "replay ends inside a frame at byte {start}: {size} payload bytes needed, {got} left"
+            ))
+            .into());
         }
         self.pos += size_u64;
         Ok(())
@@ -745,6 +742,41 @@ mod tests {
         assert!(matches!(
             err,
             StreamReadError::Io(e) if e.kind() == ErrorKind::BrokenPipe
+        ));
+    }
+
+    #[test]
+    fn demo_reader_rejects_oversized_raw_frame_without_allocating() {
+        let mut header = MAGIC_S2.to_vec();
+        header.extend_from_slice(&[0u8; METADATA_SKIP]);
+        pack_varuint32(7, &mut header);
+        pack_varuint32(0, &mut header);
+        pack_varuint32((MAX_OUTER_FRAME_BYTES as u32) + 1, &mut header);
+
+        let stream = std::io::Cursor::new(header.clone()).chain(std::io::repeat(0));
+        let mut reader = DemoReader::new(std::io::BufReader::new(stream), None).unwrap();
+        assert!(matches!(
+            reader.next_frame(),
+            Err(BinaryError::OversizedFrame(_))
+        ));
+        assert!(reader.next_frame().unwrap().is_none());
+
+        let large_len = header.len() as u64 + (MAX_OUTER_FRAME_BYTES as u64) + 1;
+        let large_stream = std::io::Cursor::new(header.clone()).chain(std::io::repeat(0));
+        let mut large_reader =
+            DemoReader::new(std::io::BufReader::new(large_stream), Some(large_len)).unwrap();
+        assert!(matches!(
+            large_reader.next_frame(),
+            Err(BinaryError::OversizedFrame(_))
+        ));
+        assert!(large_reader.next_frame().unwrap().is_none());
+
+        let short_len = header.len() as u64;
+        let mut trunc_reader =
+            DemoReader::new(std::io::Cursor::new(header), Some(short_len)).unwrap();
+        assert!(matches!(
+            trunc_reader.next_frame(),
+            Err(BinaryError::TruncatedReplay(_))
         ));
     }
 }
