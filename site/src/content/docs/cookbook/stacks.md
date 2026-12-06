@@ -43,10 +43,6 @@ player to see its stacks in every part.
 The [core farm recipe](./core-farm) looks at the cores' whole income from 10 to
 20 minutes; this one follows the stacks through the whole game.
 
-## The recipe
-
-<<< @/examples/cookbook/stacks.py{python}
-
 ## On one match
 
 `python examples/cookbook/stacks.py 8856501050.dem`, with the stacks' first and
@@ -121,6 +117,10 @@ The 9 fixture replays have 229 stacks:
 - **The enemy** killed 87 stacked creeps (8%), and lane creeps 14 (pulls).
 - **What stacks gave:** 33,477 of the cores' 333,671 neutral gold (10%) came
   from stacked creeps, from 5% on 8856501050 to 25% on 8868259993.
+
+## The recipe
+
+<<< @/examples/cookbook/stacks.py{python}
 
 ## What this does not say
 

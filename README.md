@@ -146,6 +146,14 @@ answer across the test replays, and the code to run on yours — seven of them (
 wards, lanes, lead, objectives, runes, and stacks) include interactive maps or timelines on
 the docs site (try the [live fight player](https://whanyu1212.github.io/gem-dota/#fight-caption)):
 
+<p align="center">
+  <a href="https://whanyu1212.github.io/gem-dota/cookbook/fights">
+    <img src="https://raw.githubusercontent.com/whanyu1212/gem-dota/main/site/public/fight-player-preview.jpg" alt="gem's interactive fight player showing hero positions, HP/mana bars, ability casts, damage lines, buybacks, and combat-log feed" width="760">
+  </a>
+  <br>
+  <sub>Interactive fight player built from <code>gem.build_fight_timeline()</code>: packet-rate hero positions, HP and mana, casts, damage lines, buybacks, and fog visibility. <a href="https://whanyu1212.github.io/gem-dota/cookbook/fights">Try it live</a>.</sub>
+</p>
+
 - [Where were the fights, and who got the kills?](https://whanyu1212.github.io/gem-dota/cookbook/fights)
 - [Where did each team ward, and what could the wards see?](https://whanyu1212.github.io/gem-dota/cookbook/wards)
 - [How did each lane go?](https://whanyu1212.github.io/gem-dota/cookbook/lanes)

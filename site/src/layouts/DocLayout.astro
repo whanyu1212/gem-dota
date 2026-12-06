@@ -16,6 +16,7 @@ import {
   getDocs,
   lastUpdated,
   pagePath,
+  pageDescription,
   pageTitle,
   repoPath,
   sectionFor,
@@ -58,7 +59,7 @@ const shellClass = ["shell", groups.length ? "" : "shell--no-sidebar", reference
 const proseClass = ["prose", reference ? "prose--reference" : "", data.pageClass ?? ""].filter(Boolean).join(" ");
 ---
 
-<BaseLayout title={pageTitle(entry)} section={section?.key} head={data.head}>
+<BaseLayout title={pageTitle(entry)} description={pageDescription(entry)} section={section?.key} head={data.head}>
   <div class={shellClass}>
     <Sidebar path={path} section={section} />
     <main class="main" id="content">

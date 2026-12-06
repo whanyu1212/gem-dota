@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { getCollection, type CollectionEntry } from "astro:content";
 import { SECTIONS, type NavGroup, type Section } from "../nav";
+import { extractDescription } from "./description";
 import { lastEdits } from "./git";
 
 export type DocEntry = CollectionEntry<"docs">;
@@ -33,6 +34,11 @@ export function pagePath(entry: DocEntry): string {
 export function pageTitle(entry: DocEntry): string {
   const heading = /^#\s+(.+?)\s*#*\s*$/m.exec(entry.body ?? "")?.[1];
   return (entry.data.title ?? heading ?? entry.id).replace(/`/g, "");
+}
+
+/** Meta description: frontmatter `description`, else the first prose paragraph. */
+export function pageDescription(entry: DocEntry): string | undefined {
+  return extractDescription(entry.body ?? "", entry.data.description);
 }
 
 export async function getDocs(): Promise<DocEntry[]> {

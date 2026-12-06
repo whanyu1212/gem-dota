@@ -28,10 +28,6 @@ biggest fight, 42:34.
 or even when the counts match (`Fight.winner`). The window after a fight is
 `WINDOW_S`, 120 in-game seconds from the fight's end.
 
-## The recipe
-
-<<< @/examples/cookbook/fights.py{python}
-
 ## On one match
 
 `python examples/cookbook/fights.py 8856501050.dem`, the first and last rows:
@@ -68,6 +64,10 @@ Over the 331 fights in the 9 fixture replays:
 The bigger the fight, the more often it went that way: the side with more kills
 got what fell next after 85 of 123 one-death fights, and after 32 of 38 fights
 with two or more deaths.
+
+## The recipe
+
+<<< @/examples/cookbook/fights.py{python}
 
 ## What this does not say
 

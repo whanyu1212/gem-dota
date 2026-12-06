@@ -30,10 +30,6 @@ times are exact; the circle is gem's vision model, not what the ward saw.
 A ward is up from its placement tick until it is killed or expires (gone on
 that tick). Times are in-game seconds, pauses excluded.
 
-## The recipe
-
-<<< @/examples/cookbook/wards.py{python}
-
 ## On one match
 
 `python examples/cookbook/wards.py 8856501050.dem` lists all 221 wards. The
@@ -96,6 +92,10 @@ distance from the ward:
 | 400–800 | 4,552 | 80.5% |
 | 800–1,200 | 7,046 | 69.5% |
 | 1,200–1,600 | 9,259 | 59.6% |
+
+## The recipe
+
+<<< @/examples/cookbook/wards.py{python}
 
 ## What this does not say
 

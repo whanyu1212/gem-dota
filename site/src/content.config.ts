@@ -10,7 +10,10 @@ const docs = defineCollection({
     // guides/01_quickstart.md stays /guides/01_quickstart.
     generateId: ({ entry }) => entry.replace(/\.md$/, ""),
   }),
-  schema: z.looseObject({ title: z.string().optional() }),
+  schema: z.looseObject({
+    title: z.string().optional(),
+    description: z.string().optional(),
+  }),
 });
 
 export const collections = { docs };

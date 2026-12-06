@@ -65,10 +65,6 @@ nothing more:
 "Converted" says only that the objective came next. It doesn't say the fight or
 the Aegis is why.
 
-## The recipe
-
-<<< @/examples/cookbook/objectives.py{python}
-
 ## On one match
 
 `python examples/cookbook/objectives.py 8856501050.dem`, the first and last
@@ -131,6 +127,10 @@ Heroes do more of the work the deeper the tower. Of the damage to towers in the
 | 2 | 78% |
 | 3 | 88% |
 | 4 | 90% |
+
+## The recipe
+
+<<< @/examples/cookbook/objectives.py{python}
 
 ## What this does not say
 

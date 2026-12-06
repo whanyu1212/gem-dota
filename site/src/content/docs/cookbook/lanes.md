@@ -57,10 +57,6 @@ Up to each reading, the recipe lists:
 - **Visits**: a hero from another lane that stayed at least `MIN_VISIT_S`
   (20 s). The walk out of base before `BASE_S` (0:30) doesn't count.
 
-## The recipe
-
-<<< @/examples/cookbook/lanes.py{python}
-
 ## On one match
 
 `python examples/cookbook/lanes.py 8856501050.dem`, the lanes and the first
@@ -101,6 +97,10 @@ Over the 27 lanes of the 9 fixture replays:
   that changed sides were all within 330 gold at 6:00.
 - The median gap grew from 789 at 6:00 to 1,034 at 10:00, and grew on the same
   side in 17 of the 22.
+
+## The recipe
+
+<<< @/examples/cookbook/lanes.py{python}
 
 ## What this does not say
 

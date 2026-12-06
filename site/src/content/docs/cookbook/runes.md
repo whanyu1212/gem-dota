@@ -79,10 +79,6 @@ A summon's or an illusion's kill or damage counts for its hero, the combat
 log's damage source. An objective after a power rune is what followed it, not
 what it caused.
 
-## The recipe
-
-<<< @/examples/cookbook/runes.py{python}
-
 ## On one match
 
 `python examples/cookbook/runes.py 8856501050.dem`, with the power runes'
@@ -159,6 +155,10 @@ within 30 s after:
 | Shield | 27 | 4 | 12 |
 | Regeneration | 26 | 3 | 4 |
 | Invisibility | 23 | 0 | 5 |
+
+## The recipe
+
+<<< @/examples/cookbook/runes.py{python}
 
 ## What this does not say
 
