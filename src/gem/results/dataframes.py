@@ -463,6 +463,17 @@ def _build_core_tables(match: ParsedMatch) -> dict[str, pd.DataFrame]:
                     "lh": pp.lh_t_min[i] if i < len(pp.lh_t_min) else 0,
                     "dn": pp.dn_t_min[i] if i < len(pp.dn_t_min) else 0,
                     "xp": pp.xp_t_min[i] if i < len(pp.xp_t_min) else 0,
+                    "tower_damage": (
+                        pp.tower_damage_t_min[i] if i < len(pp.tower_damage_t_min) else None
+                    ),
+                    "hero_damage": (
+                        pp.total_hero_damage_t_min[i]
+                        if i < len(pp.total_hero_damage_t_min)
+                        else None
+                    ),
+                    "camps_stacked": (
+                        pp.camps_stacked_t_min[i] if i < len(pp.camps_stacked_t_min) else None
+                    ),
                 }
             )
 
@@ -518,7 +529,16 @@ def _build_core_tables(match: ParsedMatch) -> dict[str, pd.DataFrame]:
     )
     players_min_df = _typed_frame(
         player_min_rows,
-        {**player_identity, "tick": _INT, "game_time_s": _INT, "minute": _INT, **player_series},
+        {
+            **player_identity,
+            "tick": _INT,
+            "game_time_s": _INT,
+            "minute": _INT,
+            **player_series,
+            "tower_damage": _INT,
+            "hero_damage": _INT,
+            "camps_stacked": _INT,
+        },
     )
 
     # --- combat_log ---

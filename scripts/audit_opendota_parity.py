@@ -69,6 +69,10 @@ _MINUTE_ARRAYS = (
     ("xp_t_min", "xp_t"),
     ("lh_t_min", "lh_t"),
     ("dn_t_min", "dn_t"),
+    ("net_worth_t_min", "networth_t"),
+    ("camps_stacked_t_min", "camps_stacked_t"),
+    ("tower_damage_t_min", "tower_damage_t"),
+    ("total_hero_damage_t_min", "hero_damage_t"),
     ("game_times_min", "times"),
 )
 
@@ -81,6 +85,9 @@ RULE_CHANGES = {
     # odota/core, 14 October 2026: a first purchase at exactly 0:00 is kept
     # instead of being replaced by the item's next purchase.
     "7d32aef0": frozenset({"player.first_purchase_time"}),
+    # odota/parser, 12 October 2026: hero_damage_t switched from combat-log sum
+    # to the game's m_flHeroDamage counter.
+    "fbfac677": frozenset({"player.hero_damage_t"}),
     # odota/parser, November 2026: Lone Druid's Spirit Bear is flagged
     # target_is_hero=True in the combat log, but killing it is not a hero kill
     # on the scoreboard and is left out of kills_log.

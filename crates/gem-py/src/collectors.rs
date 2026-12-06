@@ -51,7 +51,16 @@ type EntityVisibilityRow<'a> = (
     &'static str,
 );
 type LedgerValues = (Vec<i64>, Vec<Option<i64>>);
-type IntervalMetrics = (i64, i64, i64, i64, i64);
+type IntervalMetrics = (
+    i64,
+    i64,
+    i64,
+    i64,
+    i64,
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+);
 type IntervalRow<'a> = (
     u32,
     i64,
@@ -550,7 +559,16 @@ impl NativeCollectors {
                     row.team,
                     row.team_slot,
                     row.hero_name.as_str(),
-                    (row.gold, row.xp, row.lh, row.dn, row.net_worth),
+                    (
+                        row.gold,
+                        row.xp,
+                        row.lh,
+                        row.dn,
+                        row.net_worth,
+                        row.camps_stacked,
+                        row.tower_damage,
+                        row.hero_damage,
+                    ),
                     row.ledger.map(ledger_values),
                 )
             })

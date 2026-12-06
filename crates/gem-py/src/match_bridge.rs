@@ -58,6 +58,16 @@ type Header<'py> = (
 );
 
 type LedgerValues = (Vec<i64>, Vec<Option<i64>>);
+type IntervalMetrics = (
+    i64,
+    i64,
+    i64,
+    i64,
+    i64,
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+);
 type IntervalRow = (
     u32,
     i64,
@@ -66,7 +76,7 @@ type IntervalRow = (
     u8,
     usize,
     String,
-    (i64, i64, i64, i64, i64),
+    IntervalMetrics,
     Option<LedgerValues>,
 );
 type LedgerRow = (u32, i64, usize, u8, usize, Option<LedgerValues>);
@@ -549,7 +559,16 @@ impl NativeMatch {
                     row.team,
                     row.team_slot,
                     row.hero_name,
-                    (row.gold, row.xp, row.lh, row.dn, row.net_worth),
+                    (
+                        row.gold,
+                        row.xp,
+                        row.lh,
+                        row.dn,
+                        row.net_worth,
+                        row.camps_stacked,
+                        row.tower_damage,
+                        row.hero_damage,
+                    ),
                     row.ledger.map(ledger_values),
                 )
             })

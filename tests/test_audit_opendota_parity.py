@@ -221,6 +221,11 @@ class TestAuditMatch:
         assert results["player.kills_log"].matched == 1
         assert results["player.killed"].matched == 1
         assert audit.RULE_CHANGES["8d6ea0c2"] == frozenset({"player.kills_log"})
+        assert audit.RULE_CHANGES["fbfac677"] == frozenset({"player.hero_damage_t"})
+        assert "networth_t" in audit.PLAYER_CHECKS
+        assert "camps_stacked_t" in audit.PLAYER_CHECKS
+        assert "tower_damage_t" in audit.PLAYER_CHECKS
+        assert "hero_damage_t" in audit.PLAYER_CHECKS
 
 
 class TestStaleReference:

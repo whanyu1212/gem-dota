@@ -1272,3 +1272,111 @@ def test_player_resource_scalars_filters_non_finite(raw, expected):
     pid = ext.player_for_team_slot(2, 1)
     assert pid is not None
     assert ext.player_resource_scalars(pid)["teamfight_participation"] == expected
+
+
+def test_series_includes_counter_minute_arrays_and_rounds_half_up():
+    ext = IntervalExtractor()
+    parser = FakeParser(tick=1800, game_time_s=60)
+    ext.attach(parser)  # type: ignore[arg-type]
+
+    radiant = _radiant_data()
+    set_fields(
+        radiant,
+        {
+            "m_vecDataTeam.0001.m_iCampsStacked": 2,
+            # Even .5 tie discriminates Java Math.round / half-up (125) from Python round (124).
+            "m_vecDataTeam.0001.m_flTowerDamage": 124.5,
+            "m_vecDataTeam.0001.m_flHeroDamage": 840.4,
+        },
+    )
+    dire = _dire_data()
+    set_fields(
+        dire,
+        {
+            "m_vecDataTeam.0004.m_iCampsStacked": 1,
+            "m_vecDataTeam.0004.m_flTowerDamage": 1e20,
+            "m_vecDataTeam.0004.m_flHeroDamage": float("inf"),
+        },
+    )
+    ext._on_entity(_player_resource(), EntityOp.UPDATED)
+    ext._on_entity(radiant, EntityOp.UPDATED)
+    ext._on_entity(dire, EntityOp.UPDATED)
+    ext._on_entity(_ent("CDOTAGamerulesProxy"), EntityOp.UPDATED)
+
+    radiant_id = ext.player_for_team_slot(2, 1)
+    dire_id = ext.player_for_team_slot(3, 4)
+    assert radiant_id is not None and dire_id is not None
+
+    rts = ext.series(radiant_id)
+    assert rts.camps_stacked_t == [2]
+    assert rts.tower_damage_t == [125]
+    assert rts.hero_damage_t == [840]
+
+    dts = ext.series(dire_id)
+    assert dts.camps_stacked_t == [1]
+    assert dts.tower_damage_t == []
+    assert dts.hero_damage_t == []
+
+
+def test_series_drops_counter_array_on_interior_missing_sample():
+    ext = IntervalExtractor()
+    parser = FakeParser(tick=1800, game_time_s=0)
+    ext.attach(parser)  # type: ignore[arg-type]
+
+    radiant = _radiant_data()
+    set_fields(
+        radiant,
+        {
+            "m_vecDataTeam.0001.m_iCampsStacked": 1,
+            "m_vecDataTeam.0001.m_flTowerDamage": 100.0,
+            "m_vecDataTeam.0001.m_flHeroDamage": 500.0,
+        },
+    )
+    ext._on_entity(_player_resource(), EntityOp.UPDATED)
+    ext._on_entity(radiant, EntityOp.UPDATED)
+    ext._on_entity(_dire_data(), EntityOp.UPDATED)
+    ext._on_entity(_ent("CDOTAGamerulesProxy"), EntityOp.UPDATED)
+
+    parser.tick, parser.game_time_s = 3599, 59
+    set_fields(
+        radiant,
+        {
+            "m_vecDataTeam.0001.m_iCampsStacked": 2,
+            "m_vecDataTeam.0001.m_flTowerDamage": float("nan"),
+            "m_vecDataTeam.0001.m_flHeroDamage": 1e20,
+        },
+    )
+    ext._on_entity(radiant, EntityOp.UPDATED)
+    parser.tick, parser.game_time_s = 3600, 60
+    ext._on_entity(_ent("CDOTAGamerulesProxy"), EntityOp.UPDATED)
+
+    parser.tick, parser.game_time_s = 5399, 119
+    set_fields(
+        radiant,
+        {
+            "m_vecDataTeam.0001.m_iCampsStacked": 3,
+            "m_vecDataTeam.0001.m_flTowerDamage": 400.0,
+            "m_vecDataTeam.0001.m_flHeroDamage": 1500.0,
+        },
+    )
+    ext._on_entity(radiant, EntityOp.UPDATED)
+    parser.tick, parser.game_time_s = 5400, 120
+    ext._on_entity(_ent("CDOTAGamerulesProxy"), EntityOp.UPDATED)
+
+    pid = ext.player_for_team_slot(2, 1)
+    assert pid is not None
+    ts = ext.series(pid)
+    assert ts.times == [0, 60, 120]
+    assert ts.camps_stacked_t == [1, 2, 3]
+    assert ts.tower_damage_t == []
+    assert ts.hero_damage_t == []
+
+
+def test_series_leaves_missing_counter_arrays_empty():
+    ext, _parser = _attach_ready_extractor(game_time_s=60)
+    pid = ext.player_for_team_slot(2, 1)
+    assert pid is not None
+    ts = ext.series(pid)
+    assert ts.camps_stacked_t == []
+    assert ts.tower_damage_t == []
+    assert ts.hero_damage_t == []

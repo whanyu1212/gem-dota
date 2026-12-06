@@ -613,7 +613,17 @@ class ParsedPlayer:
         lh_t_min: Last-hit count at each game-minute boundary.
         dn_t_min: Deny count at each game-minute boundary.
         xp_t_min: Cumulative XP at each game-minute boundary.
-        total_hero_damage_t_min: Cumulative hero-vs-hero damage dealt at each game-minute boundary.
+        tower_damage_t_min: Cumulative tower damage dealt at each game-minute
+            boundary from the game counter (``m_flTowerDamage``); empty when
+            unavailable.
+        camps_stacked_t_min: Cumulative neutral camps stacked at each
+            game-minute boundary from the game counter (``m_iCampsStacked``);
+            empty when unavailable.
+        total_hero_damage_t_min: Cumulative hero damage dealt at each
+            game-minute boundary, read from the game counter
+            (``m_flHeroDamage``) when present (matching OpenDota's
+            ``hero_damage_t``) and falling back to the combat-log running
+            total when unavailable.
         total_hero_healing_t_min: Cumulative healing dealt to allied heroes at each game-minute boundary.
         total_deaths_t_min: Cumulative death count at each game-minute boundary.
         total_stuns_t_min: Cumulative stun duration dealt (seconds) at each game-minute boundary.
@@ -906,6 +916,8 @@ class ParsedPlayer:
     lh_t_min: list[int] = field(default_factory=list)
     dn_t_min: list[int] = field(default_factory=list)
     xp_t_min: list[int] = field(default_factory=list)
+    tower_damage_t_min: list[int] = field(default_factory=list)
+    camps_stacked_t_min: list[int] = field(default_factory=list)
     total_hero_damage_t_min: list[int] = field(default_factory=list)
     total_hero_healing_t_min: list[int] = field(default_factory=list)
     total_deaths_t_min: list[int] = field(default_factory=list)

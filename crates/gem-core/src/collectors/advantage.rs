@@ -69,6 +69,9 @@ mod tests {
             lh: 0,
             dn: 0,
             net_worth: 0,
+            camps_stacked: None,
+            tower_damage: None,
+            hero_damage: None,
             ledger: None,
         }
     }

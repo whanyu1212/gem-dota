@@ -66,7 +66,7 @@ class _NativeMatchProtocol(Protocol):
                 int,
                 int,
                 str,
-                tuple[int, int, int, int, int],
+                tuple[int, int, int, int, int, int | None, int | None, int | None],
                 _NativeLedger | None,
             ]
         ],
@@ -264,8 +264,9 @@ def _interval_inputs(native: _NativeMatchProtocol) -> NativeIntervalInputs:
             team,
             team_slot,
             hero_name,
-            *metrics,
+            *metrics[:5],
             _ledger(ledger) if ledger is not None else None,
+            *metrics[5:],
         )
         for tick, time_s, player_id, player_slot, team, team_slot, hero_name, metrics, ledger in (
             raw_snapshots

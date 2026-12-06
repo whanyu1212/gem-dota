@@ -1,7 +1,7 @@
 //! Cached paths, minute frames and terminal counters from the HLTV team entities.
 
 use super::{SLOTS, team_slot_field};
-use crate::collectors::fields::{read_integer, resolve};
+use crate::collectors::fields::{as_coordinate, read_integer, resolve};
 use crate::schema::{FieldPath, SendTableSchema};
 use crate::state::entities::Entity;
 
@@ -20,6 +20,7 @@ const COUNTER_FIELDS: [&str; 6] = [
     "m_iRunePickups",
     "m_iTowerKills",
 ];
+const DAMAGE_COUNTER_FIELDS: [&str; 2] = ["m_flTowerDamage", "m_flHeroDamage"];
 
 #[derive(Default, Clone, Copy)]
 pub(super) struct SlotValues {
@@ -28,6 +29,9 @@ pub(super) struct SlotValues {
     pub(super) lh: i64,
     pub(super) dn: i64,
     pub(super) net_worth: i64,
+    pub(super) camps_stacked: Option<i64>,
+    pub(super) tower_damage: Option<i64>,
+    pub(super) hero_damage: Option<i64>,
     pub(super) ledger: Option<GoldLedger>,
 }
 
@@ -71,6 +75,7 @@ pub struct GoldLedger {
 pub(super) struct SlotPaths {
     series: [Option<FieldPath>; 5],
     counters: [Option<FieldPath>; 6],
+    damage_counters: [Option<FieldPath>; 2],
     required: [Option<FieldPath>; REQUIRED_FIELDS.len()],
     optional: [Option<FieldPath>; OPTIONAL_FIELDS.len()],
 }
@@ -81,6 +86,7 @@ impl SlotPaths {
         Self {
             series: SERIES_FIELDS.map(field),
             counters: COUNTER_FIELDS.map(field),
+            damage_counters: DAMAGE_COUNTER_FIELDS.map(field),
             required: REQUIRED_FIELDS.map(field),
             optional: OPTIONAL_FIELDS.map(field),
         }
@@ -99,12 +105,19 @@ impl SlotPaths {
             .series
             .each_ref()
             .map(|path| read_integer(entity, path).unwrap_or_default());
+        let [tower_damage, hero_damage] = self
+            .damage_counters
+            .each_ref()
+            .map(|path| read_rounded(entity, path));
         SlotValues {
             gold,
             xp,
             lh,
             dn,
             net_worth,
+            camps_stacked: read_integer(entity, &self.counters[0]),
+            tower_damage,
+            hero_damage,
             ledger: self.ledger(entity),
         }
     }
@@ -122,6 +135,13 @@ impl SlotPaths {
                 .map(|path| read_integer(entity, path)),
         })
     }
+}
+
+fn read_rounded(entity: &Entity, path: &Option<FieldPath>) -> Option<i64> {
+    let value = entity.state.get(path.as_ref()?).and_then(as_coordinate)?;
+    // Match Java Math.round (half toward +inf) for OpenDota parity.
+    let rounded = (value + 0.5).floor();
+    (rounded >= i64::MIN as f64 && rounded < -(i64::MIN as f64)).then_some(rounded as i64)
 }
 
 struct TeamFrame {

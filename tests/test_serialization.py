@@ -303,6 +303,8 @@ def _awkward_match() -> ParsedMatch:
         team=2,
         times=[30, 60],
         gold_t=[500, 650],
+        tower_damage_t_min=[0, 250],
+        camps_stacked_t_min=[0, 1],
         position_log=[(30, 100.5, -50.25), (60, 101.0, -49.0)],
         final_items={0: "item_blink", 5: "item_black_king_bar"},
         kills_log=[CombatLogEntry(tick=40, log_type=CombatLogType.DEATH)],
