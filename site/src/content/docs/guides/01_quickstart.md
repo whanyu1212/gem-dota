@@ -22,9 +22,19 @@ Python 3.10 or later is required. The import name is `gem`.
 
 `gem.parse()` expects a decompressed Source 2 `.dem` replay file.
 
-You can download replays from [OpenDota](https://www.opendota.com) by opening a match
-and clicking "Download Replay". The Dota 2 client also stores downloaded replays under
-**Watch -> Recent Games**.
+The quickest way to grab one by match ID is `gem.fetch_replay()`, which downloads and
+decompresses a replay from OpenDota / the Valve CDN (Valve retains public replays for a
+limited time):
+
+```python
+import gem
+
+path = gem.fetch_replay(8974053011, "replays/")
+```
+
+You can also download replays manually from [OpenDota](https://www.opendota.com) by
+opening a match and clicking "Download Replay", or use replays saved by the Dota 2 client
+under **Watch -> Recent Games**.
 
 ## Parse a match
 

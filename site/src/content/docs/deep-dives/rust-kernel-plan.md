@@ -8,8 +8,13 @@ extension, written in Rust with [PyO3](https://pyo3.rs) and
 [final Python parser profile](parser-profile-2026-09.md), which chose the first
 native boundary.
 
-**Status: a plan, not an implementation.** No speedup is promised. The numbers
-below are upper bounds, used to decide what is worth building.
+**Status: original profiling plan; incremental implementation underway.** This page
+records the profiling measurements and exact-behavior rules that scoped the native
+port. An incremental Rust backend is now actively landing in `crates/` (binary stream,
+protobuf codegen, send tables, field decoders/paths/state, string tables, combat log,
+and core collectors), while full Python integration and end-to-end benchmarks are
+still ahead — so no end-to-end speedup is promised yet. The numbers below are upper
+bounds from the planning profile, used to decide what is worth building.
 
 ## The short version
 

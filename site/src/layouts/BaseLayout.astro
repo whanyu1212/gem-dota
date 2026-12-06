@@ -23,6 +23,10 @@ interface Props {
 const { title, description = "gem, a Dota 2 replay parser for Python.", section, head = [] } = Astro.props;
 const base = import.meta.env.BASE_URL;
 const extraHead = head.filter(([tag]) => tag === "meta" || tag === "link");
+const ogTitle = title === "gem" ? "gem — A Dota 2 replay parser for Python" : `${title} | gem`;
+const siteOrigin = Astro.site ?? new URL("https://whanyu1212.github.io");
+const canonicalUrl = new URL(Astro.url.pathname, siteOrigin).href;
+const ogImageUrl = new URL(`${base}/gem-readme-banner-wordmark-subtitle-spaced.png`, siteOrigin).href;
 ---
 
 <!doctype html>
@@ -32,6 +36,17 @@ const extraHead = head.filter(([tag]) => tag === "meta" || tag === "link");
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title === "gem" ? "gem" : `${title} | gem`}</title>
     <meta name="description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="gem" />
+    <meta property="og:title" content={ogTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonicalUrl} />
+    <meta property="og:image" content={ogImageUrl} />
+    <meta property="og:image:alt" content="gem: a Dota 2 replay parser for Python" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={ogTitle} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImageUrl} />
     <link rel="icon" type="image/svg+xml" href={`${base}/favicon.svg`} />
     {extraHead.map(([tag, attrs]) => (tag === "meta" ? <meta {...attrs} /> : <link {...attrs} />))}
     <script is:inline>

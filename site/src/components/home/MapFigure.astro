@@ -31,7 +31,7 @@ const label = (type: string) => type.replace("_", " ");
     ))}
   </svg>
   <figcaption id="map-caption">
-    <b>Figure 1.</b> gem's map model on the 7.41 map: both halves, the river, the two lotus pools
+    <b>Figure 1.</b> gem's map model drawn over the 7.41 map (camp catalog covers 7.41 and 7.42): both halves, the river, the two lotus pools
     and all {camps.length} neutral camps, coloured by type.
     <ul class="legend" aria-label="Camp types">
       {campTypes.map((type) => <li class={`legend-item camp--${type}`}><i aria-hidden="true"></i>{label(type)}</li>)}
