@@ -14,6 +14,7 @@ from gem.proto.dota_gcmessages_common_pb2 import CMsgDOTAMatch
 from gem.proto.dota_match_metadata_pb2 import CDOTAMatchMetadataFile
 from gem.proto.dota_shared_enums_pb2 import (
     DOTA_COMBATLOG_DAMAGE,
+    DOTA_COMBATLOG_DEATH,
     DOTA_COMBATLOG_GAME_STATE,
     DOTA_COMBATLOG_PURCHASE,
     DOTA_GAMERULES_STATE_GAME_IN_PROGRESS,
@@ -21,6 +22,7 @@ from gem.proto.dota_shared_enums_pb2 import (
     CMsgDOTACombatLogEntry,
 )
 from gem.proto.dota_usermessages_pb2 import (
+    CHAT_MESSAGE_MINIBOSS_KILL,
     CHAT_MESSAGE_RUNE_PICKUP,
     CDOTAUserMsg_ChatEvent,
     CDOTAUserMsg_ChatMessage,
@@ -262,6 +264,80 @@ def test_wire_paths_preserve_order(native_schema, tmp_path):
     assert native.chat() == [(2, 6, "team", "hello"), (2, -1, "all", "console")]
     assert _neutral_item(*native.neutral_items()[0]).item_key == "stonefeather_satchel"
     assert native.terminal_metadata() == (9251234567, 0, 0, None, 3, 11, 3)
+
+
+def test_objectives_follow_dispatch_order(native_schema, tmp_path):
+    names = [
+        "null",
+        "npc_dota_hero_axe",
+        "npc_dota_hero_lina",
+        "npc_dota_miniboss",
+        "npc_dota_goodguys_tower1_top",
+    ]
+    table = CSVCMsg_CreateStringTable(
+        name="CombatLogNames",
+        num_entries=len(names),
+        string_data=_pack_bits(
+            [bit for name in names for bit in _build_entry_bits(incr=True, key=name)]
+        ),
+    )
+    descriptor = CMsgSource1LegacyGameEventList(
+        descriptors=[
+            {
+                "eventid": 3,
+                "name": "dota_combatlog",
+                "keys": [
+                    {"name": "type", "type": 3},
+                    {"name": "attackername", "type": 3},
+                    {"name": "targetname", "type": 3},
+                    {"name": "sourcename", "type": 3},
+                ],
+            }
+        ]
+    )
+    legacy = CMsgSource1LegacyGameEvent(
+        eventid=3,
+        keys=[{"val_long": value} for value in (DOTA_COMBATLOG_DEATH, 1, 4, 2)],
+    )
+    bulk = CDOTAUserMsg_CombatLogBulkData(
+        combat_entries=[{"type": DOTA_COMBATLOG_DEATH, "attacker_name": 1, "target_name": 3}]
+    )
+
+    def killer_chat(player_id):
+        return _inner(
+            DOTA_UM_ChatEvent,
+            CDOTAUserMsg_ChatEvent(type=CHAT_MESSAGE_MINIBOSS_KILL, playerid_1=player_id),
+        )
+
+    frames = [
+        _packet(
+            _inner(svc_CreateStringTable, table), _inner(GE_Source1LegacyGameEventList, descriptor)
+        ),
+        # The bulk death dispatches first, then the chat, then the direct death.
+        _packet(
+            _combat(type=DOTA_COMBATLOG_DEATH, attacker_name=2, target_name=3),
+            _wrapped(DOTA_UM_CombatLogBulkData, bulk),
+            killer_chat(4),
+        ),
+        _packet(killer_chat(7), _inner(GE_Source1LegacyGameEvent, legacy)),
+    ]
+    path = tmp_path / "objectives.dem"
+    path.write_bytes(
+        _build_dem(
+            [(DEM_Packet, tick, packet.SerializeToString()) for tick, packet in enumerate(frames)]
+        )
+    )
+
+    native = native_schema.parse_collectors(path, [])
+    assert native.progress() == (2, None, None)
+    objectives = native.objectives()
+    assert objectives["tormentor_kills"] == [
+        (1, "npc_dota_hero_axe", 4, 1, None, []),
+        (1, "npc_dota_hero_lina", 7, 2, None, []),
+    ]
+    assert objectives["tower_kills"] == [
+        (2, 2, "npc_dota_hero_axe", "npc_dota_goodguys_tower1_top", "npc_dota_hero_lina", None),
+    ]
 
 
 def _legacy_file_info(dota_tail: bytes = b"") -> bytes:

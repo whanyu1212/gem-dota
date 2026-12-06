@@ -6,12 +6,15 @@ mod draft;
 mod fields;
 mod gold_ledger;
 mod neutral_camps;
+mod objectives;
 mod runes;
+mod visibility;
 mod wards;
 
-use crate::replay::{Replay, ReplayObserver};
+use crate::replay::{ChatEvent, Replay, ReplayObserver};
 use crate::schema::SendTableSchema;
 use crate::state::{
+    combat_log::CombatLogEntry,
     entities::{Entity, EntityManager, EntityOp},
     game_clock::GameClockTracker,
 };
@@ -22,7 +25,16 @@ use gold_ledger::GoldLedgerCollector;
 pub use gold_ledger::{BuybackSpend, GoldLedger, LedgerSample};
 use neutral_camps::NeutralCampCollector;
 pub use neutral_camps::{CampStack, NeutralCampRecords, NeutralCreep, NeutralSpawner, StackCredit};
+use objectives::ObjectiveCollector;
+pub use objectives::{
+    AegisEvent, BannerPlant, BarracksKill, CourierDeath, ObjectiveRecords, RoshanKill, ShrineKill,
+    TormentorKill, TowerKill,
+};
 pub use runes::{Rune, RuneCollector, RuneOutcome};
+use visibility::VisibilityCollector;
+pub use visibility::{
+    EntityVisibilityEvent, HeroVisibilityEvent, VisibilityRecords, VisibilityState,
+};
 use wards::WardCollector;
 pub use wards::{WardObservation, WardType};
 
@@ -36,9 +48,11 @@ pub struct CollectedRecords {
     pub gold_final: Vec<LedgerSample>,
     pub wards: Vec<WardObservation>,
     pub neutral_camps: NeutralCampRecords,
+    pub objectives: ObjectiveRecords,
+    pub visibility: VisibilityRecords,
 }
 
-/// Collects draft, courier, rune, gold, ward, and neutral camp records in one replay.
+/// Collects match records from entity, combat log, and chat callbacks in one replay.
 pub struct EntityCollectors {
     draft: DraftCollector,
     courier: CourierCollector,
@@ -46,6 +60,8 @@ pub struct EntityCollectors {
     gold_ledger: GoldLedgerCollector,
     wards: WardCollector,
     neutral_camps: Option<NeutralCampCollector>,
+    objectives: ObjectiveCollector,
+    visibility: VisibilityCollector,
 }
 
 impl EntityCollectors {
@@ -58,6 +74,8 @@ impl EntityCollectors {
             gold_ledger: GoldLedgerCollector::default(),
             wards: WardCollector::default(),
             neutral_camps: None,
+            objectives: ObjectiveCollector::default(),
+            visibility: VisibilityCollector::default(),
         }
     }
 
@@ -81,6 +99,8 @@ impl EntityCollectors {
             neutral_camps: self
                 .neutral_camps
                 .map_or_else(NeutralCampRecords::default, NeutralCampCollector::finish),
+            objectives: self.objectives.finish(),
+            visibility: self.visibility.finish(),
         }
     }
 }
@@ -89,6 +109,8 @@ impl ReplayObserver for EntityCollectors {
     fn on_schema(&mut self, schema: &SendTableSchema) {
         self.draft.on_schema(schema);
         self.gold_ledger.on_schema(schema);
+        self.objectives.on_schema(schema);
+        self.visibility.on_schema(schema);
         if let Some(neutral_camps) = &mut self.neutral_camps {
             neutral_camps.on_schema(schema);
         }
@@ -108,6 +130,8 @@ impl ReplayObserver for EntityCollectors {
         self.runes.on_entity(tick, manager, entity, op);
         self.gold_ledger.on_entity(tick, manager, entity, op);
         self.wards.on_entity(tick, manager.schema(), entity, op);
+        self.objectives.on_entity(tick, manager, entity, op);
+        self.visibility.on_entity(tick, manager, entity, op);
         if let Some(neutral_camps) = &mut self.neutral_camps {
             neutral_camps.on_entity(tick, manager.schema(), entity, op);
         }
@@ -115,6 +139,18 @@ impl ReplayObserver for EntityCollectors {
 
     fn on_tick_start(&mut self, replay: &Replay, net_tick: u32) {
         self.gold_ledger.on_tick_start(replay, net_tick);
+    }
+
+    fn on_combat_log(&mut self, entry: &CombatLogEntry) {
+        self.objectives.on_combat_log(entry);
+    }
+
+    fn on_chat_event(&mut self, event: &ChatEvent) {
+        self.objectives.on_chat_event(event);
+    }
+
+    fn on_packet_end(&mut self, replay: &Replay) {
+        self.visibility.on_packet_end(replay);
     }
 
     fn on_game_end(&mut self, replay: &Replay) {

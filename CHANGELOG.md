@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Rust objective and visibility collectors** (HY-626) capture building and
+  boss kills, boss drops, Aegis events, Banner plants, and per-team visibility
+  transitions for heroes and NPCs.
+
 - **Rust ward and neutral camp collectors** (HY-625) capture live ward
   observations, neutral spawner positions and tiers, creep lifetimes, stack
   candidates, and team stack credits.
