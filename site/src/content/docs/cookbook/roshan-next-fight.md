@@ -15,10 +15,6 @@ The next fight is the first one whose first death comes after the kill and
 within five in-game minutes, the Aegis's lifetime. A fight later than that is
 not about this Roshan.
 
-## The recipe
-
-<<< @/examples/cookbook/roshan_next_fight.py{python}
-
 ## On one match
 
 `python examples/cookbook/roshan_next_fight.py 8974053011.dem`:
@@ -39,6 +35,10 @@ Over the 9 fixture replays (31 Roshans in 8 of them):
 - 28 of 31 Roshans had a fight within five minutes, a median of 51 s after the
   kill;
 - 24 of those fights had a winner, and the Roshan team won 15.
+
+## The recipe
+
+<<< @/examples/cookbook/roshan_next_fight.py{python}
 
 ## What this does not say
 

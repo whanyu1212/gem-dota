@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Per-page meta descriptions and README fight-player preview**: extract
+  per-page `<meta name="description">` and Open Graph / Twitter Card
+  descriptions in `DocLayout.astro` from frontmatter or the opening prose
+  paragraph (`site/src/lib/description.ts`), and embed a screenshot of the
+  interactive fight player in `README.md`.
+
+### Changed
+
+- **Recipe findings before code**: move `## On one match` and `## Across the
+  fixtures` ahead of `## The recipe` across the ten cookbook recipe pages so
+  readers see the match findings before the full Python script.
+
 ### Changed
 
 - **README and docs-site sync for v0.16.0**: update `README.md`, `index.astro`,

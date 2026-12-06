@@ -22,10 +22,6 @@ hits at 10:00. Earned gold counts
 every source (creeps, kills, passive income), not only farm; the neutral kills
 column shows how much of the farm came from the jungle.
 
-## The recipe
-
-<<< @/examples/cookbook/core_farm_10_to_20.py{python}
-
 ## On one match
 
 `python examples/cookbook/core_farm_10_to_20.py 8974053011.dem`:
@@ -54,6 +50,10 @@ carry          675.25     132.81          78.88      0.80   0.04        0.15
 mid            546.36      87.69          38.19      0.63   0.10        0.27
 offlane        580.08     101.50          52.31      0.50   0.04        0.45
 ```
+
+## The recipe
+
+<<< @/examples/cookbook/core_farm_10_to_20.py{python}
 
 ## What this does not say
 

@@ -16,10 +16,6 @@ A kill is a hero death that is not an illusion and that the hero did not come
 back from (`will_reincarnate` covers the Aegis and Reincarnation). The window is
 the 60 seconds after the smoke; change `WINDOW_S` to widen it.
 
-## The recipe
-
-<<< @/examples/cookbook/smoke_to_kill.py{python}
-
 ## On one match
 
 `python examples/cookbook/smoke_to_kill.py 8974053011.dem`:
@@ -45,6 +41,10 @@ Over the 137 smokes in the 9 fixture replays:
 - 74 got a kill within 60 s, a median of 26 s after the smoke;
 - 47 lost a hero within 60 s;
 - in 35 smokes the team both got a kill and lost a hero.
+
+## The recipe
+
+<<< @/examples/cookbook/smoke_to_kill.py{python}
 
 ## What this does not say
 

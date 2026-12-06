@@ -46,10 +46,6 @@ on the fixtures.
 Neither lead counts what was spent or lost. Gold spent on items and buybacks
 and gold lost on death leave earned gold as it was.
 
-## The recipe
-
-<<< @/examples/cookbook/lead.py{python}
-
 ## On one match
 
 `python examples/cookbook/lead.py 8856501050.dem`:
@@ -103,6 +99,10 @@ Over the 9 fixture replays, at the end of the game:
 - The one gap in the gold totals is on 8974053011: 1,344 gold over six
   players (1,288 of it on the lead), all of it combat-log gold of reason 22,
   which the replay has no ledger field for.
+
+## The recipe
+
+<<< @/examples/cookbook/lead.py{python}
 
 ## What this does not say
 
