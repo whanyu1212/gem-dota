@@ -6,18 +6,30 @@ player or analyst might ask, using `gem.parse`, the facts on `ParsedMatch` and
 pandas. None of them uses a tag, score or verdict, and none of them uses
 anything deprecated in 0.12.
 
-| Question | Facts it joins |
-|---|---|
-| [Did the Roshan team win the next fight?](./roshan-next-fight) | Roshan kills, Aegis events, fights, the game clock |
-| [How fast did each core farm from 10 to 20 minutes?](./core-farm) | Minute curves, neutral deaths in the combat log, positions and `gem.region_of` |
-| [How often did a smoke lead to a kill?](./smoke-to-kill) | `gem.build_smoke_analysis`, hero deaths in the combat log, fights |
-| [Where did each team ward, and what could the wards see?](./wards) | Wards, `gem.region_of`, hero positions and the replay's own visibility |
-| [Where were the fights, and who got the kills?](./fights) | gem's fights, buildings and Roshan kills, the game clock |
-| [When did each objective fall, and did teams convert their edges?](./objectives) | Buildings, Roshan and Tormentor kills, building damage in the combat log, fights |
-| [What moved the gold and XP lead?](./lead) | The gold ledger, total earned gold and XP, XP and deaths in the combat log |
-| [How did each lane go?](./lanes) | Hero positions on OpenDota's lane grid, minute curves, the gold ledger, deaths and teleports in the combat log |
-| [Who took each rune, and what happened while a power rune lasted?](./runes) | `match.runes`, `PICKUP_RUNE` entries, rune buffs, kills and damage in the combat log, buildings and Roshan kills |
-| [Who stacked each camp, who cleared it, and what did the stacks give?](./stacks) | `match.camp_stacks`, `match.neutral_creeps`, neutral-kill gold and deaths in the combat log, last hits |
+### Fights & objectives
+
+| Question | View | Facts it joins |
+|---|---|---|
+| [Where were the fights, and who got the kills?](./fights) | Interactive map + fight player | gem's fights, buildings and Roshan kills, the game clock |
+| [When did each objective fall, and did teams convert their edges?](./objectives) | Interactive map + timeline | Buildings, Roshan and Tormentor kills, building damage in the combat log, fights |
+| [Did the Roshan team win the next fight?](./roshan-next-fight) | Script + DataFrame | Roshan kills, Aegis events, fights, the game clock |
+
+### Economy & farming
+
+| Question | View | Facts it joins |
+|---|---|---|
+| [What moved the gold and XP lead?](./lead) | Interactive chart + source breakdown | The gold ledger, total earned gold and XP, XP and deaths in the combat log |
+| [Who stacked each camp, who cleared it, and what did the stacks give?](./stacks) | Interactive timeline + camp map | `match.camp_stacks`, `match.neutral_creeps`, neutral-kill gold and deaths in the combat log, last hits |
+| [How fast did each core farm from 10 to 20 minutes?](./core-farm) | Script + DataFrame | Minute curves, neutral deaths in the combat log, positions and `gem.region_of` |
+
+### Vision, lanes & map
+
+| Question | View | Facts it joins |
+|---|---|---|
+| [Where did each team ward, and what could the wards see?](./wards) | Interactive map + timeline | Wards, `gem.region_of`, hero positions and the replay's own visibility |
+| [How did each lane go?](./lanes) | Interactive lane map + metrics | Hero positions on OpenDota's lane grid, minute curves, the gold ledger, deaths and teleports in the combat log |
+| [Who took each rune, and what happened while a power rune lasted?](./runes) | Interactive map + timeline | `match.runes`, `PICKUP_RUNE` entries, rune buffs, kills and damage in the combat log, buildings and Roshan kills |
+| [How often did a smoke lead to a kill?](./smoke-to-kill) | Script + DataFrame | `gem.build_smoke_analysis`, hero deaths in the combat log, fights |
 
 ## How the recipes are laid out
 

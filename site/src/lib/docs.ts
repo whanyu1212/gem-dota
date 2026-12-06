@@ -68,17 +68,63 @@ export function lastUpdated(entry: DocEntry): string | undefined {
 export const VERSION =
   /^version\s*=\s*"([^"]+)"/m.exec(readFileSync(resolve(repoRoot, "pyproject.toml"), "utf8"))?.[1] ?? "";
 
+const PUBLIC_API_ORDER = [
+  "reference/api",
+  "reference/models",
+  "reference/dataframes",
+  "reference/batch",
+  "reference/analysis",
+  "reference/catalog",
+  "reference/constants",
+  "reference/enums",
+  "reference/assembly",
+  "reference/combat_aggregator",
+];
+
+const PARSER_INTERNALS_ORDER = [
+  "reference/parser",
+  "reference/stream",
+  "reference/reader",
+  "reference/sendtable",
+  "reference/field_decoder",
+  "reference/field_path",
+  "reference/field_state",
+  "reference/string_table",
+  "reference/entities",
+  "reference/game_events",
+  "reference/combatlog",
+];
+
 /** The Reference sidebar, built from the reference pages. */
 export function referenceGroups(docs: DocEntry[]): NavGroup[] {
   const pages = docs.filter((entry) => entry.id.startsWith("reference/") && !isIndexPage(entry));
   const item = (entry: DocEntry) => ({ text: pageTitle(entry), link: pagePath(entry) });
   const byTitle = (a: { text: string }, b: { text: string }) => a.text.localeCompare(b.text);
+  const byOrder = (order: string[]) => (a: DocEntry, b: DocEntry) => {
+    const ia = order.indexOf(a.id);
+    const ib = order.indexOf(b.id);
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return pageTitle(a).localeCompare(pageTitle(b));
+  };
+
+  const internalsSet = new Set(PARSER_INTERNALS_ORDER);
+  const modulePages = pages.filter(
+    (entry) => !entry.id.startsWith("reference/extractors/") && entry.id !== "reference/reports",
+  );
+  const publicPages = modulePages
+    .filter((entry) => !internalsSet.has(entry.id))
+    .sort(byOrder(PUBLIC_API_ORDER))
+    .map(item);
+  const internalPages = modulePages
+    .filter((entry) => internalsSet.has(entry.id))
+    .sort(byOrder(PARSER_INTERNALS_ORDER))
+    .map(item);
+
   return [
     { text: "Reference", items: [{ text: "Overview", link: "/reference/" }] },
-    {
-      text: "Modules",
-      items: pages.filter((entry) => !entry.id.startsWith("reference/extractors/")).map(item).sort(byTitle),
-    },
+    { text: "Public API & Output", items: publicPages },
     {
       text: "Extractors",
       items: [
@@ -86,6 +132,7 @@ export function referenceGroups(docs: DocEntry[]): NavGroup[] {
         ...pages.filter((entry) => entry.id.startsWith("reference/extractors/")).map(item).sort(byTitle),
       ],
     },
+    { text: "Parser Internals", items: internalPages },
   ];
 }
 

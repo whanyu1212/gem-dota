@@ -89,13 +89,9 @@ const view = { box: fight.box, px, icons };
     <figcaption id="fight-caption">
       <b>Figure 3.</b> The match's biggest fight, {fight.start}–{fight.end}<span data-caption-static>: each hero,
       ringed in its team's colour, where it was at the last death, and ✕ where each hero died.</span><span
-      data-caption-live hidden>, played back at 2×: HP and mana under each hero, casts and the heroes they hit,
-      damage lines by type, a draining arc while a hero is disabled, rings for some buffs, and the gold at each
-      death. The feed lists every disable, debuff and buff a hero put on another (or on itself).
-      A faded hero is hidden from the enemy team (the replay's own visibility), and a grey cloud marks a smoked
-      hero; when a smoke led into the fight, the playback starts at it. Click a hero to follow it. Drag across the timeline, or click a death or buyback on it, to list just
-      that stretch in the feed and loop it. Positions, HP and mana are read on every replay packet (15 a
-      second, the replay's own rate); the rest is the combat log, to the tick.</span>
+      data-caption-live hidden>, played back at 2×. Click a hero to follow it, or drag the timeline to loop a stretch;
+      positions, HP and mana are read on every replay packet (15 Hz), and casts, damage and deaths come from the combat
+      log to the tick.</span>
     </figcaption>
   </figure>
   <aside class="narration" aria-label="What happened in the fight">
