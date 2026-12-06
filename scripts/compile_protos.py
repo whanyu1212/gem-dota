@@ -113,7 +113,7 @@ def find_protoc() -> Path:
         return Path(system_protoc)
 
     print(
-        "Error: protoc not found. Run `uv add protoc-wheel-0` or install protoc.",
+        "Error: protoc not found. Run `uv sync --group dev` or install protoc.",
         file=sys.stderr,
     )
     sys.exit(1)
