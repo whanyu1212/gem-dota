@@ -2,10 +2,10 @@
 
 use std::path::PathBuf;
 
-use gem_core::binary::{BinaryError, InnerMessage, read_replay_file};
-use gem_core::proto::NetMessages;
-use gem_core::replay::{Replay, ReplayObserver, parse_replay as core_parse_replay};
-use gem_core::schema::SendTableSchema;
+use gem_core::binary::{BinaryError, InnerMessage};
+use gem_core::proto::{EDemoCommands, NetMessages};
+use gem_core::replay::{Replay, ReplayError, ReplayObserver, parse_replay as core_parse_replay};
+use gem_core::schema::{FieldValue, SendTableSchema};
 use gem_core::state::{
     combat_log::CombatLogEntry,
     entities::{Entity, EntityOp},
@@ -13,7 +13,6 @@ use gem_core::state::{
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
 
-use crate::binary_err_to_py;
 use crate::schema::snapshot;
 
 struct ReplayTrace {
@@ -85,9 +84,18 @@ impl ReplayObserver for ReplayTrace {
 }
 
 #[pyclass]
-struct NativeReplay {
+pub(crate) struct NativeReplay {
     replay: Replay,
     trace: Option<ReplayTrace>,
+}
+
+impl NativeReplay {
+    pub(crate) fn without_trace(replay: Replay) -> Self {
+        Self {
+            replay,
+            trace: None,
+        }
+    }
 }
 
 type EntityRow<'a, 'py> = (u32, u32, i32, &'a str, bool, Bound<'py, PyAny>);
@@ -113,6 +121,24 @@ type ClockState = (
     Option<i64>,
     Vec<(i64, Option<i64>)>,
 );
+type PlayerNames<'a> = Vec<(usize, Option<&'a str>, Option<u64>)>;
+type TeamNames<'a> = Vec<(i64, u32, &'a str, &'a str)>;
+
+fn field_string(value: &FieldValue) -> Option<&str> {
+    match value {
+        FieldValue::String(value) if !value.is_empty() => Some(value),
+        _ => None,
+    }
+}
+
+fn field_unsigned(value: &FieldValue) -> Option<u64> {
+    match value {
+        FieldValue::Unsigned(value) => Some(*value),
+        FieldValue::Signed(value) => u64::try_from(*value).ok(),
+        FieldValue::Bool(value) => Some(u64::from(*value)),
+        _ => None,
+    }
+}
 
 #[pymethods]
 impl NativeReplay {
@@ -193,6 +219,116 @@ impl NativeReplay {
 
     fn combat_log_len(&self) -> usize {
         self.replay.messages.combat_log.len()
+    }
+
+    fn combat_log_clock(&self) -> (Option<i64>, Option<i64>) {
+        let clock = &self.replay.clock;
+        (clock.combat_log_start_s, clock.combat_log_time_s)
+    }
+
+    fn smoke_game_times(&self) -> &[(usize, i64)] {
+        &self.replay.messages.smoke_game_times
+    }
+
+    fn invalid_magic<'py>(&self, py: Python<'py>) -> Option<Bound<'py, PyBytes>> {
+        match self.replay.parse_error.as_ref()? {
+            ReplayError::Binary(BinaryError::InvalidMagic { actual, .. }) => {
+                Some(PyBytes::new(py, actual))
+            }
+            _ => None,
+        }
+    }
+
+    fn error_kind(&self) -> Option<&'static str> {
+        self.replay.parse_error.as_ref().map(|error| match error {
+            ReplayError::Binary(BinaryError::TruncatedReplay(_)) => "truncated",
+            ReplayError::Binary(BinaryError::EmptyReplay) => "empty",
+            _ => "data",
+        })
+    }
+
+    fn stream_error(&self) -> Option<&'static str> {
+        match self.replay.parse_error.as_ref()? {
+            ReplayError::Binary(BinaryError::CorruptSnappy(_)) => {
+                Some("corrupt Snappy-compressed frame")
+            }
+            ReplayError::Protobuf {
+                layer: "outer",
+                type_id,
+                ..
+            } => match EDemoCommands::try_from(*type_id as i32).ok()? {
+                EDemoCommands::DemPacket | EDemoCommands::DemSignonPacket => {
+                    Some("invalid CDemoPacket payload")
+                }
+                EDemoCommands::DemFullPacket => Some("invalid CDemoFullPacket payload"),
+                EDemoCommands::DemClassInfo => Some("invalid CDemoClassInfo payload"),
+                EDemoCommands::DemFileInfo => Some("invalid CDemoFileInfo payload"),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn roster(&self) -> (PlayerNames<'_>, TeamNames<'_>) {
+        let Some(manager) = &self.replay.entity_manager else {
+            return (Vec::new(), Vec::new());
+        };
+        let schema = manager.schema();
+        let players = manager
+            .find_by_class_name("CDOTA_PlayerResource")
+            .into_iter()
+            .flat_map(|resource| {
+                (0..10).map(move |player_id| {
+                    let name = resource
+                        .get(
+                            schema,
+                            &format!("m_vecPlayerData.{player_id:04}.m_iszPlayerName"),
+                        )
+                        .and_then(field_string)
+                        .or_else(|| {
+                            resource
+                                .get(schema, &format!("m_iszPlayerNames.{player_id:04}"))
+                                .and_then(field_string)
+                        });
+                    let steam_id = resource
+                        .get(
+                            schema,
+                            &format!("m_vecPlayerData.{player_id:04}.m_iPlayerSteamID"),
+                        )
+                        .and_then(field_unsigned)
+                        .filter(|id| *id > 0)
+                        .or_else(|| {
+                            resource
+                                .get(schema, &format!("m_iPlayerSteamIDs.{player_id:04}"))
+                                .and_then(field_unsigned)
+                        });
+                    (player_id, name, steam_id)
+                })
+            })
+            .collect();
+        let teams = manager
+            .entities()
+            .filter(|entity| entity.active && entity.class_name.as_ref() == "CDOTATeam")
+            .filter_map(|entity| {
+                let number = |name| entity.get(schema, name).and_then(field_unsigned);
+                let string = |name| {
+                    entity
+                        .get(schema, name)
+                        .and_then(field_string)
+                        .unwrap_or_default()
+                };
+                let team = number("m_iTeamNum")?;
+                matches!(team, 2 | 3).then(|| {
+                    (
+                        team as i64,
+                        number("m_unTournamentTeamID").unwrap_or_default() as u32,
+                        string("m_szTeamname"),
+                        string("m_szTag"),
+                    )
+                })
+            })
+            .collect();
+        (players, teams)
     }
 
     fn combat_log<'py>(
@@ -321,11 +457,9 @@ fn combat_dict<'py>(py: Python<'py>, entry: &CombatLogEntry) -> PyResult<Bound<'
 }
 
 pub(crate) fn read_demo(path: PathBuf) -> PyResult<Vec<u8>> {
-    match read_replay_file(path) {
-        Ok(data) => Ok(data),
-        Err(BinaryError::EmptyReplay) => Ok(Vec::new()),
-        Err(error) => Err(binary_err_to_py(error)),
-    }
+    std::fs::read(&path).map_err(|error| {
+        pyo3::exceptions::PyOSError::new_err((error.raw_os_error(), error.to_string(), path))
+    })
 }
 
 #[pyfunction]
@@ -346,10 +480,7 @@ fn parse_core(py: Python<'_>, path: PathBuf) -> PyResult<NativeReplay> {
     py.detach(|| {
         let data = read_demo(path)?;
         let replay = core_parse_replay(&data, &mut ());
-        Ok(NativeReplay {
-            replay,
-            trace: None,
-        })
+        Ok(NativeReplay::without_trace(replay))
     })
 }
 

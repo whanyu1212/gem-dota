@@ -39,6 +39,14 @@ pub struct TerminalHero {
     pub team: i64,
 }
 
+/// One hero alias becoming available before a combat entry is dispatched.
+#[derive(Debug, PartialEq, Eq)]
+pub struct CombatNameUpdate {
+    pub combat_log_index: usize,
+    pub npc_name: String,
+    pub player_id: usize,
+}
+
 /// Dense and minute samples and the player records used by result assembly.
 #[derive(Debug, Default, PartialEq)]
 pub struct PlayerRecords {
@@ -52,6 +60,8 @@ pub struct PlayerRecords {
     pub first_snapshot_tick: BTreeMap<usize, u32>,
     pub lane_samples: Vec<LaneSample>,
     pub interval_samples: Vec<IntervalSample>,
+    pub combat_name_updates: Vec<CombatNameUpdate>,
+    combat_log_count: usize,
 }
 
 #[derive(Default)]
@@ -100,6 +110,19 @@ impl PlayerCollector {
             .then(|| self.identity.resource_indices())
             .flatten();
         let should_sample = self.identity.observe(state.manager, entity, op);
+        let combat_log_index = self.records.combat_log_count;
+        self.records
+            .combat_name_updates
+            .extend(
+                self.identity
+                    .take_name_updates()
+                    .into_iter()
+                    .map(|(npc_name, player_id)| CombatNameUpdate {
+                        combat_log_index,
+                        npc_name,
+                        player_id,
+                    }),
+            );
         if refreshed_resource {
             if previous_rows.is_some() && previous_rows != self.identity.resource_indices() {
                 self.scoreboard.reset();
@@ -137,6 +160,7 @@ impl PlayerCollector {
     }
 
     pub(super) fn on_combat_log(&mut self, entry: &CombatLogEntry) {
+        self.records.combat_log_count += 1;
         match entry.log_type {
             CombatLogType::Damage if entry.target_is_hero && !entry.target_is_illusion => {
                 if let Some(id) = self.identity.source_to_pid(entry) {
@@ -199,6 +223,7 @@ impl PlayerCollector {
                             player,
                             &row.npc_name,
                             &row.items,
+                            self.identity.hero_to_pid(&row.npc_name),
                         );
                     }
                     self.records.snapshots.push(row);

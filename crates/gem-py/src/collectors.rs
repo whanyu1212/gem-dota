@@ -5,11 +5,12 @@ use std::path::PathBuf;
 use gem_core::collectors::{
     CollectedRecords, EntityCollectors, GoldLedger, LedgerSample, PlayerSnapshot,
 };
-use gem_core::replay::parse_replay;
+use gem_core::replay::{Replay, ReplayError, parse_replay};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-use crate::replay::read_demo;
+use crate::replay::{NativeReplay, read_demo};
+use crate::state::clock_error;
 
 type DraftRow<'a> = (u32, usize, i64, &'a str, bool, i64);
 type CourierRow = (u32, i64, i64, bool, Option<f64>, Option<f64>);
@@ -67,6 +68,20 @@ type IntervalPlayerRow = (i64, i64, i64, i64, i64, i64, f64, i64);
 type IntervalAdvantage = (Vec<i64>, Vec<i128>, Vec<i128>);
 type BuffRow = (usize, u8, u8, u8);
 type LedgerRow = (u32, i64, usize, u8, usize, Option<LedgerValues>);
+type WardEventRow<'a> = (
+    u32,
+    i64,
+    &'a str,
+    &'static str,
+    i64,
+    Option<f64>,
+    Option<f64>,
+    Option<u32>,
+    Option<u32>,
+    &'a str,
+    Option<&'a str>,
+    Option<i64>,
+);
 
 #[pyclass]
 struct NativeCollectors {
@@ -78,6 +93,57 @@ struct NativeCollectors {
 
 #[pymethods]
 impl NativeCollectors {
+    fn ward_events(&self) -> Vec<WardEventRow<'_>> {
+        self.records
+            .ward_events
+            .iter()
+            .map(|event| {
+                (
+                    event.tick,
+                    event.player_id,
+                    event.placer.as_str(),
+                    event.ward_type.as_str(),
+                    event.team,
+                    event.x,
+                    event.y,
+                    event.expires_tick,
+                    event.killed_tick,
+                    event.killer.as_str(),
+                    event.left_attacker.as_deref(),
+                    event.left_player_id,
+                )
+            })
+            .collect()
+    }
+
+    fn interval_team_slots(&self) -> &[(u8, usize, usize)] {
+        &self.records.interval_team_slots
+    }
+
+    fn combat_name_updates(&self) -> Vec<(usize, &str, usize)> {
+        self.records
+            .players
+            .combat_name_updates
+            .iter()
+            .map(|update| {
+                (
+                    update.combat_log_index,
+                    update.npc_name.as_str(),
+                    update.player_id,
+                )
+            })
+            .collect()
+    }
+
+    fn starting_item_order(&self) -> Vec<(usize, Option<usize>)> {
+        self.records
+            .players
+            .starting_items
+            .iter()
+            .map(|item| (item.combat_log_index, item.target_player_id))
+            .collect()
+    }
+
     fn progress(&self) -> (u32, Option<&str>, Option<u32>) {
         (self.tick, self.error.as_deref(), self.truncated_at_tick)
     }
@@ -636,24 +702,53 @@ fn parse_collectors(
     camp_centres: Option<Vec<(i64, f64, f64)>>,
 ) -> PyResult<NativeCollectors> {
     py.detach(|| {
-        let data = read_demo(path)?;
-        let mut collectors = EntityCollectors::new(hero_catalog, courier_interval);
-        if let Some(centres) = camp_centres {
-            collectors = collectors.with_neutral_camps(centres);
-        }
-        let replay = parse_replay(&data, &mut collectors);
-        let records = collectors.finish(&replay);
-        Ok(NativeCollectors {
-            tick: replay.tick,
-            error: replay.parse_error.as_ref().map(ToString::to_string),
-            truncated_at_tick: replay.truncated_at_tick,
-            records,
-        })
+        let (_, collectors) = collect_replay(path, hero_catalog, courier_interval, camp_centres)?;
+        Ok(collectors)
     })
+}
+
+/// Parses once and returns the replay state and collector records for assembly.
+#[pyfunction]
+fn parse_match(
+    py: Python<'_>,
+    path: PathBuf,
+    hero_catalog: Vec<(i32, String)>,
+    camp_centres: Vec<(i64, f64, f64)>,
+) -> PyResult<(NativeReplay, NativeCollectors)> {
+    py.detach(|| {
+        let (replay, collectors) = collect_replay(path, hero_catalog, 150, Some(camp_centres))?;
+        if let Some(ReplayError::Clock(error)) = replay.parse_error {
+            return Err(clock_error(error));
+        }
+        Ok((NativeReplay::without_trace(replay), collectors))
+    })
+}
+
+fn collect_replay(
+    path: PathBuf,
+    hero_catalog: Vec<(i32, String)>,
+    courier_interval: u32,
+    camp_centres: Option<Vec<(i64, f64, f64)>>,
+) -> PyResult<(Replay, NativeCollectors)> {
+    let data = read_demo(path)?;
+    let mut collectors = EntityCollectors::new(hero_catalog, courier_interval);
+    if let Some(centres) = camp_centres {
+        collectors = collectors.with_neutral_camps(centres);
+    }
+    let replay = parse_replay(&data, &mut collectors);
+    let records = collectors.finish(&replay);
+    let collectors = NativeCollectors {
+        tick: replay.tick,
+        error: replay.parse_error.as_ref().map(ToString::to_string),
+        truncated_at_tick: replay.truncated_at_tick,
+        records,
+    };
+    Ok((replay, collectors))
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<NativeCollectors>()?;
     module.add_function(wrap_pyfunction!(parse_collectors, module)?)?;
+    module.add_function(wrap_pyfunction!(parse_match, module)?)?;
     Ok(())
 }

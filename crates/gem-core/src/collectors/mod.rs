@@ -38,8 +38,8 @@ pub use objectives::{
 };
 use players::PlayerCollector;
 pub use players::{
-    CounterRise, IntervalSample, LaneSample, PlayerRecords, PlayerSnapshot, ScoreboardRow,
-    StartingItem, TerminalHero, od_cell_index,
+    CombatNameUpdate, CounterRise, IntervalSample, LaneSample, PlayerRecords, PlayerSnapshot,
+    ScoreboardRow, StartingItem, TerminalHero, od_cell_index,
 };
 pub use postgame::{BuildingStatus, PermanentBuffFlags, PostgameRecords};
 pub use runes::{Rune, RuneCollector, RuneOutcome};
@@ -48,7 +48,7 @@ pub use visibility::{
     EntityVisibilityEvent, HeroVisibilityEvent, VisibilityRecords, VisibilityState,
 };
 use wards::WardCollector;
-pub use wards::{WardObservation, WardType};
+pub use wards::{WardEvent, WardObservation, WardType};
 
 /// Raw collector records to be assembled by the result layer.
 pub struct CollectedRecords {
@@ -60,9 +60,11 @@ pub struct CollectedRecords {
     pub gold_final: Vec<LedgerSample>,
     pub intervals: Vec<IntervalSnapshot>,
     pub interval_players: [IntervalPlayerStats; 10],
+    pub interval_team_slots: Vec<(u8, usize, usize)>,
     pub interval_advantage: Vec<AdvantageSample>,
     pub postgame: PostgameRecords,
     pub wards: Vec<WardObservation>,
+    pub ward_events: Vec<WardEvent>,
     pub neutral_camps: NeutralCampRecords,
     pub objectives: ObjectiveRecords,
     pub visibility: VisibilityRecords,
@@ -110,6 +112,7 @@ impl EntityCollectors {
         let interval_players = self
             .gold_ledger
             .terminal_stats(replay.entity_manager.as_ref());
+        let interval_team_slots = self.gold_ledger.team_slots();
         let intervals = self.gold_ledger.intervals;
         let interval_advantage = advantage::from_intervals(&intervals);
         let gold_minutes = intervals.iter().map(LedgerSample::from).collect();
@@ -121,6 +124,7 @@ impl EntityCollectors {
             .map(|record| &record.decoded);
         let postgame = postgame::postgame_records(&objectives, details);
 
+        let (wards, ward_events) = self.wards.finish();
         CollectedRecords {
             draft: self.draft.finish(),
             courier: self.courier.finish(),
@@ -130,9 +134,11 @@ impl EntityCollectors {
             gold_final: self.gold_ledger.final_ledgers,
             intervals,
             interval_players,
+            interval_team_slots,
             interval_advantage,
             postgame,
-            wards: self.wards.observations,
+            wards,
+            ward_events,
             neutral_camps: self
                 .neutral_camps
                 .map_or_else(NeutralCampRecords::default, NeutralCampCollector::finish),
@@ -141,10 +147,31 @@ impl EntityCollectors {
             players: self.players.finish(),
         }
     }
+
+    fn collect_entity(
+        &mut self,
+        tick: u32,
+        clock: &GameClockTracker,
+        manager: &EntityManager,
+        entity: &Entity,
+        op: EntityOp,
+    ) {
+        self.draft
+            .on_entity(tick, clock.clock.game_start_tick, manager, entity, op);
+        self.courier.on_entity(tick, manager, entity, op);
+        self.runes.on_entity(tick, manager, entity, op);
+        self.gold_ledger.on_entity(tick, manager, entity, op);
+        self.objectives.on_entity(tick, manager, entity, op);
+        self.visibility.on_entity(tick, manager, entity, op);
+        if let Some(neutral_camps) = &mut self.neutral_camps {
+            neutral_camps.on_entity(tick, manager.schema(), entity, op);
+        }
+    }
 }
 
 impl ReplayObserver for EntityCollectors {
     fn on_schema(&mut self, schema: &SendTableSchema) {
+        self.wards.on_schema();
         self.draft.on_schema(schema);
         self.gold_ledger.on_schema(schema);
         self.objectives.on_schema(schema);
@@ -162,7 +189,14 @@ impl ReplayObserver for EntityCollectors {
         op: EntityOp,
         displaced: Option<Box<Entity>>,
     ) {
-        self.on_entity_with_state(state.tick, state.clock, state.manager, entity, op);
+        self.collect_entity(state.tick, state.clock, state.manager, entity, op);
+        self.wards.on_entity(
+            state.tick,
+            state.manager,
+            Some(state.string_tables),
+            entity,
+            op,
+        );
         if entity.class_name.starts_with(visibility::HERO_PREFIX) {
             self.gold_ledger.on_hero_entity(
                 state.manager.schema(),
@@ -182,17 +216,8 @@ impl ReplayObserver for EntityCollectors {
         entity: &Entity,
         op: EntityOp,
     ) {
-        self.draft
-            .on_entity(tick, clock.clock.game_start_tick, manager, entity, op);
-        self.courier.on_entity(tick, manager, entity, op);
-        self.runes.on_entity(tick, manager, entity, op);
-        self.gold_ledger.on_entity(tick, manager, entity, op);
-        self.wards.on_entity(tick, manager.schema(), entity, op);
-        self.objectives.on_entity(tick, manager, entity, op);
-        self.visibility.on_entity(tick, manager, entity, op);
-        if let Some(neutral_camps) = &mut self.neutral_camps {
-            neutral_camps.on_entity(tick, manager.schema(), entity, op);
-        }
+        self.collect_entity(tick, clock, manager, entity, op);
+        self.wards.on_entity(tick, manager, None, entity, op);
     }
 
     fn on_tick_start(&mut self, replay: &Replay, net_tick: u32) {
@@ -203,6 +228,7 @@ impl ReplayObserver for EntityCollectors {
     }
 
     fn on_combat_log(&mut self, entry: &CombatLogEntry) {
+        self.wards.on_combat_log(entry);
         self.objectives.on_combat_log(entry);
         self.players.on_combat_log(entry);
     }

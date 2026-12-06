@@ -112,7 +112,7 @@ fn game_rules(
         total_paused_ticks,
     }
 }
-fn clock_error(e: ClockError) -> PyErr {
+pub(crate) fn clock_error(e: ClockError) -> PyErr {
     match e {
         ClockError::Nan => PyValueError::new_err(e.to_string()),
         ClockError::Overflow => PyOverflowError::new_err(e.to_string()),

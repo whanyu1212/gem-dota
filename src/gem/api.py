@@ -75,7 +75,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from importlib.metadata import PackageNotFoundError, version as _pkg_version
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import gem.catalog as catalog  # re-export so `gem.catalog.hero_display()` works
 import gem.constants as constants  # re-export so `gem.constants.hero_display()` works
@@ -208,7 +208,7 @@ if TYPE_CHECKING:
     import pandas as pd
 
 
-def parse(path: str | Path) -> ParsedMatch:
+def parse(path: str | Path, *, backend: Literal["python", "rust"] = "python") -> ParsedMatch:
     """Parse a Dota 2 replay file and return structured match data.
 
     Attaches all standard extractors (players, objectives, wards), runs the
@@ -217,10 +217,20 @@ def parse(path: str | Path) -> ParsedMatch:
 
     Args:
         path: Path to the ``.dem`` replay file.
+        backend: Replay engine. The optional ``"rust"`` engine requires an
+            installed native extension. Some malformed replay diagnostics
+            include backend-specific decoder detail.
 
     Returns:
         A :class:`ParsedMatch` with all extracted data populated.
     """
+    if backend == "rust":
+        from gem.results._native_parse import parse_native
+
+        return parse_native(path)
+    if backend != "python":
+        raise ValueError(f"unknown replay backend: {backend!r}")
+
     from gem.combat.aggregator import _CombatAggregator
     from gem.combat.log import CombatLogEntry
     from gem.extractors.courier import CourierExtractor
@@ -288,10 +298,7 @@ def parse(path: str | Path) -> ParsedMatch:
         )
     )
 
-    # Smoke of Deceit and vision-granting modifiers are collected by dedicated
-    # extractors (positions captured live at MODIFIER_ADD time; teams/centroids
-    # back-filled from player snapshots in finalize() after parse). Both depend
-    # on player_ext for hero positions and the NPC → team map.
+    # Back-fill smoke positions and modifier teams from player snapshots after parse.
     smoke_ext = SmokeExtractor(player_ext)
     vision_mod_ext = VisionModifierExtractor(player_ext)
     smoke_ext.attach(p)

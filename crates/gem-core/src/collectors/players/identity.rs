@@ -62,6 +62,7 @@ pub(super) struct PlayerIdentity {
     teams: [Option<TrackedEntity>; 2],
     aliases: HashMap<Arc<str>, [String; 2]>,
     player_by_name: HashMap<String, usize>,
+    name_updates: Vec<(String, usize)>,
     named_heroes: HashMap<usize, EntityRef>,
 }
 
@@ -178,7 +179,9 @@ impl PlayerIdentity {
             return;
         }
         for alias in aliases {
-            self.player_by_name.insert(alias.clone(), pid);
+            if self.player_by_name.insert(alias.clone(), pid) != Some(pid) {
+                self.name_updates.push((alias.clone(), pid));
+            }
         }
         self.named_heroes.insert(pid, identity);
     }
@@ -245,6 +248,10 @@ impl PlayerIdentity {
             .get(name)
             .or_else(|| self.player_by_name.get(&name.to_lowercase()))
             .copied()
+    }
+
+    pub(super) fn take_name_updates(&mut self) -> Vec<(String, usize)> {
+        std::mem::take(&mut self.name_updates)
     }
 
     pub(super) fn source_to_pid(&self, entry: &CombatLogEntry) -> Option<usize> {

@@ -93,3 +93,4 @@ jobs:
           tests/test_native_replay_diff.py
           tests/test_native_core_messages.py
           tests/test_native_collectors.py
+          tests/test_native_parse.py

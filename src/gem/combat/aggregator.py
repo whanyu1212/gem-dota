@@ -16,13 +16,12 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from gem.combat.log import CombatLogType, opendota_translate
 
 if TYPE_CHECKING:
     from gem.combat.log import CombatLogEntry
-    from gem.extractors.players import PlayerExtractor
 
 
 # ---------------------------------------------------------------------------
@@ -148,6 +147,10 @@ class _ParsedPlayerAgg:
 # ---------------------------------------------------------------------------
 
 
+class _HeroLookup(Protocol):
+    def _hero_to_pid(self, npc_name: str) -> int | None: ...
+
+
 class _CombatAggregator:
     """Aggregates combat log entries into per-player buckets.
 
@@ -157,7 +160,7 @@ class _CombatAggregator:
         player_ext: Attached ``PlayerExtractor`` instance.
     """
 
-    def __init__(self, player_ext: PlayerExtractor) -> None:
+    def __init__(self, player_ext: _HeroLookup) -> None:
         self._player_ext = player_ext
         self.players: dict[int, _ParsedPlayerAgg] = {}
 

@@ -392,8 +392,13 @@ impl Replay {
                 let msg: CMsgSource1LegacyGameEvent = decode(data, "inner", *type_id)?;
                 if let Some(event) = self.game_events.event(&msg) {
                     observer.on_game_event(self, event);
-                    self.messages
-                        .on_legacy_event(event, &self.string_tables, self.tick, observer);
+                    self.messages.on_legacy_event(
+                        event,
+                        &self.string_tables,
+                        self.tick,
+                        self.clock.game_time_s,
+                        observer,
+                    );
                 }
             }
             _ => self.dispatch_user_message(*type_id, data, observer)?,

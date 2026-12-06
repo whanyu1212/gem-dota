@@ -269,6 +269,14 @@ impl GoldLedgerCollector {
         );
     }
 
+    pub(super) fn team_slots(&self) -> Vec<(u8, usize, usize)> {
+        self.players
+            .iter()
+            .enumerate()
+            .map(|(player_id, player)| (player.team, player.slot, player_id))
+            .collect()
+    }
+
     pub(super) fn terminal_stats(
         &self,
         manager: Option<&EntityManager>,
