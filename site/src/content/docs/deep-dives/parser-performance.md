@@ -36,6 +36,24 @@ ranged from 70.14 to 79.18 s in Python and 4.80 to 5.31 s in Rust.
 Peak RSS rose by 51–72% on complete replays, which matters when several long
 replays are in flight together.
 
+### Follow-up: streaming reader and draining PyO3 bridge
+
+A follow-up pass (`0968eee`, same Apple M2 host and CPython 3.10.19, release
+`maturin` build measured with `scripts/profile_parser.py --scenario public --engine rust`)
+streamed `.dem` frames via `DemoReader` instead of buffering whole files,
+interned repeated names across `StringTable`/`CombatLogEntry`/`PlayerSnapshot`,
+dropped `EntityManager` and `StringTables` immediately after extraction, and
+replaced per-row `PyDict` marshalling with chunked positional tuples drained from
+`NativeMatch`. End-to-end wall time and peak RSS dropped below Python on every
+complete fixture while preserving byte-identical output:
+
+| Replay | Runs | Cutover → Optimized Rust | Speedup vs Python | Peak RSS, Cutover → Optimized (vs Python) |
+|---|---:|---:|---:|---:|
+| `9097870389` · 7.42 · 25:16 | 3 | 3.64 s → **2.82 s** | **17.7×** | 380 → **223 MiB** (−11%) |
+| `8974053011` · 7.41 · 37:59 | 1 | 5.26 s → **3.56 s** | **17.5×** | 502 → **276 MiB** (−12%) |
+| `9101479361` · 7.42 · 38:16 | 3 | 5.01 s → **3.76 s** | **20.4×** | 489 → **261 MiB** (−17%) |
+| `9101299342` · 7.42 · 73:31 | 1 | 11.06 s → **7.95 s** | **16.6×** | 972 → **476 MiB** (−16%) |
+
 Four complete fixture replays and the committed truncated fixture produced
 byte-identical sorted JSON under the two engines. The end-to-end tests retain
 the Python-produced match hashes in `tests/fixtures/native_public_baselines.json`.
