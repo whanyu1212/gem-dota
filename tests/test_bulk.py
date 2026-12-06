@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import concurrent.futures
+import sys
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 from unittest.mock import patch
 
@@ -58,6 +60,54 @@ def _fail(path: Path) -> tuple[Path, ParsedMatch | None, Exception | None]:
 
 def _mixed(path: Path) -> tuple[Path, ParsedMatch | None, Exception | None]:
     return _fail(path) if path.name == "bad.dem" else _ok(path)
+
+
+@pytest.mark.parametrize(
+    "entrypoint", ["parse_many", "parse_many_to_dataframe", "parse_many_to_parquet"]
+)
+@pytest.mark.parametrize(
+    "backend, error, message",
+    [
+        ("other", ValueError, "unknown replay backend"),
+        ("rust", RuntimeError, "requires the gem native extension"),
+    ],
+)
+@pytest.mark.filterwarnings("ignore:parse_many_to_dataframe is deprecated:DeprecationWarning")
+def test_invalid_backend_starts_no_workers(
+    tmp_path, monkeypatch, entrypoint, backend, error, message
+):
+    replay = tmp_path / "example.dem"
+    replay.touch()
+    monkeypatch.setitem(sys.modules, "_gem_native", None)
+    args = ([replay], tmp_path / "out") if entrypoint == "parse_many_to_parquet" else ([replay],)
+
+    with (
+        patch("gem.replays.batch.ProcessPoolExecutor") as process_pool,
+        patch("gem.replays.batch.ThreadPoolExecutor") as thread_pool,
+        pytest.raises(error, match=message),
+    ):
+        getattr(gem, entrypoint)(*args, backend=backend, progress=False)
+
+    process_pool.assert_not_called()
+    thread_pool.assert_not_called()
+
+
+@pytest.mark.parametrize("entrypoint", ["parse_many", "parse_many_to_parquet"])
+def test_process_failure_explains_spawn(tmp_path, entrypoint):
+    replay = tmp_path / "example.dem"
+    args = ([replay], tmp_path / "out") if entrypoint == "parse_many_to_parquet" else ([replay],)
+    worker_failure = BrokenProcessPool("worker exited")
+
+    with patch("gem.replays.batch.ProcessPoolExecutor") as process_pool:
+        future = concurrent.futures.Future()
+        future.set_exception(worker_failure)
+        process_pool.return_value.submit.return_value = future
+
+        with pytest.raises(BrokenProcessPool, match="__main__") as caught:
+            getattr(gem, entrypoint)(*args, progress=False)
+
+    assert "backend='rust'" in str(caught.value)
+    assert caught.value.__cause__ is worker_failure
 
 
 # ---------------------------------------------------------------------------

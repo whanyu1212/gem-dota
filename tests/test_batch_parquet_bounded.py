@@ -45,7 +45,12 @@ class ControlledPool:
 
 
 @pytest.fixture
-def scheduler(monkeypatch):
+def backend():
+    return "python"
+
+
+@pytest.fixture
+def scheduler(monkeypatch, request, backend):
     pools = []
 
     def create(max_workers):
@@ -53,11 +58,16 @@ def scheduler(monkeypatch):
         pools.append(pool)
         return pool
 
-    monkeypatch.setattr(batch, "ProcessPoolExecutor", create)
+    if backend == "rust":
+        request.getfixturevalue("native_schema")
+        monkeypatch.setattr(batch, "ThreadPoolExecutor", create)
+    else:
+        monkeypatch.setattr(batch, "ProcessPoolExecutor", create)
     return pools
 
 
-def test_slow_writer_bounds_work_and_releases_results(monkeypatch, tmp_path, scheduler):
+@pytest.mark.parametrize("backend", ["python", "rust"])
+def test_slow_writer_bounds_work_and_releases_results(monkeypatch, tmp_path, scheduler, backend):
     paths = [Path(f"{i}.dem") for i in range(7)]
     exported = []
     matches = []
@@ -95,7 +105,9 @@ def test_slow_writer_bounds_work_and_releases_results(monkeypatch, tmp_path, sch
 
     monkeypatch.setattr(batch, "wait", next_completion)
     monkeypatch.setattr(gem, "to_parquet", export)
-    written = gem.parse_many_to_parquet(paths, tmp_path, workers=2, progress=False, index=True)
+    written = gem.parse_many_to_parquet(
+        paths, tmp_path, backend=backend, workers=2, progress=False, index=True
+    )
     assert exported[0] == 1
     assert sorted(exported) == list(range(7))
     assert written == [tmp_path / str(i) / "match.parquet" for i in exported]
@@ -104,8 +116,9 @@ def test_slow_writer_bounds_work_and_releases_results(monkeypatch, tmp_path, sch
     assert all(ref() is None for ref in matches)
 
 
+@pytest.mark.parametrize("backend", ["python", "rust"])
 @pytest.mark.parametrize("failure", ["parse", "future", "export", "submit", "interrupt"])
-def test_failures_and_cleanup(monkeypatch, tmp_path, scheduler, failure):
+def test_failures_and_cleanup(monkeypatch, tmp_path, scheduler, failure, backend):
     paths = [Path(f"{i}.dem") for i in range(5)]
     exported = []
     marker = tmp_path / "partial.parquet"
@@ -140,7 +153,9 @@ def test_failures_and_cleanup(monkeypatch, tmp_path, scheduler, failure):
     monkeypatch.setattr(batch, "wait", wait)
     monkeypatch.setattr(gem, "to_parquet", export)
     if failure == "parse":
-        written = gem.parse_many_to_parquet(paths, tmp_path, workers=2, progress=False)
+        written = gem.parse_many_to_parquet(
+            paths, tmp_path, backend=backend, workers=2, progress=False
+        )
         assert exported == [1, 2, 3, 4]
         assert len(written) == 4
     else:
@@ -151,38 +166,45 @@ def test_failures_and_cleanup(monkeypatch, tmp_path, scheduler, failure):
             "interrupt": KeyboardInterrupt,
         }[failure]
         with pytest.raises(expected):
-            gem.parse_many_to_parquet(paths, tmp_path, workers=2, progress=False)
+            gem.parse_many_to_parquet(paths, tmp_path, backend=backend, workers=2, progress=False)
         assert len(scheduler[0].submitted) == 2
         assert marker.exists() == (failure != "future")
     assert scheduler[0].closed
     assert not scheduler[0].jobs
 
 
+@pytest.mark.parametrize("backend", ["python", "rust"])
 @pytest.mark.parametrize("where", ["initial", "wait", "write", "final_write"])
-def test_cooperative_deadline(monkeypatch, tmp_path, scheduler, where):
+def test_cooperative_deadline(monkeypatch, tmp_path, scheduler, where, backend):
     clock = [0.0]
+    budget = 0.5
     monkeypatch.setattr(batch, "monotonic", lambda: clock[0])
     paths = [Path(f"{i}.dem") for i in range(1 if where == "final_write" else 4)]
     marker = tmp_path / "written.parquet"
 
     def wait(futures, *, timeout, return_when):
-        assert timeout == 10.0
+        assert timeout == budget
         if where == "wait":
-            clock[0] = 10.0
+            clock[0] = budget
             return set(), set(futures)
         pool = scheduler[0]
         return {pool.complete(next(iter(pool.jobs)))}, set()
 
     def export(match, output, *, include, index):
         marker.write_text("complete")
-        clock[0] = 11.0
+        clock[0] = budget + 0.1
         return [marker]
 
     monkeypatch.setattr(batch, "wait", wait)
     monkeypatch.setattr(gem, "to_parquet", export)
     with pytest.raises(TimeoutError, match="Batch Parquet export timed out"):
         gem.parse_many_to_parquet(
-            paths, tmp_path, workers=2, progress=False, timeout=0 if where == "initial" else 10
+            paths,
+            tmp_path,
+            backend=backend,
+            workers=2,
+            progress=False,
+            timeout=0 if where == "initial" else budget,
         )
     assert marker.exists() == (where in {"write", "final_write"})
     assert len(scheduler[0].submitted) == (0 if where == "initial" else min(2, len(paths)))
