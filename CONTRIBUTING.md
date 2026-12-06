@@ -19,6 +19,7 @@ Thank you for your interest in contributing! This document covers everything you
 - Python 3.10 or higher
 - [`uv`](https://github.com/astral-sh/uv) for dependency management
 - Git
+- A stable Rust toolchain for building the native extension from the checkout
 
 ### Areas Where You Can Contribute
 
@@ -106,6 +107,17 @@ Publishing to PyPI is driven by `.github/workflows/cd.yml`, which triggers on a
 pushed `v*` tag. So without `--push` the script leaves the commit and tag local;
 push them (`git push origin HEAD && git push origin v<version>`) when you are ready
 to publish.
+
+CI builds and tests the five CPython `abi3` wheels and an sdist on pull requests.
+The CD workflow runs the same build for a release tag or manual dispatch. The
+`dist` artifact contains the validated wheel set and sdist.
+
+To rehearse publishing, configure a TestPyPI Trusted Publisher for `gem-dota`
+with this repository, `cd.yml`, and the `testpypi` GitHub environment. Restrict
+that environment to `main`. From `main`, manually run CD with
+`publish-testpypi` enabled when the package version is unused on TestPyPI. CD
+uploads the artifacts and verifies a fresh wheel install from TestPyPI. A manual
+run with the default input builds and tests the artifacts without publishing.
 
 ## How to Contribute
 

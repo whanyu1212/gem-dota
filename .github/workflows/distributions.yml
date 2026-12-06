@@ -1,0 +1,133 @@
+name: Distributions
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  wheel:
+    name: Wheel (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            manylinux: "2_28"
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            manylinux: "2_28"
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.10"
+
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          enable-cache: true
+
+      - name: Build CPython 3.10+ abi3 wheel
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b  # v1.51.0
+        with:
+          maturin-version: v1.16.0
+          rust-toolchain: stable
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+          args: --release --locked --out dist -i 3.10
+
+      - name: Install the built wheel
+        shell: bash
+        run: |
+          wheels=(dist/*.whl)
+          if [[ ${#wheels[@]} -ne 1 || ! -f "${wheels[0]}" || ${wheels[0]} != dist/gem_dota-*-cp310-abi3-*.whl ]]; then
+            echo 'Expected exactly one gem-dota cp310-abi3 wheel'
+            exit 1
+          fi
+          uv sync --locked --no-install-project --group dev --python 3.10
+          uv pip install --no-deps "${wheels[0]}"
+
+      - name: Run the default offline suite against the installed wheel
+        env:
+          GEM_REQUIRE_NATIVE: "1"
+        run: uv run --no-sync python -I .github/scripts/test_distribution.py -q
+
+      - name: Check the same wheel on CPython 3.13
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        env:
+          GEM_REQUIRE_NATIVE: "1"
+          UV_PROJECT_ENVIRONMENT: .venv-abi3
+        run: |
+          uv sync --locked --no-install-project --group dev --python 3.13
+          uv pip install --python .venv-abi3 --no-deps dist/*.whl
+          uv run --no-sync --python 3.13 python -I .github/scripts/test_distribution.py -q tests/test_native_smoke.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: distribution-${{ matrix.target }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  sdist:
+    name: Source distribution
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          enable-cache: true
+
+      - name: Build source distribution
+        run: uv build --sdist
+
+      - name: Install and test the source distribution
+        env:
+          GEM_REQUIRE_NATIVE: "1"
+        run: |
+          uv sync --locked --no-install-project --group dev --python 3.10
+          uv pip install --no-deps dist/*.tar.gz
+          uv run --no-sync python -I .github/scripts/test_distribution.py -q tests/test_native_smoke.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: distribution-sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  build:
+    name: Build distributions
+    needs: [wheel, sdist]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: astral-sh/setup-uv@v10.2.0
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: distribution-*
+          merge-multiple: true
+          path: dist/
+
+      - name: Check distribution metadata
+        run: uvx twine check --strict dist/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/*
+          if-no-files-found: error

@@ -10,6 +10,7 @@ import subprocess
 import sys
 import urllib.error
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -24,6 +25,14 @@ if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
 import _hardening_gcs as gcs_mod  # noqa: E402
+
+
+def test_windows_peak_rss(monkeypatch) -> None:
+    process = SimpleNamespace(memory_info=lambda: SimpleNamespace(rss=512, peak_wset=2**21))
+    monkeypatch.setitem(sys.modules, "resource", None)
+    monkeypatch.setitem(sys.modules, "psutil", SimpleNamespace(Process=lambda: process))
+
+    assert runner._current_peak_rss_mb() == 2.0
 
 
 class FakeGcsClient(gcs_mod.GcsClient):

@@ -93,13 +93,13 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Install dependencies
-        run: uv sync --group dev --locked
-
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
+
+      - name: Install dependencies
+        run: uv sync --group dev --locked
 
       - uses: leostera/cargo-gc@d3333f7cac802990fdf9ba72677e51ec7414689a  # v0.2
         with:

@@ -239,6 +239,21 @@ def test_rust_validates_replay(
         assert not output.exists()
         return
 
+    times = iter(
+        [
+            SimpleNamespace(user=0.0, system=0.0),
+            SimpleNamespace(user=1.0, system=0.0),
+            SimpleNamespace(user=2.5, system=0.5),
+        ]
+    )
+    process = SimpleNamespace(
+        cpu_times=lambda: next(times),
+        memory_info=lambda: SimpleNamespace(rss=1024, peak_wset=4096),
+    )
+    monkeypatch.setitem(sys.modules, "resource", None)
+    monkeypatch.setitem(sys.modules, "psutil", SimpleNamespace(Process=lambda: process))
+    monkeypatch.delattr("os.getloadavg", raising=False)
+
     profile_parser.main()
     report = json.loads(output.read_text())
     assert report["engine"] == "rust"
@@ -246,6 +261,11 @@ def test_rust_validates_replay(
     assert report["fixture"]["dem_sha256"] == fixture["dem_sha256"]
     assert report["parser"] == {"match_id": 42, "tick": 100, "game_build": 1234}
     assert report["elapsed_s"] >= 0
+    assert report["user_s"] == 1.5
+    assert report["system_s"] == 0.5
+    assert report["peak_rss_bytes"] == 4096
+    assert report["load_start"] is None
+    assert report["load_end"] is None
 
 
 def test_recorded_public_hashes_match_enforced_baselines() -> None:

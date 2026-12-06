@@ -20,8 +20,10 @@ jobs:
         with:
           enable-cache: true
 
+      - uses: dtolnay/rust-toolchain@stable
+
       - name: Install dependencies
-        run: uv sync --group dev
+        run: uv sync --group dev --locked
 
       - name: Lint
         run: uv run ruff check .
@@ -51,7 +53,7 @@ jobs:
           enable-cache: true
 
       - name: Install Python dependencies
-        run: uv sync --group dev
+        run: uv sync --group dev --locked --no-install-project
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -73,26 +75,5 @@ jobs:
           PYO3_PYTHON: ${{ github.workspace }}/.venv/bin/python
         run: cargo gc clippy --workspace --all-targets --locked -- -D warnings
 
-      - name: Build and install PyO3 smoke extension
-        env:
-          VIRTUAL_ENV: ${{ github.workspace }}/.venv
-        run: uvx --from "maturin>=1.7,<2.0" maturin develop --manifest-path crates/gem-py/Cargo.toml --locked
-
-      - name: Check native parity
-        env:
-          GEM_REQUIRE_NATIVE: "1"
-        run: >-
-          uv run --no-sync pytest
-          tests/test_native_smoke.py
-          tests/binary/test_native_binary_diff.py
-          tests/test_native_state.py
-          tests/test_sendtable.py
-          tests/test_field_decoder.py
-          tests/test_field_path.py
-          tests/test_native_field_reader_diff.py
-          tests/test_native_replay_diff.py
-          tests/test_native_core_messages.py
-          tests/test_native_collectors.py
-          tests/test_native_parse.py
-          tests/test_native_batch.py
-          tests/test_batch_parquet_bounded.py
+  distributions:
+    uses: ./.github/workflows/distributions.yml
