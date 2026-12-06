@@ -1,0 +1,272 @@
+//! Player snapshots from entity callbacks and OpenDota's pre-delta tick-start interval.
+
+mod cells;
+mod identity;
+mod sampling;
+mod scoreboard;
+mod snapshot;
+mod tick_start;
+
+use std::collections::{BTreeMap, HashMap};
+
+pub use cells::od_cell_index;
+pub use scoreboard::{CounterRise, ScoreboardRow};
+pub use snapshot::PlayerSnapshot;
+pub use tick_start::{IntervalSample, LaneSample, StartingItem};
+
+use crate::replay::EntityReplayState;
+use crate::schema::SendTableSchema;
+use crate::state::{
+    combat_log::{CombatLogEntry, CombatLogType},
+    entities::{Entity, EntityOp},
+};
+
+use identity::PlayerIdentity;
+pub(super) use identity::hero_aliases;
+use sampling::{SampleKind, Sampling};
+use scoreboard::Scoreboard;
+use snapshot::SnapshotReader;
+use tick_start::TickStart;
+
+const RESOURCE_CLASS: &str = "CDOTA_PlayerResource";
+const ENTITY_NAMES: &str = "EntityNames";
+
+/// The last named dense snapshot for one logical player slot.
+#[derive(Debug, PartialEq, Eq)]
+pub struct TerminalHero {
+    pub player_id: usize,
+    pub npc_name: String,
+    pub team: i64,
+}
+
+/// Dense and minute samples and the player records used by result assembly.
+#[derive(Debug, Default, PartialEq)]
+pub struct PlayerRecords {
+    pub snapshots: Vec<PlayerSnapshot>,
+    pub minute_snapshots: Vec<PlayerSnapshot>,
+    pub terminal_heroes: Vec<TerminalHero>,
+    pub scoreboard: Vec<ScoreboardRow>,
+    pub kill_ticks: Vec<CounterRise>,
+    pub death_ticks: Vec<CounterRise>,
+    pub starting_items: Vec<StartingItem>,
+    pub first_snapshot_tick: BTreeMap<usize, u32>,
+    pub lane_samples: Vec<LaneSample>,
+    pub interval_samples: Vec<IntervalSample>,
+}
+
+#[derive(Default)]
+struct CombatTotals {
+    damage: i64,
+    healing: i64,
+    deaths: i64,
+    stuns: f64,
+}
+
+#[derive(Default)]
+pub(super) struct PlayerCollector {
+    identity: PlayerIdentity,
+    reader: SnapshotReader,
+    scoreboard: Scoreboard,
+    sampling: Sampling,
+    tick_start: TickStart,
+    totals: HashMap<usize, CombatTotals>,
+    records: PlayerRecords,
+}
+
+impl PlayerCollector {
+    pub(super) fn on_schema(&mut self, schema: &SendTableSchema) {
+        self.identity.on_schema(schema);
+        self.reader = SnapshotReader::default();
+        self.scoreboard.on_schema(schema);
+    }
+
+    pub(super) fn on_entity(
+        &mut self,
+        state: EntityReplayState<'_>,
+        entity: &Entity,
+        op: EntityOp,
+        displaced: Option<Box<Entity>>,
+    ) {
+        if let Some(displaced) = displaced {
+            self.identity.displace(entity, displaced);
+        }
+        if self.sampling.observe_start(state) {
+            self.sample(state, SampleKind::Minute);
+        }
+
+        let refreshed_resource =
+            entity.class_name.as_ref() == RESOURCE_CLASS && !op.has(EntityOp::DELETED);
+        let previous_rows = refreshed_resource
+            .then(|| self.identity.resource_indices())
+            .flatten();
+        let should_sample = self.identity.observe(state.manager, entity, op);
+        if refreshed_resource {
+            if previous_rows.is_some() && previous_rows != self.identity.resource_indices() {
+                self.scoreboard.reset();
+            }
+            self.scoreboard
+                .record_changes(state.tick, entity, &self.identity, &mut self.records);
+        }
+
+        if should_sample {
+            if let Some(kind) = self.sampling.on_change(state) {
+                self.sample(state, kind);
+            }
+        }
+    }
+
+    pub(super) fn on_tick_start(&mut self, state: EntityReplayState<'_>) {
+        self.tick_start.sample(
+            state,
+            &self.identity,
+            &mut self.reader,
+            self.sampling.ended(),
+            &mut self.records,
+        );
+    }
+
+    pub(super) fn on_game_end(&mut self, state: Option<EntityReplayState<'_>>) {
+        self.sampling.end();
+        let Some(state) = state else {
+            return;
+        };
+        self.sample(state, SampleKind::Dense);
+        if let Some(resource) = self.identity.resource(state.manager) {
+            self.records.scoreboard = self.scoreboard.final_rows(resource, &self.identity);
+        }
+    }
+
+    pub(super) fn on_combat_log(&mut self, entry: &CombatLogEntry) {
+        match entry.log_type {
+            CombatLogType::Damage if entry.target_is_hero && !entry.target_is_illusion => {
+                if let Some(id) = self.identity.source_to_pid(entry) {
+                    self.totals.entry(id).or_default().damage += i64::from(entry.value);
+                }
+            }
+            CombatLogType::Heal if entry.target_is_hero && !entry.target_is_illusion => {
+                let source = if entry.damage_source_name.is_empty() {
+                    entry.attacker_name.as_str()
+                } else {
+                    entry.damage_source_name.as_str()
+                };
+                if entry.target_name != source {
+                    if let Some(id) = self.identity.source_to_pid(entry) {
+                        self.totals.entry(id).or_default().healing += i64::from(entry.value);
+                    }
+                }
+            }
+            CombatLogType::Death if entry.target_is_hero && !entry.will_reincarnate => {
+                if let Some(id) = self.identity.hero_to_pid(&entry.target_name) {
+                    self.totals.entry(id).or_default().deaths += 1;
+                }
+            }
+            _ => {}
+        }
+        if entry.stun_duration > 0.0 && entry.attacker_is_hero {
+            if let Some(id) = self.identity.hero_to_pid(&entry.attacker_name) {
+                self.totals.entry(id).or_default().stuns += f64::from(entry.stun_duration);
+            }
+        }
+    }
+
+    fn sample(&mut self, state: EntityReplayState<'_>, kind: SampleKind) {
+        let names = state.string_tables.by_name(ENTITY_NAMES);
+        let manager = state.manager;
+        for (player, hero) in self.identity.selected(manager) {
+            let mut row = self.reader.build(manager, names, hero, state.tick, player);
+            row.game_time_s = state.clock.game_time_s;
+            let team_data = self.identity.team_data(manager, Some(row.team));
+            self.reader.overlay(
+                &mut row,
+                manager.schema(),
+                team_data,
+                self.identity.team_slot(player),
+                self.identity.resource(manager),
+                self.identity.resource_index(player),
+            );
+            if let Some(totals) = self.totals.get(&player) {
+                row.total_hero_damage = totals.damage;
+                row.total_hero_healing = totals.healing;
+                row.total_deaths = totals.deaths;
+                row.total_stuns = totals.stuns;
+            }
+            match kind {
+                SampleKind::Dense => {
+                    row.items = self.reader.inventory(manager, names, hero);
+                    if state.clock.tick_start_raw_s.is_none() {
+                        self.records.capture_starting_items(
+                            state.tick,
+                            player,
+                            &row.npc_name,
+                            &row.items,
+                        );
+                    }
+                    self.records.snapshots.push(row);
+                }
+                SampleKind::Minute => self.records.minute_snapshots.push(row),
+            }
+        }
+    }
+
+    pub(super) fn finish(mut self) -> PlayerRecords {
+        let mut latest = [None; 10];
+        for row in self.records.snapshots.iter().rev() {
+            if let Some(slot) = latest.get_mut(row.player_id) {
+                if slot.is_none_or(|previous: &PlayerSnapshot| {
+                    previous.npc_name.is_empty() && !row.npc_name.is_empty()
+                }) {
+                    *slot = Some(row);
+                }
+            }
+        }
+        self.records.terminal_heroes = latest
+            .into_iter()
+            .flatten()
+            .map(|row| TerminalHero {
+                player_id: row.player_id,
+                npc_name: row.npc_name.clone(),
+                team: row.team,
+            })
+            .collect();
+        self.records
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn takes_last_named_hero() {
+        let mut collector = PlayerCollector::default();
+        for (player_id, name, team) in [
+            (0, "npc_dota_hero_axe", 2),
+            (1, "", 3),
+            (0, "npc_dota_hero_lina", 3),
+            (1, "", 2),
+            (0, "", 2),
+        ] {
+            collector.records.snapshots.push(PlayerSnapshot {
+                player_id,
+                npc_name: name.into(),
+                team,
+                ..PlayerSnapshot::default()
+            });
+        }
+        assert_eq!(
+            collector.finish().terminal_heroes,
+            [
+                TerminalHero {
+                    player_id: 0,
+                    npc_name: "npc_dota_hero_lina".into(),
+                    team: 3,
+                },
+                TerminalHero {
+                    player_id: 1,
+                    npc_name: String::new(),
+                    team: 2
+                },
+            ]
+        );
+    }
+}

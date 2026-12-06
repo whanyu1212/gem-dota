@@ -14,7 +14,7 @@ use crate::replay::Replay;
 use crate::schema::{FieldPath, SendTableSchema, SerializerId};
 use crate::state::entities::{Entity, EntityManager, EntityOp, resolve_field};
 use crate::state::string_table::StringTable;
-use players::{CanonicalHeroes, HERO_PREFIX};
+pub(super) use players::{CanonicalHeroes, HERO_PREFIX, PLAYERS};
 pub use timeline::{EntityVisibilityEvent, HeroVisibilityEvent, VisibilityRecords};
 use timeline::{HeroSample, Metadata, NpcSample, Timeline};
 use words::TeamWords;

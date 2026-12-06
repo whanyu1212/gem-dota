@@ -91,6 +91,15 @@ impl From<EntityError> for ReplayError {
     }
 }
 
+/// The live entity table, names, and clocks at one replay callback.
+#[derive(Clone, Copy)]
+pub struct EntityReplayState<'a> {
+    pub tick: u32,
+    pub clock: &'a GameClockTracker,
+    pub manager: &'a EntityManager,
+    pub string_tables: &'a StringTables,
+}
+
 /// Callbacks run synchronously in dispatch order and borrow live replay state.
 pub trait ReplayObserver {
     /// Runs after advancing to this outer frame's tick, before applying the frame.
@@ -120,6 +129,18 @@ pub trait ReplayObserver {
         op: EntityOp,
     ) {
         self.on_entity(tick, manager.schema(), entity, op);
+    }
+
+    /// Runs after one entity operation, with access to the current string tables.
+    /// A create can displace the previous slot occupant without a delete callback.
+    fn on_entity_in_replay(
+        &mut self,
+        state: EntityReplayState<'_>,
+        entity: &Entity,
+        op: EntityOp,
+        _displaced: Option<Box<Entity>>,
+    ) {
+        self.on_entity_with_state(state.tick, state.clock, state.manager, entity, op);
     }
 
     /// Runs after a network tick refreshes the clock, before the packet's entity deltas.
@@ -227,6 +248,15 @@ pub fn parse_replay(data: &[u8], observer: &mut impl ReplayObserver) -> Replay {
 }
 
 impl Replay {
+    pub(crate) fn entity_state(&self) -> Option<EntityReplayState<'_>> {
+        Some(EntityReplayState {
+            tick: self.tick,
+            clock: &self.clock,
+            manager: self.entity_manager.as_ref()?,
+            string_tables: &self.string_tables,
+        })
+    }
+
     fn run(&mut self, data: &[u8], observer: &mut impl ReplayObserver) -> Result<(), ReplayError> {
         let mut stream = DemoStream::new(data).map_err(ReplayError::Binary)?;
         let mut previous_tick = None;
@@ -422,7 +452,7 @@ impl Replay {
             return Ok(());
         };
         let message: CsvcMsgPacketEntities = decode(data, "inner", PACKET_ENTITIES)?;
-        manager.try_on_packet_entities(&message, |manager, entity, op| {
+        manager.try_on_packet_entities(&message, |manager, entity, op, displaced| {
             if op.has(EntityOp::CREATED) && self.game_rules_index == Some(entity.index) {
                 self.game_rules_index = None;
             }
@@ -432,7 +462,17 @@ impl Replay {
                     .observe_game_start(rules, self.tick)
                     .map_err(ReplayError::Clock)?;
             }
-            observer.on_entity_with_state(self.tick, &self.clock, manager, entity, op);
+            observer.on_entity_in_replay(
+                EntityReplayState {
+                    tick: self.tick,
+                    clock: &self.clock,
+                    manager,
+                    string_tables: &self.string_tables,
+                },
+                entity,
+                op,
+                displaced,
+            );
             Ok(())
         })
     }

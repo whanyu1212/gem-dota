@@ -14,6 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `BaseLayout.astro` emits Open Graph and Twitter Card tags using the README
   banner image.
 
+- **Rust team intervals and postgame records** (HY-628) capture minute
+  snapshots, earned gold and XP advantage, team counters, permanent buffs,
+  and terminal building masks.
+
+- **Rust player snapshots** (HY-627) capture dense and minute hero samples,
+  inventory and abilities, combat and scoreboard totals, and lane cells.
+  Terminal hero and team attribution follows the last named snapshot.
+
 - **Rust objective and visibility collectors** (HY-626) capture building and
   boss kills, boss drops, Aegis events, Banner plants, and per-team visibility
   transitions for heroes and NPCs.

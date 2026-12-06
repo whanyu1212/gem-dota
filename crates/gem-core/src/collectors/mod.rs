@@ -1,17 +1,20 @@
 //! Native entity collectors. Event timing follows the pinned Manta and Clarity
 //! lifecycle callbacks and OpenDota's tick-start polling in Parse.java.
 
+mod advantage;
 mod courier;
 mod draft;
 mod fields;
 mod gold_ledger;
 mod neutral_camps;
 mod objectives;
+mod players;
+mod postgame;
 mod runes;
 mod visibility;
 mod wards;
 
-use crate::replay::{ChatEvent, Replay, ReplayObserver};
+use crate::replay::{ChatEvent, EntityReplayState, Replay, ReplayObserver};
 use crate::schema::SendTableSchema;
 use crate::state::{
     combat_log::CombatLogEntry,
@@ -19,10 +22,13 @@ use crate::state::{
     game_clock::GameClockTracker,
 };
 
+pub use advantage::AdvantageSample;
 pub use courier::{CourierCollector, CourierSnapshot};
 pub use draft::{DraftCollector, DraftEvent};
 use gold_ledger::GoldLedgerCollector;
-pub use gold_ledger::{BuybackSpend, GoldLedger, LedgerSample};
+pub use gold_ledger::{
+    BuybackSpend, GoldLedger, IntervalPlayerStats, IntervalSnapshot, LedgerSample,
+};
 use neutral_camps::NeutralCampCollector;
 pub use neutral_camps::{CampStack, NeutralCampRecords, NeutralCreep, NeutralSpawner, StackCredit};
 use objectives::ObjectiveCollector;
@@ -30,6 +36,12 @@ pub use objectives::{
     AegisEvent, BannerPlant, BarracksKill, CourierDeath, ObjectiveRecords, RoshanKill, ShrineKill,
     TormentorKill, TowerKill,
 };
+use players::PlayerCollector;
+pub use players::{
+    CounterRise, IntervalSample, LaneSample, PlayerRecords, PlayerSnapshot, ScoreboardRow,
+    StartingItem, TerminalHero, od_cell_index,
+};
+pub use postgame::{BuildingStatus, PermanentBuffFlags, PostgameRecords};
 pub use runes::{Rune, RuneCollector, RuneOutcome};
 use visibility::VisibilityCollector;
 pub use visibility::{
@@ -46,10 +58,15 @@ pub struct CollectedRecords {
     pub buybacks: Vec<BuybackSpend>,
     pub gold_minutes: Vec<LedgerSample>,
     pub gold_final: Vec<LedgerSample>,
+    pub intervals: Vec<IntervalSnapshot>,
+    pub interval_players: [IntervalPlayerStats; 10],
+    pub interval_advantage: Vec<AdvantageSample>,
+    pub postgame: PostgameRecords,
     pub wards: Vec<WardObservation>,
     pub neutral_camps: NeutralCampRecords,
     pub objectives: ObjectiveRecords,
     pub visibility: VisibilityRecords,
+    pub players: PlayerRecords,
 }
 
 /// Collects match records from entity, combat log, and chat callbacks in one replay.
@@ -62,6 +79,7 @@ pub struct EntityCollectors {
     neutral_camps: Option<NeutralCampCollector>,
     objectives: ObjectiveCollector,
     visibility: VisibilityCollector,
+    players: PlayerCollector,
 }
 
 impl EntityCollectors {
@@ -76,6 +94,7 @@ impl EntityCollectors {
             neutral_camps: None,
             objectives: ObjectiveCollector::default(),
             visibility: VisibilityCollector::default(),
+            players: PlayerCollector::default(),
         }
     }
 
@@ -86,21 +105,40 @@ impl EntityCollectors {
         self
     }
 
-    /// Finalizes draft names and matches captured runes against the replay's chat events.
+    /// Finalizes matching and derives interval and postgame records for result assembly.
     pub fn finish(self, replay: &Replay) -> CollectedRecords {
+        let interval_players = self
+            .gold_ledger
+            .terminal_stats(replay.entity_manager.as_ref());
+        let intervals = self.gold_ledger.intervals;
+        let interval_advantage = advantage::from_intervals(&intervals);
+        let gold_minutes = intervals.iter().map(LedgerSample::from).collect();
+        let objectives = self.objectives.finish();
+        let details = replay
+            .messages
+            .match_details
+            .as_ref()
+            .map(|record| &record.decoded);
+        let postgame = postgame::postgame_records(&objectives, details);
+
         CollectedRecords {
             draft: self.draft.finish(),
             courier: self.courier.finish(),
             runes: self.runes.finish(&replay.messages.chat_events),
             buybacks: self.gold_ledger.buybacks.spends,
-            gold_minutes: self.gold_ledger.minutes,
+            gold_minutes,
             gold_final: self.gold_ledger.final_ledgers,
+            intervals,
+            interval_players,
+            interval_advantage,
+            postgame,
             wards: self.wards.observations,
             neutral_camps: self
                 .neutral_camps
                 .map_or_else(NeutralCampRecords::default, NeutralCampCollector::finish),
-            objectives: self.objectives.finish(),
+            objectives,
             visibility: self.visibility.finish(),
+            players: self.players.finish(),
         }
     }
 }
@@ -111,9 +149,29 @@ impl ReplayObserver for EntityCollectors {
         self.gold_ledger.on_schema(schema);
         self.objectives.on_schema(schema);
         self.visibility.on_schema(schema);
+        self.players.on_schema(schema);
         if let Some(neutral_camps) = &mut self.neutral_camps {
             neutral_camps.on_schema(schema);
         }
+    }
+
+    fn on_entity_in_replay(
+        &mut self,
+        state: EntityReplayState<'_>,
+        entity: &Entity,
+        op: EntityOp,
+        displaced: Option<Box<Entity>>,
+    ) {
+        self.on_entity_with_state(state.tick, state.clock, state.manager, entity, op);
+        if entity.class_name.starts_with(visibility::HERO_PREFIX) {
+            self.gold_ledger.on_hero_entity(
+                state.manager.schema(),
+                state.string_tables.by_name("EntityNames"),
+                entity,
+                op,
+            );
+        }
+        self.players.on_entity(state, entity, op, displaced);
     }
 
     fn on_entity_with_state(
@@ -139,10 +197,14 @@ impl ReplayObserver for EntityCollectors {
 
     fn on_tick_start(&mut self, replay: &Replay, net_tick: u32) {
         self.gold_ledger.on_tick_start(replay, net_tick);
+        if let Some(state) = replay.entity_state() {
+            self.players.on_tick_start(state);
+        }
     }
 
     fn on_combat_log(&mut self, entry: &CombatLogEntry) {
         self.objectives.on_combat_log(entry);
+        self.players.on_combat_log(entry);
     }
 
     fn on_chat_event(&mut self, event: &ChatEvent) {
@@ -155,5 +217,6 @@ impl ReplayObserver for EntityCollectors {
 
     fn on_game_end(&mut self, replay: &Replay) {
         self.gold_ledger.on_game_end(replay);
+        self.players.on_game_end(replay.entity_state());
     }
 }

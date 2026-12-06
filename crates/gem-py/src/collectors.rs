@@ -2,7 +2,9 @@
 
 use std::path::PathBuf;
 
-use gem_core::collectors::{CollectedRecords, EntityCollectors, LedgerSample};
+use gem_core::collectors::{
+    CollectedRecords, EntityCollectors, GoldLedger, LedgerSample, PlayerSnapshot,
+};
 use gem_core::replay::parse_replay;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -49,6 +51,21 @@ type EntityVisibilityRow<'a> = (
     &'static str,
 );
 type LedgerValues = (Vec<i64>, Vec<Option<i64>>);
+type IntervalMetrics = (i64, i64, i64, i64, i64);
+type IntervalRow<'a> = (
+    u32,
+    i64,
+    usize,
+    usize,
+    u8,
+    usize,
+    &'a str,
+    IntervalMetrics,
+    Option<LedgerValues>,
+);
+type IntervalPlayerRow = (i64, i64, i64, i64, i64, i64, f64, i64);
+type IntervalAdvantage = (Vec<i64>, Vec<i128>, Vec<i128>);
+type BuffRow = (usize, u8, u8, u8);
 type LedgerRow = (u32, i64, usize, u8, usize, Option<LedgerValues>);
 
 #[pyclass]
@@ -357,6 +374,182 @@ impl NativeCollectors {
             .collect()
     }
 
+    #[pyo3(signature = (minute = false))]
+    fn player_snapshot_len(&self, minute: bool) -> usize {
+        self.player_rows(minute).len()
+    }
+
+    #[pyo3(signature = (start, count, minute = false))]
+    fn player_snapshots<'py>(
+        &self,
+        py: Python<'py>,
+        start: usize,
+        count: usize,
+        minute: bool,
+    ) -> PyResult<Vec<Bound<'py, PyDict>>> {
+        self.player_rows(minute)
+            .iter()
+            .skip(start)
+            .take(count)
+            .map(|row| player_snapshot_dict(py, row))
+            .collect()
+    }
+
+    fn player_records<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let source = &self.records.players;
+        let records = PyDict::new(py);
+        records.set_item(
+            "terminal_heroes",
+            source
+                .terminal_heroes
+                .iter()
+                .map(|row| (row.player_id, row.npc_name.as_str(), row.team))
+                .collect::<Vec<_>>(),
+        )?;
+        let scoreboard = PyDict::new(py);
+        for row in &source.scoreboard {
+            scoreboard.set_item(row.player_id, (row.kills, row.deaths, row.assists))?;
+        }
+        records.set_item("scoreboard", scoreboard)?;
+        records.set_item(
+            "kill_ticks",
+            source
+                .kill_ticks
+                .iter()
+                .map(|row| (row.tick, row.player_id, row.delta))
+                .collect::<Vec<_>>(),
+        )?;
+        records.set_item(
+            "death_ticks",
+            source
+                .death_ticks
+                .iter()
+                .map(|row| (row.tick, row.player_id, row.delta))
+                .collect::<Vec<_>>(),
+        )?;
+        records.set_item(
+            "starting_items",
+            source
+                .starting_items
+                .iter()
+                .map(|row| {
+                    (
+                        row.tick,
+                        row.game_time_s,
+                        row.npc_name.as_str(),
+                        row.item_name.as_str(),
+                    )
+                })
+                .collect::<Vec<_>>(),
+        )?;
+        records.set_item("first_snapshot_tick", &source.first_snapshot_tick)?;
+        records.set_item(
+            "lane_samples",
+            source
+                .lane_samples
+                .iter()
+                .map(|row| (row.player_id, row.game_time_s, row.x, row.y, row.cell()))
+                .collect::<Vec<_>>(),
+        )?;
+        records.set_item(
+            "interval_samples",
+            source
+                .interval_samples
+                .iter()
+                .map(|row| {
+                    (
+                        row.tick,
+                        row.game_time_s,
+                        row.player_id,
+                        row.x,
+                        row.y,
+                        row.total_earned_xp,
+                        row.life_state,
+                    )
+                })
+                .collect::<Vec<_>>(),
+        )?;
+        Ok(records)
+    }
+
+    fn interval_snapshots(&self) -> Vec<IntervalRow<'_>> {
+        self.records
+            .intervals
+            .iter()
+            .map(|row| {
+                (
+                    row.tick,
+                    row.time_s,
+                    row.player_id,
+                    row.player_slot,
+                    row.team,
+                    row.team_slot,
+                    row.hero_name.as_str(),
+                    (row.gold, row.xp, row.lh, row.dn, row.net_worth),
+                    row.ledger.map(ledger_values),
+                )
+            })
+            .collect()
+    }
+
+    fn interval_players(&self) -> Vec<IntervalPlayerRow> {
+        self.records
+            .interval_players
+            .iter()
+            .map(|row| {
+                (
+                    row.camps_stacked,
+                    row.creeps_stacked,
+                    row.obs_placed,
+                    row.sen_placed,
+                    row.rune_pickups,
+                    row.tower_kills,
+                    row.teamfight_participation,
+                    row.firstblood_claimed,
+                )
+            })
+            .collect()
+    }
+
+    fn interval_advantage(&self) -> Option<IntervalAdvantage> {
+        let samples = &self.records.interval_advantage;
+        (!samples.is_empty()).then(|| {
+            (
+                samples.iter().map(|row| row.time_s).collect(),
+                samples.iter().map(|row| row.gold).collect(),
+                samples.iter().map(|row| row.xp).collect(),
+            )
+        })
+    }
+
+    fn building_status(&self) -> (u32, u32, u32, u32) {
+        let mask = &self.records.postgame.building_status;
+        (
+            mask.tower_status_radiant,
+            mask.tower_status_dire,
+            mask.barracks_status_radiant,
+            mask.barracks_status_dire,
+        )
+    }
+
+    fn permanent_buffs(&self) -> Vec<BuffRow> {
+        self.records
+            .postgame
+            .permanent_buffs
+            .iter()
+            .enumerate()
+            .filter_map(|(player_id, flags)| {
+                let flags = flags.as_ref()?;
+                Some((
+                    player_id,
+                    flags.aghanims_scepter,
+                    flags.aghanims_shard,
+                    flags.moonshard,
+                ))
+            })
+            .collect()
+    }
+
     fn gold_minutes(&self) -> Vec<LedgerRow> {
         self.records.gold_minutes.iter().map(ledger_row).collect()
     }
@@ -366,6 +559,58 @@ impl NativeCollectors {
     }
 }
 
+impl NativeCollectors {
+    fn player_rows(&self, minute: bool) -> &[PlayerSnapshot] {
+        if minute {
+            &self.records.players.minute_snapshots
+        } else {
+            &self.records.players.snapshots
+        }
+    }
+}
+
+fn player_snapshot_dict<'py>(
+    py: Python<'py>,
+    row: &PlayerSnapshot,
+) -> PyResult<Bound<'py, PyDict>> {
+    let item = PyDict::new(py);
+    item.set_item("tick", row.tick)?;
+    item.set_item("player_id", row.player_id)?;
+    item.set_item("npc_name", row.npc_name.as_str())?;
+    item.set_item("team", row.team)?;
+    item.set_item("level", row.level)?;
+    item.set_item("xp", row.xp)?;
+    item.set_item("gold", row.gold)?;
+    item.set_item("net_worth", row.net_worth)?;
+    item.set_item("lh", row.lh)?;
+    item.set_item("dn", row.dn)?;
+    item.set_item("hp", row.hp)?;
+    item.set_item("max_hp", row.max_hp)?;
+    item.set_item("mana", row.mana)?;
+    item.set_item("max_mana", row.max_mana)?;
+    item.set_item("x", row.x)?;
+    item.set_item("y", row.y)?;
+    item.set_item("total_earned_gold", row.total_earned_gold)?;
+    item.set_item("total_earned_xp", row.total_earned_xp)?;
+    item.set_item("game_time_s", row.game_time_s)?;
+    item.set_item("life_state", row.life_state)?;
+    let ability_levels = PyDict::new(py);
+    for (ability, level) in &row.ability_levels {
+        ability_levels.set_item(ability.as_str(), *level)?;
+    }
+    item.set_item("ability_levels", ability_levels)?;
+    item.set_item("total_hero_damage", row.total_hero_damage)?;
+    item.set_item("total_hero_healing", row.total_hero_healing)?;
+    item.set_item("total_deaths", row.total_deaths)?;
+    item.set_item("total_stuns", row.total_stuns)?;
+    let inventory = PyDict::new(py);
+    for (slot, name) in &row.items {
+        inventory.set_item(*slot, name.as_str())?;
+    }
+    item.set_item("items", inventory)?;
+    Ok(item)
+}
+
 fn ledger_row(sample: &LedgerSample) -> LedgerRow {
     (
         sample.tick,
@@ -373,10 +618,12 @@ fn ledger_row(sample: &LedgerSample) -> LedgerRow {
         sample.player_id,
         sample.team,
         sample.team_slot,
-        sample
-            .ledger
-            .map(|ledger| (ledger.required.to_vec(), ledger.optional.to_vec())),
+        sample.ledger.map(ledger_values),
     )
+}
+
+fn ledger_values(ledger: GoldLedger) -> LedgerValues {
+    (ledger.required.to_vec(), ledger.optional.to_vec())
 }
 
 #[pyfunction]
