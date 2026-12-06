@@ -38,8 +38,8 @@ replays are in flight together.
 
 ### Follow-up: streaming reader and draining PyO3 bridge
 
-A follow-up pass (`0968eee`, same Apple M2 host and CPython 3.10.19, release
-`maturin` build measured with `scripts/profile_parser.py --scenario public --engine rust`)
+A follow-up pass (same Apple M2 host and CPython 3.10.19, release `maturin`
+build measured with `scripts/profile_parser.py --scenario public --engine rust`)
 streamed `.dem` frames via `DemoReader` instead of buffering whole files,
 interned repeated names across `StringTable`/`CombatLogEntry`/`PlayerSnapshot`,
 dropped `EntityManager` and `StringTables` immediately after extraction, and

@@ -3,6 +3,7 @@
 import gc
 import os
 import sys
+import threading
 from errno import ENOENT
 from pathlib import Path
 
@@ -196,3 +197,37 @@ def test_native_match_drains_and_interns_strings():
     assert native.take_player_snapshots_chunk(128, True) == []
     assert native.take_hero_visibility(_VISIBILITY_STATES) == [] or True
     assert native.take_hero_visibility(_VISIBILITY_STATES) == []
+
+
+def test_parse_directory_raises_os_error(tmp_path):
+    expected = IsADirectoryError if os.name == "posix" else OSError
+    with pytest.raises(expected):
+        gem.parse(tmp_path)
+
+
+def test_parse_fifo_streams_frames(tmp_path):
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("FIFO not supported on this platform")
+    fifo = tmp_path / "stream.dem"
+    os.mkfifo(fifo)
+    payload = _TRUNCATED.read_bytes()
+    writer_error: list[BaseException] = []
+
+    def _write_fifo() -> None:
+        try:
+            with fifo.open("wb") as handle:
+                handle.write(payload)
+        except BaseException as exc:  # noqa: BLE001
+            writer_error.append(exc)
+
+    thread = threading.Thread(target=_write_fifo, daemon=True)
+    thread.start()
+    try:
+        match = gem.parse(fifo)
+    finally:
+        thread.join(timeout=5)
+
+    assert not writer_error
+    assert match.match_id == 4166767845
+    assert match.truncated_at_tick == 2375
+    _checked_output(match)
