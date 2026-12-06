@@ -655,4 +655,61 @@ mod tests {
         let result = parse_replay_file(&dir, &mut ());
         assert!(result.is_err());
     }
+
+    #[test]
+    fn parse_replay_reader_never_panics_on_mutated_fixture() {
+        use std::io::Cursor;
+        use std::path::PathBuf;
+
+        use crate::binary::read_replay_file;
+        use crate::collectors::EntityCollectors;
+
+        fn xorshift64(state: &mut u64) -> u64 {
+            *state ^= *state << 13;
+            *state ^= *state >> 7;
+            *state ^= *state << 17;
+            *state
+        }
+
+        fn run_corrupt_case(bytes: &[u8]) {
+            let mut collectors = EntityCollectors::new(Vec::new(), 150);
+            let replay = parse_replay_reader(
+                Cursor::new(bytes),
+                Some(bytes.len() as u64),
+                &mut collectors,
+            );
+            let _ = collectors.finish_for_match(&replay);
+        }
+
+        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/ti14_finals_g3_xg_vs_falcons_truncated.dem");
+        let full = read_replay_file(&fixture).expect("committed fixture readable");
+        let sample = &full[..full.len().min(128 * 1024)];
+
+        let mut rng = 0x9E37_79B9_7F4A_7C15_u64;
+        for case_idx in 0..24 {
+            let mut mutated = sample.to_vec();
+            let edits = 1 + (xorshift64(&mut rng) % 8) as usize;
+            let min_offset = if case_idx < 2 { 0 } else { 8 };
+            let span = (mutated.len() - min_offset).max(1);
+            for _ in 0..edits {
+                let offset = min_offset + (xorshift64(&mut rng) as usize % span);
+                let byte = (xorshift64(&mut rng) & 0xFF) as u8;
+                mutated[offset] ^= byte.max(1);
+            }
+            run_corrupt_case(&mutated);
+        }
+
+        for prefix_len in [0, 1, 7, 8, 15, 16, 17, 32, 128, 1024, 16384, 65536] {
+            let end = prefix_len.min(sample.len());
+            run_corrupt_case(&sample[..end]);
+        }
+
+        let mut random_stream = Vec::with_capacity(16 + 4096);
+        random_stream.extend_from_slice(b"PBDEMS2\0\0\0\0\0\0\0\0\0");
+        for _ in 0..4096 {
+            random_stream.push((xorshift64(&mut rng) & 0xFF) as u8);
+        }
+        run_corrupt_case(&random_stream);
+    }
 }

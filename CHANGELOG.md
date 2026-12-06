@@ -7,7 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-06
+
+Bundled Rust replay ingestion (`gem-core` + PyO3 `gem-py`, HY-615) replaces
+the pure-Python decode loop behind `gem.parse()`, `parse_to_*()`, `parse_many()`,
+and the CLI, cutting end-to-end wall time by **16.6×–20.4×** (3.5–3.8 s on
+typical 38-minute replays, down from 62–77 s) and lowering peak RSS by
+**11–17%** below Python while keeping byte-identical `ParsedMatch` output.
+`parse_many()` and `parse_many_to_parquet()` now scale across GIL-releasing
+worker threads without multiprocessing or pickling overhead, and prebuilt
+`cp310-abi3` wheels ship across five platforms (Linux x86-64/ARM64, macOS
+ARM64/Intel, Windows x86-64).
+
+Upgrading from 0.15: no Python API or schema breaking changes. `ParsedMatch`,
+DataFrame/Parquet schemas, and JSON `schema_version` 4 stay the same, and the
+low-level Python `ReplayParser` remains available for custom callbacks.
+Prebuilt wheels include the compiled native extension; building from source
+requires Rust 1.85+.
+
 ### Added
+
+- **Bundled Rust replay engine and collectors** (`gem-core` + `gem-py`,
+  HY-616–HY-632): streams `.dem` frames from disk via `DemoReader`, decodes
+  compressed replay frames, send-table schemas, field decoders, all 40 Huffman
+  field-path operations, entity deltas, string tables, game events, pause-aware
+  game clock, Source 1/Source 2 combat logs, postgame summaries, and all public
+  extractors in native Rust with `Arc<str>` interning and chunked PyO3 bridge
+  draining.
 
 - **Threaded Rust batch parsing** (HY-630) releases the GIL during replay
   ingestion and works from stdin and scripts without a `__main__` guard.
@@ -17,48 +43,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   page hero turns `pip install gem-dota` into a click-to-copy pill button, and
   `BaseLayout.astro` emits Open Graph and Twitter Card tags using the README
   banner image.
-
-- **Rust team intervals and postgame records** (HY-628) capture minute
-  snapshots, earned gold and XP advantage, team counters, permanent buffs,
-  and terminal building masks.
-
-- **Rust player snapshots** (HY-627) capture dense and minute hero samples,
-  inventory and abilities, combat and scoreboard totals, and lane cells.
-  Terminal hero and team attribution follows the last named snapshot.
-
-- **Rust objective and visibility collectors** (HY-626) capture building and
-  boss kills, boss drops, Aegis events, Banner plants, and per-team visibility
-  transitions for heroes and NPCs.
-
-- **Rust ward and neutral camp collectors** (HY-625) capture live ward
-  observations, neutral spawner positions and tiers, creep lifetimes, stack
-  candidates, and team stack credits.
-
-- **Rust draft, courier, rune, and gold-ledger collectors** (HY-624) capture
-  draft choices, courier snapshots, rune lifetimes, buyback spend, and minute
-  and final ledgers. Differential tests compare these records with Python.
-
-- **Rust combat log and replay messages** (HY-623) decode Source 1 and Source 2
-  combat logs, chat and neutral-item events, and the embedded postgame summary.
-  A core profiler compares the Rust engine with Python on manifest-pinned files.
-
-- **Rust replay dispatcher and entity lifecycle** (HY-622) reconstructs entity
-  state from class baselines and prioritized packet deltas. Native parity
-  checks cover ordered entity changes, replay and network ticks, and partial
-  results from truncated streams.
-
-- **Rust replay state** (HY-620) decodes incremental string tables and typed
-  Source 1 game events, and tracks pause-aware game time and OpenDota tick-start
-  timestamps in `gem-core`.
-
-- **Rust send-table schema and field decoders** (HY-619) compile versioned
-  serializer graphs, build-specific patches, and field codecs in `gem-core`.
-  Native CI compares schema metadata, decoded values, and bit positions with
-  the Python parser.
-
-- **Rust entity field reader** (HY-621) decodes all 40 Huffman field-path
-  operations before applying values to a native field-state tree. The reader
-  retains changed paths and trims nested arrays when their length shrinks.
 
 - **GCS corpus tooling reliability and progress output**:
   `scripts/collect_hardening_corpus.py` and `scripts/run_hardening_corpus.py`
@@ -76,6 +60,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   summary and `summary.json`.
 
 ### Fixed
+
+- **Raw outer-frame size limit and corrupt-stream resilience** (HY-615): reject
+  raw outer frames claiming more than `MAX_OUTER_FRAME_BYTES` (64 MiB) before
+  allocating buffers (closing an unbounded allocation path on corrupt streams
+  and pipes), and cover mutated/truncated `.dem` headers and payloads with a
+  deterministic non-panic test in `gem-core`.
 
 - **Docs site mobile navigation and stale documentation**: wire `<Sidebar>` on
   `/` (mobile-only) and `/404.html` so the mobile hamburger menu opens on both
@@ -2671,7 +2661,8 @@ combat-log layers. The supported top-level API (`gem.parse`, `gem.ParsedMatch`,
 - CLI and example scripts, including HTML match report.
 - Validation, fuzzing, and parser robustness foundations.
 
-[Unreleased]: https://github.com/whanyu1212/gem-dota/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/whanyu1212/gem-dota/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/whanyu1212/gem-dota/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/whanyu1212/gem-dota/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/whanyu1212/gem-dota/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/whanyu1212/gem-dota/compare/v0.12.0...v0.13.0
