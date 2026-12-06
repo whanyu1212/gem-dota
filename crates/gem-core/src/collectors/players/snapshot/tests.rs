@@ -31,6 +31,7 @@ fn schema() -> SendTableSchema {
                 ("m_flMana", "float32", None),
                 ("CBodyComponent", "CBodyComponent", Some("CBodyComponent")),
                 ("m_pEntity", "Identity*", Some("Identity")),
+                ("m_flMaxMana", "float32", None),
             ],
         ),
         (
@@ -193,6 +194,35 @@ fn resolves_legacy_name_index() {
                 .npc_name
                 .as_ref(),
             "npc_dota_hero_shadow_demon"
+        );
+    }
+}
+
+#[test]
+fn drops_non_finite_position_and_mana() {
+    let manager = EntityManager::new(schema());
+    let schema = manager.schema();
+    let mut hero = entity(schema, HERO);
+    let mut reader = SnapshotReader::default();
+    set(&mut hero, &[3, 0], FieldValue::Unsigned(2));
+    set(&mut hero, &[3, 1], FieldValue::Unsigned(3));
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        set(&mut hero, &[2], FieldValue::Float(bad));
+        set(&mut hero, &[5], FieldValue::Float(bad));
+        set(&mut hero, &[3, 2], FieldValue::Float(bad));
+        set(&mut hero, &[3, 3], FieldValue::Float(1.5));
+        let snap = reader.build(&manager, None, &hero, 10, 0);
+        assert_eq!(
+            (snap.x, snap.y, snap.mana, snap.max_mana),
+            (None, None, 0.0, 0.0)
+        );
+
+        set(&mut hero, &[3, 2], FieldValue::Float(1.5));
+        set(&mut hero, &[3, 3], FieldValue::Float(bad));
+        let snap = reader.build(&manager, None, &hero, 11, 0);
+        assert_eq!(
+            (snap.x, snap.y, snap.mana, snap.max_mana),
+            (None, None, 0.0, 0.0)
         );
     }
 }

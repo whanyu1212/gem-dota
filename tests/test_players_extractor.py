@@ -8,6 +8,8 @@ All tests use fake entities and a fake parser — no real .dem files.
 
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from gem.extractors._snapshots import (
@@ -274,6 +276,27 @@ class TestPos:
         )
         assert _pos(e) == (0.0, 0.0)
 
+    @pytest.mark.parametrize("bad", [float("inf"), float("-inf"), float("nan")])
+    def test_non_finite_offset_returns_none(self, bad):
+        e_x = _ent(
+            **{
+                "CBodyComponent.m_cellX": 1,
+                "CBodyComponent.m_cellY": 1,
+                "CBodyComponent.m_vecX": bad,
+                "CBodyComponent.m_vecY": 0.0,
+            }
+        )
+        e_y = _ent(
+            **{
+                "CBodyComponent.m_cellX": 1,
+                "CBodyComponent.m_cellY": 1,
+                "CBodyComponent.m_vecX": 0.0,
+                "CBodyComponent.m_vecY": bad,
+            }
+        )
+        assert _pos(e_x) is None
+        assert _pos(e_y) is None
+
 
 # ---------------------------------------------------------------------------
 # _snapshot_hero
@@ -354,6 +377,16 @@ class TestSnapshotHero:
         assert snap is not None
         assert snap.x is None
         assert snap.y is None
+
+    @pytest.mark.parametrize("bad", [float("inf"), float("-inf"), float("nan"), -0.0])
+    def test_non_finite_mana_defaults_zero(self, bad):
+        e = _hero("Axe", **{"m_flMana": bad, "m_flMaxMana": bad})
+        snap = _snapshot_hero(e, tick=0)
+        assert snap is not None
+        assert snap.mana == 0.0
+        assert snap.max_mana == 0.0
+        assert math.copysign(1.0, snap.mana) > 0
+        assert math.copysign(1.0, snap.max_mana) > 0
 
     def test_camelcase_class_name_converted(self):
         e = _ent(

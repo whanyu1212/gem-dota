@@ -1251,3 +1251,24 @@ def test_game_end_reads_each_players_final_ledger():
     assert ext.final_ledgers[radiant_id][2][0][0] == 10
     assert ext.final_ledgers[dire_id][2][0][0] == 20
     assert ext.player_for_team_slot(2, 0) is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (0.75, 0.75),
+        (float("inf"), 0.0),
+        (float("-inf"), 0.0),
+        (float("nan"), 0.0),
+    ],
+)
+def test_player_resource_scalars_filters_non_finite(raw, expected):
+    ext = IntervalExtractor()
+    ext.attach(FakeParser(tick=1800, game_time_s=60))  # type: ignore[arg-type]
+    pr = _player_resource()
+    set_fields(pr, {"m_vecPlayerTeamData.0002.m_flTeamFightParticipation": raw})
+    ext._on_entity(pr, EntityOp.UPDATED)
+
+    pid = ext.player_for_team_slot(2, 1)
+    assert pid is not None
+    assert ext.player_resource_scalars(pid)["teamfight_participation"] == expected

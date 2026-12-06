@@ -974,3 +974,32 @@ class TestRuneType:
         processor.process_s2_entry(CMsgDOTACombatLogEntry(type=21, rune_type=5), FakeNameTable({}))
         processor.process_s2_entry(CMsgDOTACombatLogEntry(type=0), FakeNameTable({}))
         assert [entry.rune_type for entry in entries] == [5, None]
+
+
+class TestNonFiniteS2Floats:
+    @pytest.mark.parametrize("bad", [float("inf"), float("-inf"), float("nan")])
+    def test_sanitizes_non_finite_s2_floats(self, bad):
+        from gem.proto.dota_shared_enums_pb2 import CMsgDOTACombatLogEntry
+
+        processor = CombatLogProcessor()
+        entries: list[CombatLogEntry] = []
+        processor.on_combat_log_entry(entries.append)
+        msg = CMsgDOTACombatLogEntry(
+            type=0,
+            stun_duration=bad,
+            location_x=bad,
+            location_y=bad,
+            timestamp=bad,
+            modifier_duration=bad,
+            modifier_elapsed_duration=bad,
+            modifier_purged_duration=bad,
+        )
+        processor.process_s2_entry(msg, FakeNameTable({}))
+        (entry,) = entries
+        assert entry.stun_duration == 0.0
+        assert entry.location_x is None
+        assert entry.location_y is None
+        assert entry.timestamp_s is None
+        assert entry.modifier_duration_s is None
+        assert entry.modifier_elapsed_duration_s is None
+        assert entry.modifier_purged_duration_s is None
