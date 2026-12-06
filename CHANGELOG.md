@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Docs site copyable install pill and social-preview metadata**: the home
+  page hero turns `pip install gem-dota` into a click-to-copy pill button, and
+  `BaseLayout.astro` emits Open Graph and Twitter Card tags using the README
+  banner image.
+
 - **Rust objective and visibility collectors** (HY-626) capture building and
   boss kills, boss drops, Aegis events, Banner plants, and per-team visibility
   transitions for heroes and NPCs.
@@ -57,6 +62,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   entries from OpenDota JSONs without downloading `.dem.bz2` archives.
   `scripts/run_hardening_corpus.py` reports `distinct_items` in the sweep
   summary and `summary.json`.
+
+### Fixed
+
+- **Docs site mobile navigation and stale documentation**: wire `<Sidebar>` on
+  `/` (mobile-only) and `/404.html` so the mobile hamburger menu opens on both
+  pages; fix the stale parse-time claim in `guides/04_match_data.md`, remove
+  stale report/`map-context` references, document `gem.fetch_replay()` in
+  Quickstart and `--include gold_ledger` in the CLI guide, add the missing Camp
+  Stacks recipe in `README.md`, clarify 7.41 map graphic vs. 7.41/7.42 camp
+  catalog coverage, and note the ongoing Rust backend progress under Performance
+  and in `rust-kernel-plan.md`.
 
 ## [0.15.0] - 2026-11-25
 
