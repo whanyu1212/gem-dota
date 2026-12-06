@@ -90,6 +90,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Native wheels** (HY-631) include the Rust backend for CPython 3.10 and newer
+  on Linux x86-64 and ARM64 (glibc 2.28+), macOS ARM64 and Intel, and Windows
+  x86-64. Building from the source distribution requires a Rust toolchain.
+
 - **README and docs-site positioning and navigation**: tighten `README.md`
   install instructions, add a "Beyond the scoreboard" snippet and "When to use
   gem" comparison (hosted APIs vs. Manta/Clarity vs. gem), highlight

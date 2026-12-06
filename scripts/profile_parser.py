@@ -20,7 +20,6 @@ import json
 import os
 import platform
 import pstats
-import resource
 import subprocess
 import sys
 import time
@@ -134,6 +133,23 @@ def _rss() -> int:
     return psutil.Process().memory_info().rss
 
 
+def _process_usage() -> tuple[float, float, int]:
+    try:
+        import resource
+    except ImportError:
+        import psutil
+
+        process = psutil.Process()
+        cpu = process.cpu_times()
+        memory = process.memory_info()
+        peak_rss = memory.peak_rss if hasattr(memory, "peak_rss") else memory.peak_wset
+        return cpu.user, cpu.system, peak_rss
+
+    usage = resource.getrusage(resource.RUSAGE_SELF)
+    peak_rss = usage.ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+    return usage.ru_utime, usage.ru_stime, peak_rss
+
+
 def _snapshot() -> dict[str, Any]:
     current, peak = tracemalloc.get_traced_memory()
     snapshot = tracemalloc.take_snapshot()
@@ -200,7 +216,8 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
         "gem.results.assembly",
     ):
         importlib.import_module(module)
-    _rss()  # Import psutil outside the timer.
+    _rss()
+    _process_usage()  # Import measurement dependencies before profiling starts.
     native_parse = None
     if args.engine == "rust":
         try:
@@ -277,7 +294,8 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
 
     gc.collect()
     report["rss_before_bytes"] = _rss()
-    report["load_start"] = os.getloadavg()
+    get_load = getattr(os, "getloadavg", lambda: None)
+    report["load_start"] = get_load()
     if args.mode == "memory":
         tracemalloc.start(1)
     if sample:
@@ -285,14 +303,14 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
     if deterministic:
         deterministic.enable()
     match = native_replay = None
-    cpu_start = resource.getrusage(resource.RUSAGE_SELF)
+    user_start, system_start, _ = _process_usage()
     start = time.perf_counter()
     if native_parse is not None:
         native_replay = native_parse(replay)
     else:
         match = gem.parse(replay) if parser is None else parser.parse()  # type: ignore[func-returns-value]
     elapsed = time.perf_counter() - start
-    cpu_end = resource.getrusage(resource.RUSAGE_SELF)
+    user_end, system_end, peak_rss = _process_usage()
     if sample:
         sample.stop()
     if deterministic:
@@ -300,11 +318,11 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
     # Capture before serialization, profile rendering, snapshots, or collection.
     report.update(
         elapsed_s=elapsed,
-        user_s=cpu_end.ru_utime - cpu_start.ru_utime,
-        system_s=cpu_end.ru_stime - cpu_start.ru_stime,
-        peak_rss_bytes=cpu_end.ru_maxrss * (1 if sys.platform == "darwin" else 1024),
+        user_s=user_end - user_start,
+        system_s=system_end - system_start,
+        peak_rss_bytes=peak_rss,
         rss_after_parse_bytes=_rss(),
-        load_end=os.getloadavg(),
+        load_end=get_load(),
         parser=parsed,
     )
     if args.mode == "memory":

@@ -24,7 +24,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import resource
 import subprocess
 import sys
 import tempfile
@@ -99,6 +98,15 @@ class MatchRunOutcome:
 
 
 def _current_peak_rss_mb() -> float:
+    try:
+        import resource
+    except ImportError:
+        import psutil
+
+        memory = psutil.Process().memory_info()
+        peak_rss = memory.peak_rss if hasattr(memory, "peak_rss") else memory.peak_wset
+        return peak_rss / (1024 * 1024)
+
     rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     # macOS reports bytes; Linux reports KiB.
     if sys.platform == "darwin":

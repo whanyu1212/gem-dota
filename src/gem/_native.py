@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Protocol, cast
 
 
 class _NativeModule(Protocol):
@@ -13,7 +13,7 @@ _NATIVE_MODULE: _NativeModule | None
 try:
     import _gem_native
 
-    _NATIVE_MODULE = _gem_native
+    _NATIVE_MODULE = cast(_NativeModule, _gem_native)
 except ImportError:
     _NATIVE_MODULE = None
 

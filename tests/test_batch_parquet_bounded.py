@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gc
 import multiprocessing
+import shutil
 import weakref
 from concurrent.futures import Future, ProcessPoolExecutor, TimeoutError
 from pathlib import Path
@@ -260,7 +261,7 @@ def test_spawned_parquet_roundtrip(tmp_path, monkeypatch, index):
     source.mkdir()
     (source / "nested").mkdir()
     for path in [source / "first.dem", source / "nested/second.dem"]:
-        path.symlink_to(replay.resolve())
+        shutil.copyfile(replay, path)
     monkeypatch.setattr(
         batch,
         "ProcessPoolExecutor",

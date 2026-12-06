@@ -3,7 +3,8 @@ name = "gem-dota"
 version = "0.15.0"
 description = "Dota 2 Source 2 replay parser for data science and ML workflows"
 readme = "README.md"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY_LICENSES"]
 authors = [
     { name = "whanyu1212", email = "whanyu1212@hotmail.com" }
 ]
@@ -13,7 +14,6 @@ classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
@@ -37,18 +37,23 @@ Repository = "https://github.com/whanyu1212/gem-dota"
 Issues = "https://github.com/whanyu1212/gem-dota/issues"
 
 [build-system]
-requires = ["uv_build>=0.9.8,<0.10.0"]
-build-backend = "uv_build"
+requires = ["maturin>=1.16,<2.0"]
+build-backend = "maturin"
 
-[tool.uv.build-backend]
-module-name = "gem"
+[tool.maturin]
+manifest-path = "crates/gem-py/Cargo.toml"
+bindings = "pyo3"
+python-source = "src"
+module-name = "_gem_native"
+python-packages = ["gem"]
+features = ["extension-module"]
 # Icons are downloaded locally by scripts/fetch_hero_icons.py and
 # fetch_item_icons.py for the docs site and must not be shipped in the wheel.
-source-exclude = [
-    ".DS_Store",
-    "._*",
-    "/src/gem/data/hero_icons",
-    "/src/gem/data/item_icons",
+exclude = [
+    "**/.DS_Store",
+    "**/._*",
+    "src/gem/data/hero_icons/**",
+    "src/gem/data/item_icons/**",
 ]
 
 [dependency-groups]
