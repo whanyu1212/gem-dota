@@ -7,11 +7,12 @@ mod fields;
 mod gold_ledger;
 mod neutral_camps;
 mod objectives;
+mod players;
 mod runes;
 mod visibility;
 mod wards;
 
-use crate::replay::{ChatEvent, Replay, ReplayObserver};
+use crate::replay::{ChatEvent, EntityReplayState, Replay, ReplayObserver};
 use crate::schema::SendTableSchema;
 use crate::state::{
     combat_log::CombatLogEntry,
@@ -29,6 +30,11 @@ use objectives::ObjectiveCollector;
 pub use objectives::{
     AegisEvent, BannerPlant, BarracksKill, CourierDeath, ObjectiveRecords, RoshanKill, ShrineKill,
     TormentorKill, TowerKill,
+};
+use players::PlayerCollector;
+pub use players::{
+    CounterRise, IntervalSample, LaneSample, PlayerRecords, PlayerSnapshot, ScoreboardRow,
+    StartingItem, TerminalHero, od_cell_index,
 };
 pub use runes::{Rune, RuneCollector, RuneOutcome};
 use visibility::VisibilityCollector;
@@ -50,6 +56,7 @@ pub struct CollectedRecords {
     pub neutral_camps: NeutralCampRecords,
     pub objectives: ObjectiveRecords,
     pub visibility: VisibilityRecords,
+    pub players: PlayerRecords,
 }
 
 /// Collects match records from entity, combat log, and chat callbacks in one replay.
@@ -62,6 +69,7 @@ pub struct EntityCollectors {
     neutral_camps: Option<NeutralCampCollector>,
     objectives: ObjectiveCollector,
     visibility: VisibilityCollector,
+    players: PlayerCollector,
 }
 
 impl EntityCollectors {
@@ -76,6 +84,7 @@ impl EntityCollectors {
             neutral_camps: None,
             objectives: ObjectiveCollector::default(),
             visibility: VisibilityCollector::default(),
+            players: PlayerCollector::default(),
         }
     }
 
@@ -101,6 +110,7 @@ impl EntityCollectors {
                 .map_or_else(NeutralCampRecords::default, NeutralCampCollector::finish),
             objectives: self.objectives.finish(),
             visibility: self.visibility.finish(),
+            players: self.players.finish(),
         }
     }
 }
@@ -111,9 +121,21 @@ impl ReplayObserver for EntityCollectors {
         self.gold_ledger.on_schema(schema);
         self.objectives.on_schema(schema);
         self.visibility.on_schema(schema);
+        self.players.on_schema(schema);
         if let Some(neutral_camps) = &mut self.neutral_camps {
             neutral_camps.on_schema(schema);
         }
+    }
+
+    fn on_entity_in_replay(
+        &mut self,
+        state: EntityReplayState<'_>,
+        entity: &Entity,
+        op: EntityOp,
+        displaced: Option<Box<Entity>>,
+    ) {
+        self.on_entity_with_state(state.tick, state.clock, state.manager, entity, op);
+        self.players.on_entity(state, entity, op, displaced);
     }
 
     fn on_entity_with_state(
@@ -139,10 +161,14 @@ impl ReplayObserver for EntityCollectors {
 
     fn on_tick_start(&mut self, replay: &Replay, net_tick: u32) {
         self.gold_ledger.on_tick_start(replay, net_tick);
+        if let Some(state) = replay.entity_state() {
+            self.players.on_tick_start(state);
+        }
     }
 
     fn on_combat_log(&mut self, entry: &CombatLogEntry) {
         self.objectives.on_combat_log(entry);
+        self.players.on_combat_log(entry);
     }
 
     fn on_chat_event(&mut self, event: &ChatEvent) {
@@ -155,5 +181,6 @@ impl ReplayObserver for EntityCollectors {
 
     fn on_game_end(&mut self, replay: &Replay) {
         self.gold_ledger.on_game_end(replay);
+        self.players.on_game_end(replay.entity_state());
     }
 }

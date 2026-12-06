@@ -414,3 +414,31 @@ fn preserves_replaced_controller_assignments() {
         ]
     );
 }
+
+#[test]
+fn preserves_partial_resource_slots() {
+    let r = replay();
+    let mut players = CanonicalHeroes::default();
+    players.on_schema(r.entity_manager.as_ref().unwrap().schema());
+    let mut pr = entity(&r, "CDOTA_PlayerResource", 100, 0);
+    set(&mut pr, &[0, 0, 0], 14);
+    set(&mut pr, &[1, 0, 1], 0);
+    set(&mut pr, &[0, 1, 0], 3);
+    set(&mut pr, &[1, 1, 1], 4);
+    players.observe_resource(&pr, EntityOp::CREATED_ENTERED);
+    assert_eq!((players.resource_index(0), players.team_slot(0)), (0, 4));
+    assert_eq!(players.resource_indices(), None);
+    for row in 2..=10 {
+        set(&mut pr, &[0, row, 0], 3);
+        set(&mut pr, &[1, row, 1], (row % 5) as u64);
+    }
+    players.observe_resource(&pr, EntityOp::UPDATED);
+    assert_eq!(
+        players.resource_indices(),
+        Some([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    );
+    set(&mut pr, &[0, 1, 0], 14);
+    players.observe_resource(&pr, EntityOp::UPDATED);
+    assert_eq!((players.resource_index(0), players.team_slot(0)), (1, 2));
+    assert_eq!((players.resource_index(9), players.team_slot(9)), (10, 0));
+}

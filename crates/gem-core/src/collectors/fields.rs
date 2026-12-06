@@ -33,7 +33,7 @@ pub(super) fn as_unsigned32(value: &FieldValue) -> Option<u32> {
     }
 }
 
-fn as_coordinate(value: &FieldValue) -> Option<f64> {
+pub(super) fn as_coordinate(value: &FieldValue) -> Option<f64> {
     match value {
         FieldValue::Float(value) => Some(*value),
         FieldValue::Unsigned(value) => Some(*value as f64),
