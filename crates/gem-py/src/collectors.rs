@@ -5,12 +5,11 @@ use std::path::PathBuf;
 use gem_core::collectors::{
     CollectedRecords, EntityCollectors, GoldLedger, LedgerSample, PlayerSnapshot,
 };
-use gem_core::replay::{Replay, ReplayError, parse_replay};
+use gem_core::replay::parse_replay_file;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-use crate::replay::{NativeReplay, read_demo};
-use crate::state::clock_error;
+use crate::replay::io_err_to_py;
 
 type DraftRow<'a> = (u32, usize, i64, &'a str, bool, i64);
 type CourierRow = (u32, i64, i64, bool, Option<f64>, Option<f64>);
@@ -642,7 +641,7 @@ fn player_snapshot_dict<'py>(
     let item = PyDict::new(py);
     item.set_item("tick", row.tick)?;
     item.set_item("player_id", row.player_id)?;
-    item.set_item("npc_name", row.npc_name.as_str())?;
+    item.set_item("npc_name", row.npc_name.as_ref())?;
     item.set_item("team", row.team)?;
     item.set_item("level", row.level)?;
     item.set_item("xp", row.xp)?;
@@ -662,7 +661,7 @@ fn player_snapshot_dict<'py>(
     item.set_item("life_state", row.life_state)?;
     let ability_levels = PyDict::new(py);
     for (ability, level) in &row.ability_levels {
-        ability_levels.set_item(ability.as_str(), *level)?;
+        ability_levels.set_item(ability.as_ref(), *level)?;
     }
     item.set_item("ability_levels", ability_levels)?;
     item.set_item("total_hero_damage", row.total_hero_damage)?;
@@ -671,7 +670,7 @@ fn player_snapshot_dict<'py>(
     item.set_item("total_stuns", row.total_stuns)?;
     let inventory = PyDict::new(py);
     for (slot, name) in &row.items {
-        inventory.set_item(*slot, name.as_str())?;
+        inventory.set_item(*slot, name.as_ref())?;
     }
     item.set_item("items", inventory)?;
     Ok(item)
@@ -702,53 +701,24 @@ fn parse_collectors(
     camp_centres: Option<Vec<(i64, f64, f64)>>,
 ) -> PyResult<NativeCollectors> {
     py.detach(|| {
-        let (_, collectors) = collect_replay(path, hero_catalog, courier_interval, camp_centres)?;
-        Ok(collectors)
-    })
-}
-
-/// Parses once and returns the replay state and collector records for assembly.
-#[pyfunction]
-fn parse_match(
-    py: Python<'_>,
-    path: PathBuf,
-    hero_catalog: Vec<(i32, String)>,
-    camp_centres: Vec<(i64, f64, f64)>,
-) -> PyResult<(NativeReplay, NativeCollectors)> {
-    py.detach(|| {
-        let (replay, collectors) = collect_replay(path, hero_catalog, 150, Some(camp_centres))?;
-        if let Some(ReplayError::Clock(error)) = replay.parse_error {
-            return Err(clock_error(error));
+        let mut collectors = EntityCollectors::new(hero_catalog, courier_interval);
+        if let Some(centres) = camp_centres {
+            collectors = collectors.with_neutral_camps(centres);
         }
-        Ok((NativeReplay::without_trace(replay), collectors))
+        let replay =
+            parse_replay_file(&path, &mut collectors).map_err(|e| io_err_to_py(e, path))?;
+        let records = collectors.finish(&replay);
+        Ok(NativeCollectors {
+            tick: replay.tick,
+            error: replay.parse_error.as_ref().map(ToString::to_string),
+            truncated_at_tick: replay.truncated_at_tick,
+            records,
+        })
     })
-}
-
-fn collect_replay(
-    path: PathBuf,
-    hero_catalog: Vec<(i32, String)>,
-    courier_interval: u32,
-    camp_centres: Option<Vec<(i64, f64, f64)>>,
-) -> PyResult<(Replay, NativeCollectors)> {
-    let data = read_demo(path)?;
-    let mut collectors = EntityCollectors::new(hero_catalog, courier_interval);
-    if let Some(centres) = camp_centres {
-        collectors = collectors.with_neutral_camps(centres);
-    }
-    let replay = parse_replay(&data, &mut collectors);
-    let records = collectors.finish(&replay);
-    let collectors = NativeCollectors {
-        tick: replay.tick,
-        error: replay.parse_error.as_ref().map(ToString::to_string),
-        truncated_at_tick: replay.truncated_at_tick,
-        records,
-    };
-    Ok((replay, collectors))
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<NativeCollectors>()?;
     module.add_function(wrap_pyfunction!(parse_collectors, module)?)?;
-    module.add_function(wrap_pyfunction!(parse_match, module)?)?;
     Ok(())
 }

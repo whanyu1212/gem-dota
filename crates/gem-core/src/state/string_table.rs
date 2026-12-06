@@ -4,6 +4,7 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
+use std::sync::Arc;
 
 use crate::binary::{BinaryError, BitReader, stream::MAX_OUTER_FRAME_BYTES};
 use crate::proto::{CsvcMsgCreateStringTable, CsvcMsgUpdateStringTable};
@@ -70,7 +71,7 @@ fn decompress(data: &[u8], context: impl FnOnce() -> String) -> Result<Vec<u8>, 
 #[derive(Debug, PartialEq, Eq)]
 pub struct TableEntry {
     pub index: i64,
-    pub key: String,
+    pub key: Arc<str>,
     pub value: Vec<u8>,
 }
 
@@ -112,7 +113,7 @@ impl StringTable {
             return Ok(());
         }
         let mut reader = BitReader::new(buf);
-        let mut history = VecDeque::with_capacity(32);
+        let mut history: VecDeque<Arc<str>> = VecDeque::with_capacity(32);
         let mut index = -1;
         let mut changes = Vec::new();
         // Decode into a temporary batch so malformed updates leave the table intact.
@@ -129,11 +130,13 @@ impl StringTable {
                 i64::from(reader.read_varuint32().map_err(read_error)?) + 2
             };
             let key = read_key(&mut reader, &history).map_err(read_error)?;
-            let key = self.get(index).map_or(key, |old| old.key.clone());
+            let key: Arc<str> = self
+                .get(index)
+                .map_or_else(|| Arc::from(key), |old| Arc::clone(&old.key));
             if history.len() == 32 {
                 history.pop_front();
             }
-            history.push_back(key.clone());
+            history.push_back(Arc::clone(&key));
             let (compressed, data) = self.read_value(&mut reader).map_err(read_error)?;
             let value = if compressed {
                 decompress(&data, || {
@@ -178,7 +181,7 @@ impl StringTable {
     }
 }
 
-fn read_key(r: &mut BitReader<'_>, history: &VecDeque<String>) -> Result<String, BinaryError> {
+fn read_key(r: &mut BitReader<'_>, history: &VecDeque<Arc<str>>) -> Result<String, BinaryError> {
     if !r.read_boolean()? {
         return Ok(String::new());
     }

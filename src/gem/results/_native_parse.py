@@ -22,7 +22,7 @@ from gem.proto.dota_gcmessages_common_pb2 import CMsgDOTAMatch
 from gem.proto.dota_match_metadata_pb2 import CDOTAMatchMetadataFile
 from gem.proto.dota_usermessages_pb2 import CDOTAUserMsg_ChatEvent, CDOTAUserMsg_FoundNeutralItem
 from gem.replays._messages import neutral_item_found_event
-from gem.results._native_collectors import collect_native_inputs
+from gem.results._native_collectors import NativeInputs, collect_native_inputs
 from gem.results.assembly import _ChatEventTime, build_parsed_match
 from gem.results.models import ChatEntry, NeutralItemFoundEvent, ParsedMatch
 from gem.state.game_clock import GameClock, GamePause
@@ -31,6 +31,32 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
+
+_COMBAT_LOG_TYPES = (
+    CombatLogType.DAMAGE,
+    CombatLogType.HEAL,
+    CombatLogType.MODIFIER_ADD,
+    CombatLogType.MODIFIER_REMOVE,
+    CombatLogType.DEATH,
+    CombatLogType.ABILITY,
+    CombatLogType.ITEM,
+    CombatLogType.GOLD,
+    CombatLogType.XP,
+    CombatLogType.PURCHASE,
+    CombatLogType.BUYBACK,
+    CombatLogType.MULTIKILL,
+    CombatLogType.KILLSTREAK,
+    CombatLogType.NEUTRAL_CAMP_STACK,
+    CombatLogType.PICKUP_RUNE,
+    CombatLogType.UNKNOWN,
+)
+
+_COMBAT_LOG_SOURCES = (
+    CombatLogSource.S1_GAME_EVENT,
+    CombatLogSource.S2_DIRECT,
+    CombatLogSource.S2_BULK,
+    CombatLogSource.UNKNOWN,
+)
 
 
 @dataclass(slots=True)
@@ -70,16 +96,18 @@ class _CombatHeroNames(dict[str, int]):
         return self.get(npc_name.lower()) if player_id is None else player_id
 
 
-def _replay_state(replay: Any, path: str | Path) -> NativeReplayState:
-    tick, _, message, truncated_at = replay.progress()
-    match_id, mode, league, win, post_game, od_start, duration = replay.terminal_metadata()
-    start_tick, start_time, net_offset, _, _, _, pauses = replay.clock()
-    combat_start, combat_end = replay.combat_log_clock()
-    details, metadata = replay.embedded_summaries()
+def _replay_state(
+    header: tuple[Any, ...], path: str | Path
+) -> tuple[NativeReplayState, tuple[Any, Any]]:
+    progress, terminal, clock_state, combat_clock, error_diag, summaries, roster = header
+    tick, _, message, truncated_at = progress
+    match_id, mode, league, win, post_game, od_start, duration = terminal
+    start_tick, start_time, net_offset, pauses = clock_state
+    combat_start, combat_end = combat_clock
+    kind, magic, stream_error = error_diag
+    details, metadata = summaries
     error: ReplayDataError | None = None
     if message is not None:
-        kind = replay.error_kind()
-        magic = replay.invalid_magic()
         if kind == "truncated":
             error = TruncatedReplayError(message)
         elif kind == "empty":
@@ -87,8 +115,8 @@ def _replay_state(replay: Any, path: str | Path) -> NativeReplayState:
         elif magic is not None:
             error = ReplayDataError(f"unexpected magic: expected {_MAGIC_S2!r}, got {magic!r}")
         else:
-            error = ReplayDataError(replay.stream_error() or message)
-    return NativeReplayState(
+            error = ReplayDataError(stream_error or message)
+    state = NativeReplayState(
         tick=tick,
         match_id=match_id,
         game_mode=mode,
@@ -112,45 +140,46 @@ def _replay_state(replay: Any, path: str | Path) -> NativeReplayState:
         parse_error=error,
         truncated_at_tick=truncated_at,
     )
+    return state, roster
 
 
 def _combat_entries(
-    replay: Any,
     native: Any,
     state: NativeReplayState,
-    starting_items: list[tuple[int, int | None, str, str]],
+    inputs: NativeInputs,
 ) -> tuple[_CombatAggregator, list[CombatLogEntry]]:
     names = _CombatHeroNames()
     aggregator = _CombatAggregator(names)
     all_entries = []
     updates: dict[int, list[tuple[str, int]]] = defaultdict(list)
-    for index, hero, player in native.combat_name_updates():
+    for index, hero, player in inputs.combat_name_updates:
         updates[index].append((hero, player))
     items: dict[int, list[tuple[int | None, tuple[int, int | None, str, str]]]] = defaultdict(list)
-    for (index, player_id), item in zip(native.starting_item_order(), starting_items, strict=True):
+    for (index, player_id), item in zip(
+        inputs.starting_item_order, inputs.starting_items, strict=True
+    ):
         items[index].append((player_id, item))
-    smoke_times = dict(replay.smoke_game_times())
+    smoke_times = dict(inputs.smoke_game_times)
 
-    count = replay.combat_log_len()
-    for start in range(0, count, 2048):
-        for index, row in enumerate(replay.combat_log(start, 2048), start):
+    index = 0
+    while chunk := native.take_combat_log_chunk(2048, _COMBAT_LOG_TYPES, _COMBAT_LOG_SOURCES):
+        for row in chunk:
             for player_id, item in items.get(index, ()):
                 all_entries.append(_starting_item(aggregator, player_id, item))
             if index in updates:
                 names.update(updates[index])
-            row["log_type"] = CombatLogType[row["log_type"]]
-            row["source"] = CombatLogSource(row["source"])
-            entry = CombatLogEntry(**row)
+            entry = CombatLogEntry(*row)
             aggregator.on_entry(entry)
             all_entries.append(entry)
             state.game_time_s = smoke_times.get(index)
             for callback in state.callbacks:
                 callback(entry)
+            index += 1
 
     all_entries.extend(
-        _starting_item(aggregator, player_id, item) for player_id, item in items[count]
+        _starting_item(aggregator, player_id, item) for player_id, item in items[index]
     )
-    names.update(updates[count])
+    names.update(updates[index])
     return aggregator, all_entries
 
 
@@ -183,7 +212,7 @@ def _neutral_item(tick: int, data: bytes) -> NeutralItemFoundEvent:
     return neutral_item_found_event(tick, CDOTAUserMsg_FoundNeutralItem.FromString(data))
 
 
-def _require_native_parser() -> Callable[..., tuple[Any, Any]]:
+def _require_native_parser() -> Callable[..., Any]:
     try:
         from _gem_native import parse_match
     except ImportError as error:
@@ -200,10 +229,13 @@ def parse_native(path: str | Path) -> ParsedMatch:
 
     camps = [(camp, x, y) for camp, (x, y) in load_neutral_camp_centers().items()]
     try:
-        replay, native = parse_match(path, list(_HERO_ID_TO_NPC.items()), camps)
+        native = parse_match(path, list(_HERO_ID_TO_NPC.items()), camps)
     except FileNotFoundError as error:
         raise FileNotFoundError(ENOENT, os.strerror(ENOENT), str(Path(path))) from error
-    state = _replay_state(replay, path)
+    header = native.take_header()
+    if header is None:
+        raise RuntimeError("native replay header already drained")
+    state, roster = _replay_state(header, path)
     if state.parse_error is not None:
         logger.warning("Replay stream ended early at tick %d: %r", state.tick, state.parse_error)
     inputs = collect_native_inputs(native, state.game_start_tick)
@@ -212,15 +244,14 @@ def parse_native(path: str | Path) -> ParsedMatch:
     smoke.attach(state)
     vision.attach(state)
     try:
-        combat_agg, combat_log = _combat_entries(replay, native, state, inputs.starting_items)
+        combat_agg, combat_log = _combat_entries(native, state, inputs)
     finally:
         state.callbacks.clear()
-    ward_events = [WardEvent(*row) for row in native.ward_events()]
-    chat_entries = [ChatEntry(*row) for row in replay.chat()]
-    neutral_items = [_neutral_item(*row) for row in replay.neutral_items()]
-    chat_events = [_chat_event(*row) for row in replay.chat_events()]
-    roster = replay.roster()
-    del native, replay
+    ward_events = [WardEvent(*row) for row in inputs.ward_events]
+    chat_entries = [ChatEntry(*row) for row in inputs.chat]
+    neutral_items = [_neutral_item(*row) for row in inputs.neutral_items]
+    chat_events = [_chat_event(*row) for row in inputs.chat_events]
+    del native
 
     return build_parsed_match(
         parser=state,

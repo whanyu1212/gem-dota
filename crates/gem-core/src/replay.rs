@@ -6,10 +6,15 @@ mod user_messages;
 
 use std::error::Error;
 use std::fmt;
+use std::fs::File;
+use std::io::{BufRead, BufReader};
+use std::path::Path;
 
 use prost::Message;
 
-use crate::binary::{BinaryError, DemoStream, InnerMessage, read_inner_messages_filtered};
+use crate::binary::{
+    BinaryError, DemoReader, DemoStream, InnerMessage, read_inner_messages_filtered,
+};
 use crate::proto::{
     CDemoClassInfo, CDemoFileInfo, CDemoFullPacket, CDemoPacket, CMsgSource1LegacyGameEvent,
     CnetMsgTick, CsvcMsgPacketEntities, CsvcMsgServerInfo, EBaseGameEvents, EDemoCommands,
@@ -247,6 +252,39 @@ pub fn parse_replay(data: &[u8], observer: &mut impl ReplayObserver) -> Replay {
     replay
 }
 
+/// Streams and reconstructs entity state from a buffered Source 2 demo reader.
+#[must_use]
+pub fn parse_replay_reader<R: BufRead>(
+    reader: R,
+    total_len: Option<u64>,
+    observer: &mut impl ReplayObserver,
+) -> Replay {
+    let mut replay = Replay::default();
+    if let Err(error) = replay.run_reader(reader, total_len, observer) {
+        replay.parse_error = Some(error);
+        replay.truncated_at_tick = Some(replay.tick);
+    }
+    replay.clock.finish();
+    replay.fill_match_identity();
+    replay
+}
+
+/// Opens and streams a Source 2 demo file from disk without buffering the whole file.
+///
+/// # Errors
+///
+/// Returns an `std::io::Error` if opening the file fails; malformed or truncated
+/// replay content is captured in `Replay::parse_error` and `Replay::truncated_at_tick`.
+pub fn parse_replay_file(
+    path: &Path,
+    observer: &mut impl ReplayObserver,
+) -> Result<Replay, std::io::Error> {
+    let file = File::open(path)?;
+    let total_len = file.metadata().ok().map(|m| m.len());
+    let reader = BufReader::with_capacity(64 * 1024, file);
+    Ok(parse_replay_reader(reader, total_len, observer))
+}
+
 impl Replay {
     pub(crate) fn entity_state(&self) -> Option<EntityReplayState<'_>> {
         Some(EntityReplayState {
@@ -257,20 +295,59 @@ impl Replay {
         })
     }
 
+    fn run_frame(
+        &mut self,
+        tick: u32,
+        msg_type: u32,
+        data: &[u8],
+        previous_tick: &mut Option<u32>,
+        observer: &mut impl ReplayObserver,
+    ) -> Result<(), ReplayError> {
+        self.tick = tick;
+        if *previous_tick != Some(tick) {
+            *previous_tick = Some(tick);
+            let rules = self.game_rules();
+            self.clock
+                .snapshot_tick_start(rules)
+                .map_err(ReplayError::Clock)?;
+        }
+        observer.on_outer_message(tick, msg_type);
+        self.dispatch_outer(msg_type, data, observer)
+    }
+
     fn run(&mut self, data: &[u8], observer: &mut impl ReplayObserver) -> Result<(), ReplayError> {
         let mut stream = DemoStream::new(data).map_err(ReplayError::Binary)?;
         let mut previous_tick = None;
         while let Some(frame) = stream.next_message().map_err(ReplayError::Binary)? {
-            self.tick = frame.tick;
-            if previous_tick != Some(frame.tick) {
-                previous_tick = Some(frame.tick);
-                let rules = self.game_rules();
-                self.clock
-                    .snapshot_tick_start(rules)
-                    .map_err(ReplayError::Clock)?;
-            }
-            observer.on_outer_message(frame.tick, frame.msg_type);
-            self.dispatch_outer(frame.msg_type, &frame.data, observer)?;
+            self.run_frame(
+                frame.tick,
+                frame.msg_type,
+                &frame.data,
+                &mut previous_tick,
+                observer,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn run_reader<R: BufRead>(
+        &mut self,
+        reader: R,
+        total_len: Option<u64>,
+        observer: &mut impl ReplayObserver,
+    ) -> Result<(), ReplayError> {
+        let mut demo = DemoReader::new(reader, total_len).map_err(ReplayError::Binary)?;
+        self.run_demo_reader(&mut demo, observer)
+    }
+
+    fn run_demo_reader<R: BufRead>(
+        &mut self,
+        demo: &mut DemoReader<R>,
+        observer: &mut impl ReplayObserver,
+    ) -> Result<(), ReplayError> {
+        let mut previous_tick = None;
+        while let Some((tick, msg_type, data)) = demo.next_frame().map_err(ReplayError::Binary)? {
+            self.run_frame(tick, msg_type, data, &mut previous_tick, observer)?;
         }
         Ok(())
     }

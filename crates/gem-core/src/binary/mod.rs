@@ -8,7 +8,7 @@ use std::fmt;
 
 pub use packet::{InnerMessage, read_inner_messages, read_inner_messages_filtered};
 pub use reader::{BitReader, COORD_FRACTIONAL_BITS, COORD_INTEGER_BITS, NORMAL_FRACTIONAL_BITS};
-pub use stream::{DemoStream, OuterMessage, read_replay_file};
+pub use stream::{DemoReader, DemoStream, OuterMessage, read_replay_file};
 
 /// Errors produced when decoding raw replay bytes, outer frames, or inner packets.
 #[derive(Debug, Clone, PartialEq, Eq)]

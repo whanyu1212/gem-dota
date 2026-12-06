@@ -78,7 +78,7 @@ impl WardOwners {
                 names.get(index)
             });
         if let Some(canonical) = canonical {
-            let name: Arc<str> = canonical.key.as_str().into();
+            let name = Arc::clone(&canonical.key);
             self.names_by_class
                 .insert(hero.class_name.clone(), name.clone());
             Some(name)

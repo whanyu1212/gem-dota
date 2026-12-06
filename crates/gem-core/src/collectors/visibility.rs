@@ -35,6 +35,16 @@ pub enum VisibilityState {
 }
 
 impl VisibilityState {
+    /// The zero-based variant index aligned with the Python enum lookup tuple.
+    #[must_use]
+    pub const fn as_index(self) -> usize {
+        match self {
+            Self::Unknown => 0,
+            Self::Hidden => 1,
+            Self::Visible => 2,
+        }
+    }
+
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -83,7 +93,7 @@ fn entity_name(table: Option<&StringTable>, indices: [Option<i64>; 2]) -> Option
         .flatten()
         .filter(|&i| i >= 0)
         .filter_map(|i| table.get(i))
-        .map(|entry| entry.key.as_str())
+        .map(|entry| entry.key.as_ref())
         .find(|s| !s.is_empty())
 }
 

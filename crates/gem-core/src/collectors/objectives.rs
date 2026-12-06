@@ -137,7 +137,7 @@ impl ObjectiveCollector {
             return;
         }
         let killer_team = entry.attacker_team.filter(|team| matches!(team, 2 | 3));
-        match entry.target_name.as_str() {
+        match entry.target_name.as_ref() {
             "npc_dota_roshan" => self.on_roshan_death(entry, killer_team),
             "npc_dota_miniboss" => {
                 self.tormentors
@@ -146,8 +146,8 @@ impl ObjectiveCollector {
             target if target.starts_with("npc_dota_courier") => {
                 self.records.courier_deaths.push(CourierDeath {
                     tick: entry.tick,
-                    killer: entry.attacker_name.clone(),
-                    killer_source: entry.damage_source_name.clone(),
+                    killer: entry.attacker_name.to_string(),
+                    killer_source: entry.damage_source_name.to_string(),
                 })
             }
             other => self.on_building_death(other, entry, killer_team),
@@ -171,18 +171,18 @@ impl ObjectiveCollector {
             self.records.tower_kills.push(TowerKill {
                 tick: entry.tick,
                 team,
-                killer: entry.attacker_name.clone(),
+                killer: entry.attacker_name.to_string(),
                 tower_name: target.to_owned(),
-                killer_source: entry.damage_source_name.clone(),
+                killer_source: entry.damage_source_name.to_string(),
                 killer_team,
             });
         } else if structure.starts_with("melee_rax") || structure.starts_with("range_rax") {
             self.records.barracks_kills.push(BarracksKill {
                 tick: entry.tick,
                 team,
-                killer: entry.attacker_name.clone(),
+                killer: entry.attacker_name.to_string(),
                 barracks_name: target.to_owned(),
-                killer_source: entry.damage_source_name.clone(),
+                killer_source: entry.damage_source_name.to_string(),
                 killer_team,
             });
         }
@@ -199,10 +199,10 @@ impl ObjectiveCollector {
         drops.sort_unstable();
         kills.push(RoshanKill {
             tick: entry.tick,
-            killer: entry.attacker_name.clone(),
+            killer: entry.attacker_name.to_string(),
             kill_number: kills.len() + 1,
             drops,
-            killer_source: entry.damage_source_name.clone(),
+            killer_source: entry.damage_source_name.to_string(),
             killer_team,
         });
     }

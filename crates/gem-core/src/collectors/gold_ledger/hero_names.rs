@@ -104,7 +104,7 @@ impl HeroNames {
             Some(
                 self.canonical
                     .entry(key)
-                    .or_insert_with(|| Arc::from(item.key.as_str()))
+                    .or_insert_with(|| Arc::clone(&item.key))
                     .clone(),
             )
         });

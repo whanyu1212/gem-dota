@@ -179,13 +179,19 @@ fn resolves_legacy_name_index() {
         .unwrap();
     set(&mut hero, &[4, 1], FieldValue::Signed(0));
     assert_eq!(
-        reader.build(&manager, Some(names), &hero, 1, 0).npc_name,
+        reader
+            .build(&manager, Some(names), &hero, 1, 0)
+            .npc_name
+            .as_ref(),
         "1"
     );
     for index in [-1, 42] {
         set(&mut hero, &[4, 0], FieldValue::Signed(index));
         assert_eq!(
-            reader.build(&manager, Some(names), &hero, 2, 0).npc_name,
+            reader
+                .build(&manager, Some(names), &hero, 2, 0)
+                .npc_name
+                .as_ref(),
             "npc_dota_hero_shadow_demon"
         );
     }

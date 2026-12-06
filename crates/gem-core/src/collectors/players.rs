@@ -169,11 +169,11 @@ impl PlayerCollector {
             }
             CombatLogType::Heal if entry.target_is_hero && !entry.target_is_illusion => {
                 let source = if entry.damage_source_name.is_empty() {
-                    entry.attacker_name.as_str()
+                    &entry.attacker_name
                 } else {
-                    entry.damage_source_name.as_str()
+                    &entry.damage_source_name
                 };
-                if entry.target_name != source {
+                if &entry.target_name != source {
                     if let Some(id) = self.identity.source_to_pid(entry) {
                         self.totals.entry(id).or_default().healing += i64::from(entry.value);
                     }
@@ -249,10 +249,14 @@ impl PlayerCollector {
             .flatten()
             .map(|row| TerminalHero {
                 player_id: row.player_id,
-                npc_name: row.npc_name.clone(),
+                npc_name: row.npc_name.to_string(),
                 team: row.team,
             })
             .collect();
+        self.records
+    }
+
+    pub(super) fn finish_for_match(self) -> PlayerRecords {
         self.records
     }
 }

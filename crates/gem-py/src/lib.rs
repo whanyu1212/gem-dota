@@ -1,4 +1,5 @@
 mod collectors;
+mod match_bridge;
 mod replay;
 mod schema;
 mod state;
@@ -259,6 +260,7 @@ fn _gem_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<NativeDemoStream>()?;
     replay::register(m)?;
     collectors::register(m)?;
+    match_bridge::register(m)?;
     schema::register(m)?;
     state::register(m)?;
     Ok(())
