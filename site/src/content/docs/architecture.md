@@ -1,7 +1,7 @@
 # Architecture
 
-`gem` turns a raw `.dem` binary into structured Python objects in a single pass.
-This page shows how the modules fit together and what each layer produces.
+`gem` reads the `.dem` with Rust in a single pass. Python assembles the
+native records into structured objects and provides analysis and exports.
 
 ## Pipeline
 
@@ -61,6 +61,9 @@ assembly.
 
 ## Layers at a glance
 
+The decoding, state, and collector paths are relative to `crates/gem-core/src/`.
+The assembly and output paths are relative to `src/gem/`.
+
 <div class="arch-layers">
 
   <div class="arch-layer arch-layer--io">
@@ -76,41 +79,40 @@ assembly.
   <div class="arch-layer arch-layer--parse">
     <span class="arch-layer-label">Binary decoding</span>
     <div class="arch-layer-modules">
-      <span class="arch-badge">binary/stream.py</span>
-      <span class="arch-badge">binary/packet.py</span>
-      <span class="arch-badge">binary/reader.py</span>
+      <span class="arch-badge">binary/stream.rs</span>
+      <span class="arch-badge">binary/packet.rs</span>
+      <span class="arch-badge">binary/reader.rs</span>
     </div>
   </div>
 
   <div class="arch-layer arch-layer--parse">
     <span class="arch-layer-label">Schema decoding</span>
     <div class="arch-layer-modules">
-      <span class="arch-badge">schema/sendtable/</span>
-      <span class="arch-badge">schema/field_decoder/</span>
-      <span class="arch-badge">schema/field_path/</span>
-      <span class="arch-badge">state/string_table.py</span>
-      <span class="arch-badge">state/entities.py</span>
+      <span class="arch-badge">schema/sendtable.rs</span>
+      <span class="arch-badge">schema/decoder.rs</span>
+      <span class="arch-badge">schema/field_path.rs</span>
+      <span class="arch-badge">state/string_table.rs</span>
+      <span class="arch-badge">state/entities.rs</span>
     </div>
   </div>
 
   <div class="arch-layer arch-layer--parse">
     <span class="arch-layer-label">Events</span>
     <div class="arch-layer-modules">
-      <span class="arch-badge">state/game_events.py</span>
-      <span class="arch-badge">combat/log.py</span>
+      <span class="arch-badge">state/game_events.rs</span>
+      <span class="arch-badge">state/combat_log.rs</span>
     </div>
   </div>
 
   <div class="arch-layer arch-layer--extract">
     <span class="arch-layer-label">Extractors</span>
     <div class="arch-layer-modules">
-      <span class="arch-badge">extractors/players.py</span>
-      <span class="arch-badge">extractors/objectives.py</span>
-      <span class="arch-badge">extractors/wards.py</span>
-      <span class="arch-badge">extractors/visibility.py</span>
-      <span class="arch-badge">extractors/courier.py</span>
-      <span class="arch-badge">extractors/draft.py</span>
-      <span class="arch-badge">extractors/fights.py</span>
+      <span class="arch-badge">collectors/players.rs</span>
+      <span class="arch-badge">collectors/objectives.rs</span>
+      <span class="arch-badge">collectors/wards.rs</span>
+      <span class="arch-badge">collectors/visibility.rs</span>
+      <span class="arch-badge">collectors/courier.rs</span>
+      <span class="arch-badge">collectors/draft.rs</span>
     </div>
   </div>
 
@@ -119,6 +121,7 @@ assembly.
     <div class="arch-layer-modules">
       <span class="arch-badge">combat/aggregator.py</span>
       <span class="arch-badge">results/assembly.py</span>
+      <span class="arch-badge">extractors/fights.py</span>
     </div>
   </div>
 

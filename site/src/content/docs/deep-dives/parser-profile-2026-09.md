@@ -295,13 +295,15 @@ microbenchmark. This study does not implement or promise a Rust speedup.
 
 ## Reproduction
 
-The harness is `scripts/profile_parser.py`; each command runs one fresh process
-and refuses to overwrite an existing result. Use the recorded dependency
-environment and the local ignored replay files. It requires `psutil` for
-current RSS; the sampling mode additionally requires Pyinstrument 5.1.3.
+These commands reproduce the archived Python study. Use `scripts/profile_parser.py`
+from the recorded checkout `f0f4e90814f517f4d19313d55e81d1983657f31a`, with its
+dependency environment and local replay files. The current harness profiles
+public Rust parsing on the [cutover fixtures](parser-performance.md#rust-cutover).
+Each archived command runs one fresh process and refuses to overwrite a result.
+The harness uses `psutil` for current RSS. Sampling requires Pyinstrument 5.1.3.
 Neither profiler is added to Gem's production dependencies.
 The recorded commit is Git HEAD; reproduce against the named clean parser
-source. The current harness rejects staged, unstaged, and untracked changes in
+source. The reviewed archival harness rejects staged, unstaged, and untracked changes in
 `src/gem` and `tests/fixtures/opendota/manifest.json` before importing the parser
 and again before returning the report. Fixture integrity checks therefore use
 the manifest from the recorded clean revision.
@@ -336,7 +338,7 @@ All normalized public outputs use
 encoded as UTF-8. Serialization happens after measurements. Core runs check
 terminal parser metadata; they do not construct or claim to validate a public
 `ParsedMatch`. Instrumented public output hashes must equal the uninstrumented
-ones and the earlier validated hashes. The current harness enforces the two
+ones and the earlier validated hashes. The reviewed archival harness enforces the two
 documented expected hashes and fails before saving a measurement on mismatch.
 Public runs on other fixtures require a separately validated expected hash
 before profiling; a newly observed digest is not automatically a baseline.

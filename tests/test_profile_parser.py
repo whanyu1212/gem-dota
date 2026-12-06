@@ -58,9 +58,7 @@ def test_public_output_rejects_changed_details_with_identical_metadata(monkeypat
 
     match = SimpleNamespace(match_id=8822520406, duration=1397, players=[None] * 10, combat_log=[])
     output = {"match_id": match.match_id, "duration": match.duration, "gold": [100, 200]}
-    expected = hashlib.sha256(
-        json.dumps(output, sort_keys=True, separators=(",", ":")).encode()
-    ).hexdigest()
+    expected = hashlib.sha256(json.dumps(output, sort_keys=True).encode()).hexdigest()
     monkeypatch.setitem(profile_parser.EXPECTED_OUTPUT_SHA256, match.match_id, expected)
     monkeypatch.setattr(gem, "to_dict", lambda _: output)
     assert profile_parser._checked_output(match)["sha256"] == expected
@@ -145,15 +143,23 @@ def test_rust_requires_clean_crates(parser_checkout) -> None:
         profile_parser._parser_commit("rust")
 
 
-@pytest.mark.parametrize(("scenario", "mode"), [("public", "timing"), ("core", "memory")])
-def test_rust_requires_core_timing(monkeypatch, tmp_path, scenario, mode, capsys) -> None:
+@pytest.mark.parametrize(
+    ("engine", "scenario", "mode", "message"),
+    [
+        ("python", "public", "timing", "--engine python requires --scenario core"),
+        ("rust", "core", "memory", "Rust core profiling requires --mode timing"),
+    ],
+)
+def test_profile_rejects_unsupported_modes(
+    monkeypatch, tmp_path, engine, scenario, mode, message, capsys
+) -> None:
     monkeypatch.setattr(
         sys,
         "argv",
         [
             "profile_parser.py",
             "--engine",
-            "rust",
+            engine,
             "--scenario",
             scenario,
             "--mode",
@@ -167,9 +173,10 @@ def test_rust_requires_core_timing(monkeypatch, tmp_path, scenario, mode, capsys
     with pytest.raises(SystemExit) as exc:
         profile_parser.main()
     assert exc.value.code == 2
-    assert "--engine rust requires --scenario core --mode timing" in capsys.readouterr().err
+    assert message in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("scenario", ["core", "public"])
 @pytest.mark.parametrize(
     ("match_id", "error", "truncated_tick", "valid_digest", "expected_error"),
     [
@@ -181,7 +188,14 @@ def test_rust_requires_core_timing(monkeypatch, tmp_path, scenario, mode, capsys
     ],
 )
 def test_rust_validates_replay(
-    parser_checkout, monkeypatch, match_id, error, truncated_tick, valid_digest, expected_error
+    parser_checkout,
+    monkeypatch,
+    scenario,
+    match_id,
+    error,
+    truncated_tick,
+    valid_digest,
+    expected_error,
 ) -> None:
     import gem
 
@@ -203,6 +217,24 @@ def test_rust_validates_replay(
     git("add", profile_parser.FIXTURE_MANIFEST)
     git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "replay")
 
+    def parse_public(path: Path) -> SimpleNamespace:
+        assert path == replay.resolve()
+        return SimpleNamespace(
+            match_id=match_id,
+            game_end_tick=100,
+            parse_error=error,
+            truncated_at_tick=truncated_tick,
+            duration=60,
+            players=[None] * 10,
+            combat_log=[],
+        )
+
+    monkeypatch.setattr(gem, "parse", parse_public)
+    monkeypatch.setattr(gem, "to_dict", lambda match: {"match_id": match.match_id})
+    monkeypatch.setitem(
+        profile_parser.EXPECTED_OUTPUT_SHA256, 42, hashlib.sha256(b'{"match_id": 42}').hexdigest()
+    )
+
     def parse_core(path: Path) -> SimpleNamespace:
         assert path == replay.resolve()
         return SimpleNamespace(
@@ -215,7 +247,9 @@ def test_rust_validates_replay(
     binary.write_bytes(b"fake native binary")
     parse_core.__module__ = "_gem_native"
     monkeypatch.setitem(
-        sys.modules, "_gem_native", SimpleNamespace(parse_core=parse_core, __file__=str(binary))
+        sys.modules,
+        "_gem_native",
+        SimpleNamespace(parse_core=parse_core, parse_match=parse_core, __file__=str(binary)),
     )
     output = root / "profile.json"
     monkeypatch.setattr(
@@ -226,7 +260,7 @@ def test_rust_validates_replay(
             "--engine",
             "rust",
             "--scenario",
-            "core",
+            scenario,
             "--replay",
             str(replay),
             "--output",
@@ -259,7 +293,13 @@ def test_rust_validates_replay(
     assert report["engine"] == "rust"
     assert report["native_sha256"] == hashlib.sha256(binary.read_bytes()).hexdigest()
     assert report["fixture"]["dem_sha256"] == fixture["dem_sha256"]
-    assert report["parser"] == {"match_id": 42, "tick": 100, "game_build": 1234}
+    assert report["parser"] == (
+        {"match_id": 42, "tick": 100, "game_build": 1234}
+        if scenario == "core"
+        else {"match_id": 42, "tick": 100}
+    )
+    if scenario == "public":
+        assert report["output"]["sha256"] == profile_parser.EXPECTED_OUTPUT_SHA256[42]
     assert report["elapsed_s"] >= 0
     assert report["user_s"] == 1.5
     assert report["system_s"] == 0.5
@@ -268,15 +308,16 @@ def test_rust_validates_replay(
     assert report["load_end"] is None
 
 
-def test_recorded_public_hashes_match_enforced_baselines() -> None:
+def test_archived_public_hashes_agree() -> None:
     records = (
         Path(__file__).resolve().parents[1] / "site/src/content/docs/benchmarks/2026-09-08-parser"
     )
     paths = list(records.glob("*-public-*.json"))
     assert len(paths) == 11
+    expected = {
+        8822520406: "3b0844312187a2856743092e991ab425878d64e101d91cf8f9c83bb2b3580427",
+        8856501050: "1e8d1f6f172d7bc39abd6b2a338539b231395780e599b9b8fbf44068128a9e5e",
+    }
     for path in paths:
         record = json.loads(path.read_text())
-        assert (
-            record["output"]["sha256"]
-            == profile_parser.EXPECTED_OUTPUT_SHA256[record["fixture"]["match_id"]]
-        )
+        assert record["output"]["sha256"] == expected[record["fixture"]["match_id"]]

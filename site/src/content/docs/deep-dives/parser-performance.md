@@ -4,6 +4,49 @@ Runtime builds, dependencies, replay duration, patch, entity volume, and enabled
 extractors all affect parse time. This page records measured results and their
 limits; historical optimization measurements are preserved below.
 
+## Rust cutover
+
+The cutover compares `gem.parse()` with each engine on the same pre-cutover
+wheel, built from [70bac90](https://github.com/whanyu1212/gem-dota/commit/70bac9075c3423ec2184c0020b2a1eccdc2b9e27).
+Both engines return a Python `ParsedMatch`. Wall time covers ingestion,
+collectors and Python assembly. It excludes imports and JSON serialization.
+Peak RSS is the fresh process's high-water mark through the end of the parse.
+
+The wheel was a locked release build for macOS ARM64. Measurements used CPython
+3.10.19 on an Apple M2 with 16 GB of RAM, with the machine on AC power. Each
+invocation ran in a fresh process. The complete fixtures match the sizes and
+SHA-256 checksums in the
+[fixture manifest](https://github.com/whanyu1212/gem-dota/blob/70bac9075c3423ec2184c0020b2a1eccdc2b9e27/tests/fixtures/opendota/manifest.json).
+
+| Replay | Runs per engine | Python | Rust | Speedup | Peak RSS, Python → Rust |
+|---|---:|---:|---:|---:|---:|
+| `9097870389` · 7.42 · 25:16 | 3 | 49.96 s | 3.64 s | 13.7× | 251 → 380 MiB |
+| `8974053011` · 7.41 · 37:59 | 1 | 62.44 s | 5.26 s | 11.9× | 313 → 502 MiB |
+| `9101479361` · 7.42 · 38:16 | 3 | 76.86 s | 5.01 s | 15.4× | 316 → 489 MiB |
+| `9101299342` · 7.42 · 73:31 | 1 | 131.78 s | 11.06 s | 11.9× | 566 → 972 MiB |
+| Committed truncated fixture · 5 MiB | 3 | 0.710 s | 0.060 s | 11.8× | 75.8 → 72.5 MiB |
+
+The table shows medians where three runs were available. Engine order
+alternated between repeated pairs. The short replay ranged from 49.93 to
+58.47 s in Python and 3.64 to 3.93 s in Rust. The 38-minute patch 7.42 replay
+ranged from 70.14 to 79.18 s in Python and 4.80 to 5.31 s in Rust.
+Peak RSS rose by 51–72% on complete replays, which matters when several long
+replays are in flight together.
+
+Four complete fixture replays and the committed truncated fixture produced
+byte-identical sorted JSON under the two engines. The end-to-end tests retain
+the Python-produced match hashes in `tests/fixtures/native_public_baselines.json`.
+They hash sorted `gem.to_dict()` data independently of the installed gem version.
+
+One two-worker batch included `9097870389`, the truncated fixture, and a
+missing path. `parse_many()` went from 50.65 s to 3.78 s (13.4×).
+`parse_many_to_parquet()` went from 54.29 s to 7.98 s (6.8×) with the `analysis`
+and `opendota` table groups. Both engines returned the same complete and partial
+records. Both recorded `FileNotFoundError` with the same errno for the missing
+input. The cutover preserves the Python filename and OS error text. All 68
+Parquet files were byte-identical, and
+`read_parquet_table()` returned equal frames for all 34 tables.
+
 ## Final v0.8.0 profile
 
 The [8 September final profile](parser-profile-2026-09.md) records fresh

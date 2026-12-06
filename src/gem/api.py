@@ -75,7 +75,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from importlib.metadata import PackageNotFoundError, version as _pkg_version
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 import gem.catalog as catalog  # re-export so `gem.catalog.hero_display()` works
 import gem.constants as constants  # re-export so `gem.constants.hero_display()` works
@@ -208,130 +208,19 @@ if TYPE_CHECKING:
     import pandas as pd
 
 
-def parse(path: str | Path, *, backend: Literal["python", "rust"] = "python") -> ParsedMatch:
-    """Parse a Dota 2 replay file and return structured match data.
-
-    Attaches all standard extractors (players, objectives, wards), runs the
-    full parse, aggregates combat log entries per player, and assembles a
-    :class:`ParsedMatch`.
+def parse(path: str | Path) -> ParsedMatch:
+    """Parse a Dota 2 replay in Rust and assemble structured match data.
 
     Args:
         path: Path to the ``.dem`` replay file.
-        backend: Replay engine. The optional ``"rust"`` engine requires an
-            installed native extension. Some malformed replay diagnostics
-            include backend-specific decoder detail.
 
     Returns:
-        A :class:`ParsedMatch` with all extracted data populated.
+        A :class:`ParsedMatch` with all extracted data populated. Partial
+        matches include the replay error and the last parsed tick.
     """
-    if backend == "rust":
-        from gem.results._native_parse import parse_native
+    from gem.results._native_parse import parse_native
 
-        return parse_native(path)
-    if backend != "python":
-        raise ValueError(f"unknown replay backend: {backend!r}")
-
-    from gem.combat.aggregator import _CombatAggregator
-    from gem.combat.log import CombatLogEntry
-    from gem.extractors.courier import CourierExtractor
-    from gem.extractors.draft import DraftExtractor
-    from gem.extractors.gold_ledger import BuybackSpendTracker
-    from gem.extractors.intervals import IntervalExtractor
-    from gem.extractors.neutral_camps import NeutralCampExtractor
-    from gem.extractors.objectives import ObjectivesExtractor
-    from gem.extractors.players import PlayerExtractor
-    from gem.extractors.runes import RuneExtractor
-    from gem.extractors.smoke_vision import SmokeExtractor, VisionModifierExtractor
-    from gem.extractors.visibility import VisibilityExtractor
-    from gem.extractors.wards import WardsExtractor
-    from gem.parser import ReplayParser
-    from gem.results.assembly import _ChatEventTime, build_parsed_match
-
-    p = ReplayParser(path)
-    player_ext = PlayerExtractor()
-    obj_ext = ObjectivesExtractor()
-    ward_ext = WardsExtractor()
-    courier_ext = CourierExtractor()
-    draft_ext = DraftExtractor()
-    interval_ext = IntervalExtractor()
-    visibility_ext = VisibilityExtractor(player_ext)
-    buyback_tracker = BuybackSpendTracker()
-    rune_ext = RuneExtractor()
-    neutral_camp_ext = NeutralCampExtractor()
-
-    player_ext.attach(p)
-    visibility_ext.attach(p)
-    interval_ext.attach(p)
-    obj_ext.attach(p)
-    ward_ext.attach(p)
-    courier_ext.attach(p)
-    draft_ext.attach(p)
-    buyback_tracker.attach(p)
-    rune_ext.attach(p)
-    neutral_camp_ext.attach(p)
-
-    combat_agg = _CombatAggregator(player_ext)
-    p.on_combat_log_entry(combat_agg.on_entry)
-
-    all_entries: list[CombatLogEntry] = []
-    p.on_combat_log_entry(all_entries.append)
-
-    chat_entries: list[ChatEntry] = []
-    p.on_chat_message(chat_entries.append)
-
-    neutral_item_finds: list[NeutralItemFoundEvent] = []
-    p.on_neutral_item_found(neutral_item_finds.append)
-
-    # OpenDota stamps chat events with its tick-start clock; keep the raw value
-    # and normalize after the parse, once the game-start anchor is known.
-    chat_event_times: list[_ChatEventTime] = []
-    p.on_chat_event(
-        lambda event, tick: chat_event_times.append(
-            _ChatEventTime(
-                event.type,
-                event.playerid_1,
-                event.value,
-                tick,
-                p.opendota_tick_start_raw_s,
-                player_id_2=event.playerid_2,
-            )
-        )
-    )
-
-    # Back-fill smoke positions and modifier teams from player snapshots after parse.
-    smoke_ext = SmokeExtractor(player_ext)
-    vision_mod_ext = VisionModifierExtractor(player_ext)
-    smoke_ext.attach(p)
-    vision_mod_ext.attach(p)
-
-    p.parse()
-    draft_ext.finalize()
-    ward_ext.finalize()
-    smoke_events = smoke_ext.finalize()
-    vision_modifier_events = vision_mod_ext.finalize()
-
-    return build_parsed_match(
-        parser=p,
-        player_ext=player_ext,
-        obj_ext=obj_ext,
-        ward_ext=ward_ext,
-        courier_ext=courier_ext,
-        draft_ext=draft_ext,
-        combat_agg=combat_agg,
-        all_entries=all_entries,
-        chat_entries=chat_entries,
-        smoke_events=smoke_events,
-        vision_modifier_events=vision_modifier_events,
-        vision_modifier_pairing_issues=vision_mod_ext.pairing_issues,
-        neutral_item_finds=neutral_item_finds,
-        interval_ext=interval_ext,
-        hero_visibility_events=visibility_ext.events,
-        entity_visibility_events=visibility_ext.entity_events,
-        buyback_spends=buyback_tracker.spends,
-        chat_event_times=chat_event_times,
-        runes=rune_ext.finalize(),
-        neutral_camp_ext=neutral_camp_ext,
-    )
+    return parse_native(path)
 
 
 def find_player(match: ParsedMatch, hero: str) -> ParsedPlayer | None:

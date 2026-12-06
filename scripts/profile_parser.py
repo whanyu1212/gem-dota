@@ -3,9 +3,8 @@
 Run each invocation in a fresh process, with no concurrent benchmarks. See
 site/src/content/docs/deep-dives/parser-performance.md for the measurement protocol. This harness
 does not change parsing logic (reference: manta/parser.go and field_reader.go).
-Rust supports core timing only and requires a release build of gem-native. The
-Python core run installs no extractors or chat collectors. Rust retains native
-records for later conversion to Python.
+The public scenario measures the installed Rust engine and Python assembly.
+The core scenario can also measure the low-level Python reference parser.
 """
 
 from __future__ import annotations
@@ -31,15 +30,17 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE_MANIFEST = "tests/fixtures/opendota/manifest.json"
-# Exact normalized public outputs validated in parser-profile-2026-09.md.
+OUTPUT_BASELINES = "tests/fixtures/native_public_baselines.json"
 EXPECTED_OUTPUT_SHA256 = {
-    8822520406: "3b0844312187a2856743092e991ab425878d64e101d91cf8f9c83bb2b3580427",
-    8856501050: "1e8d1f6f172d7bc39abd6b2a338539b231395780e599b9b8fbf44068128a9e5e",
+    int(match_id): digest
+    for match_id, digest in json.loads((ROOT / OUTPUT_BASELINES).read_text(encoding="utf-8"))[
+        "sha256_by_match_id"
+    ].items()
 }
 
 
 def _parser_commit(engine: str = "python") -> str:
-    sources = ["src/gem", FIXTURE_MANIFEST]
+    sources = ["src/gem", FIXTURE_MANIFEST, OUTPUT_BASELINES]
     if engine == "rust":
         sources.extend(("crates", "Cargo.toml", "Cargo.lock", "proto-upstream.lock.json"))
     status = subprocess.run(
@@ -73,7 +74,7 @@ def _checked_output(match: Any) -> dict[str, Any]:
     import gem
 
     expected = EXPECTED_OUTPUT_SHA256[match.match_id]
-    payload = json.dumps(gem.to_dict(match), sort_keys=True, separators=(",", ":")).encode()
+    payload = json.dumps(gem.to_dict(match), sort_keys=True, allow_nan=False).encode()
     digest = hashlib.sha256(payload).hexdigest()
     if digest != expected:
         raise RuntimeError(
@@ -219,13 +220,18 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
     _rss()
     _process_usage()  # Import measurement dependencies before profiling starts.
     native_parse = None
+    native_sha256 = None
     if args.engine == "rust":
         try:
-            from _gem_native import parse_core
+            if args.scenario == "core":
+                from _gem_native import parse_core as native_entry
+
+                native_parse = native_entry
+            else:
+                from _gem_native import parse_match as native_entry
         except ImportError as exc:
-            raise RuntimeError("Rust timing requires a gem-native build with parse_core") from exc
-        native_parse = parse_core
-        native_binary = importlib.import_module(parse_core.__module__).__file__
+            raise RuntimeError("Rust timing requires a release build of gem-dota") from exc
+        native_binary = importlib.import_module(native_entry.__module__).__file__
         if native_binary is None:
             raise RuntimeError("Cannot locate the gem-native binary for profiling provenance")
         native_sha256 = _sha256_file(Path(native_binary))
@@ -253,24 +259,13 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
         },
         "power_start": _command("pmset", "-g", "batt") if sys.platform == "darwin" else None,
     }
-    if native_parse is not None:
+    if native_sha256 is not None:
         report["native_sha256"] = native_sha256
-    original_parse = ReplayParser.parse
     parsed: dict[str, Any] = {}
-
-    def checked_parse(parser: Any) -> None:
-        original_parse(parser)
-        if parser.parse_error is not None:
-            raise RuntimeError(f"Incomplete replay at {parser.tick}") from parser.parse_error
-        parsed.update(match_id=parser.match_id, tick=parser.tick, game_build=parser.game_build)
-
-    parser = None
-    if native_parse is None:
-        ReplayParser.parse = checked_parse  # type: ignore[method-assign, assignment]
-        if args.scenario == "core":
-            parser = ReplayParser(replay)
+    parser = ReplayParser(replay) if args.engine == "python" else None
     sample = None
     deterministic = None
+    original_build = None
     if args.mode == "sample":
         if args.profiler_path:
             sys.path.insert(0, str(args.profiler_path.resolve()))
@@ -280,17 +275,16 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
         report["pyinstrument_version"] = importlib.metadata.version("pyinstrument")
     elif args.mode == "cprofile":
         deterministic = cProfile.Profile()
-    elif args.mode == "memory":
-        from gem.results import assembly
+    elif args.mode == "memory" and args.scenario == "public":
+        from gem.results import _native_parse
 
-        original_build = assembly.build_parsed_match
+        original_build = _native_parse.build_parsed_match
 
         def measured_build(**kwargs: Any) -> Any:
             report["before_assembly"] = _snapshot()
             return original_build(**kwargs)
 
-        if args.scenario == "public":
-            assembly.build_parsed_match = measured_build  # type: ignore[assignment]
+        _native_parse.build_parsed_match = measured_build  # type: ignore[assignment]
 
     gc.collect()
     report["rss_before_bytes"] = _rss()
@@ -305,11 +299,17 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
     match = native_replay = None
     user_start, system_start, _ = _process_usage()
     start = time.perf_counter()
-    if native_parse is not None:
-        native_replay = native_parse(replay)
-    else:
-        match = gem.parse(replay) if parser is None else parser.parse()  # type: ignore[func-returns-value]
-    elapsed = time.perf_counter() - start
+    try:
+        if native_parse is not None:
+            native_replay = native_parse(replay)
+        elif parser is not None:
+            parser.parse()
+        else:
+            match = gem.parse(replay)
+        elapsed = time.perf_counter() - start
+    finally:
+        if original_build is not None:
+            _native_parse.build_parsed_match = original_build
     user_end, system_end, peak_rss = _process_usage()
     if sample:
         sample.stop()
@@ -335,6 +335,14 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
     report["power_end"] = _command("pmset", "-g", "batt") if sys.platform == "darwin" else None
     if native_replay is not None:
         parsed.update(_checked_native_metadata(native_replay))
+    elif parser is not None:
+        if parser.parse_error is not None:
+            raise RuntimeError(f"Incomplete replay at {parser.tick}") from parser.parse_error
+        parsed.update(match_id=parser.match_id, tick=parser.tick, game_build=parser.game_build)
+    elif match is not None:
+        if match.parse_error is not None or match.truncated_at_tick is not None:
+            raise RuntimeError(f"Incomplete replay at {match.game_end_tick}: {match.parse_error}")
+        parsed.update(match_id=match.match_id, tick=match.game_end_tick)
     if parsed["match_id"] != fixture["match_id"]:
         raise RuntimeError(
             f"Replay match ID mismatch: expected {fixture['match_id']}, got {parsed['match_id']}"
@@ -375,14 +383,16 @@ def main() -> None:
     cli.add_argument("--replay", type=Path, required=True)
     cli.add_argument("--scenario", choices=("public", "core"), required=True)
     cli.add_argument("--mode", choices=("timing", "sample", "memory", "cprofile"), default="timing")
-    cli.add_argument("--engine", choices=("python", "rust"), default="python")
+    cli.add_argument("--engine", choices=("python", "rust"), default="rust")
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument(
         "--profiler-path", type=Path, help="Optional isolated pyinstrument installation"
     )
     args = cli.parse_args()
-    if args.engine == "rust" and (args.scenario != "core" or args.mode != "timing"):
-        cli.error("--engine rust requires --scenario core --mode timing")
+    if args.engine == "python" and args.scenario != "core":
+        cli.error("--engine python requires --scenario core")
+    if args.engine == "rust" and args.scenario == "core" and args.mode != "timing":
+        cli.error("Rust core profiling requires --mode timing")
     if args.output.exists():
         cli.error(f"Refusing to overwrite {args.output}")
     report = _run(args)

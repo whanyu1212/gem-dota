@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import concurrent.futures
 import sys
-from concurrent.futures.process import BrokenProcessPool
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
@@ -14,100 +13,65 @@ import gem
 from gem.replays.batch import ParseResult, _collect_paths, parse_many
 from gem.results.models import ParsedMatch
 
-# ---------------------------------------------------------------------------
-# Synchronous executor — avoids multiprocessing entirely in unit tests.
-# Replaces ProcessPoolExecutor with a fake that runs _parse_one in-process,
-# so monkeypatching _parse_one works without any pickling.
-# ---------------------------------------------------------------------------
+# Fake single-replay parsers for tests that exercise the real batch worker pool.
 
 
-class _SyncExecutor:
-    """Drop-in for ProcessPoolExecutor that runs tasks synchronously."""
-
-    def __init__(self, **kwargs):
-        pass
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *args):
-        pass
-
-    def shutdown(self, *, wait=True, cancel_futures=False):
-        pass
-
-    def submit(self, fn, *args, **kwargs):
-        future: concurrent.futures.Future = concurrent.futures.Future()
-        try:
-            future.set_result(fn(*args, **kwargs))
-        except Exception as exc:
-            future.set_exception(exc)
-        return future
+def _ok(path: Path) -> ParsedMatch:
+    return ParsedMatch(match_id=int(path.stem) if path.stem.isdigit() else 0)
 
 
-# ---------------------------------------------------------------------------
-# Fake _parse_one implementations
-# ---------------------------------------------------------------------------
+def _fail(path: Path) -> ParsedMatch:
+    raise ValueError("corrupt replay")
 
 
-def _ok(path: Path) -> tuple[Path, ParsedMatch | None, Exception | None]:
-    return path, ParsedMatch(match_id=int(path.stem) if path.stem.isdigit() else 0), None
-
-
-def _fail(path: Path) -> tuple[Path, ParsedMatch | None, Exception | None]:
-    return path, None, ValueError("corrupt replay")
-
-
-def _mixed(path: Path) -> tuple[Path, ParsedMatch | None, Exception | None]:
+def _mixed(path: Path) -> ParsedMatch:
     return _fail(path) if path.name == "bad.dem" else _ok(path)
 
 
 @pytest.mark.parametrize(
     "entrypoint", ["parse_many", "parse_many_to_dataframe", "parse_many_to_parquet"]
 )
-@pytest.mark.parametrize(
-    "backend, error, message",
-    [
-        ("other", ValueError, "unknown replay backend"),
-        ("rust", RuntimeError, "requires the gem native extension"),
-    ],
-)
 @pytest.mark.filterwarnings("ignore:parse_many_to_dataframe is deprecated:DeprecationWarning")
-def test_invalid_backend_starts_no_workers(
-    tmp_path, monkeypatch, entrypoint, backend, error, message
-):
+def test_missing_extension_starts_no_workers(tmp_path, monkeypatch, entrypoint):
     replay = tmp_path / "example.dem"
     replay.touch()
     monkeypatch.setitem(sys.modules, "_gem_native", None)
     args = ([replay], tmp_path / "out") if entrypoint == "parse_many_to_parquet" else ([replay],)
 
     with (
-        patch("gem.replays.batch.ProcessPoolExecutor") as process_pool,
         patch("gem.replays.batch.ThreadPoolExecutor") as thread_pool,
-        pytest.raises(error, match=message),
+        pytest.raises(RuntimeError, match="requires the gem native extension"),
     ):
-        getattr(gem, entrypoint)(*args, backend=backend, progress=False)
+        getattr(gem, entrypoint)(*args, progress=False)
 
-    process_pool.assert_not_called()
     thread_pool.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    "entrypoint", ["parse_many", "parse_many_to_dataframe", "parse_many_to_parquet"]
+)
+def test_rejects_removed_backend_selector(tmp_path, entrypoint):
+    args = ([tmp_path / "example.dem"],)
+    if entrypoint == "parse_many_to_parquet":
+        args += (tmp_path / "out",)
+
+    with pytest.raises(TypeError, match="unexpected keyword argument 'backend'"):
+        getattr(gem, entrypoint)(*args, backend="python")
+
+
 @pytest.mark.parametrize("entrypoint", ["parse_many", "parse_many_to_parquet"])
-def test_process_failure_explains_spawn(tmp_path, entrypoint):
+def test_worker_interrupt_propagates(tmp_path, entrypoint):
     replay = tmp_path / "example.dem"
     args = ([replay], tmp_path / "out") if entrypoint == "parse_many_to_parquet" else ([replay],)
-    worker_failure = BrokenProcessPool("worker exited")
+    interrupted = KeyboardInterrupt("worker interrupted")
 
-    with patch("gem.replays.batch.ProcessPoolExecutor") as process_pool:
-        future = concurrent.futures.Future()
-        future.set_exception(worker_failure)
-        process_pool.return_value.submit.return_value = future
+    with (
+        patch("gem.parse", side_effect=interrupted),
+        pytest.raises(KeyboardInterrupt, match="worker interrupted") as caught,
+    ):
+        getattr(gem, entrypoint)(*args, progress=False)
 
-        with pytest.raises(BrokenProcessPool, match="__main__") as caught:
-            getattr(gem, entrypoint)(*args, progress=False)
-
-    assert "backend='rust'" in str(caught.value)
-    assert caught.value.__cause__ is worker_failure
+    assert caught.value is interrupted
 
 
 # ---------------------------------------------------------------------------
@@ -160,10 +124,7 @@ class TestParseMany:
         for p in paths:
             p.touch()
 
-        with (
-            patch("gem.replays.batch.ProcessPoolExecutor", _SyncExecutor),
-            patch("gem.replays.batch._parse_one", side_effect=_ok),
-        ):
+        with patch("gem.parse", _ok):
             results = parse_many(paths, progress=False)
 
         assert len(results) == 3
@@ -174,10 +135,7 @@ class TestParseMany:
         p = tmp_path / "bad.dem"
         p.touch()
 
-        with (
-            patch("gem.replays.batch.ProcessPoolExecutor", _SyncExecutor),
-            patch("gem.replays.batch._parse_one", side_effect=_fail),
-        ):
+        with patch("gem.parse", _fail):
             results = parse_many([p], progress=False)
 
         assert len(results) == 1
@@ -190,10 +148,7 @@ class TestParseMany:
         good.touch()
         bad.touch()
 
-        with (
-            patch("gem.replays.batch.ProcessPoolExecutor", _SyncExecutor),
-            patch("gem.replays.batch._parse_one", side_effect=_mixed),
-        ):
+        with patch("gem.parse", _mixed):
             results = parse_many([good, bad], progress=False)
 
         assert len([r for r in results if r.ok]) == 1
@@ -205,14 +160,14 @@ class TestParseMany:
 
         captured: dict[str, int] = {}
 
-        class _CapturingSyncExecutor(_SyncExecutor):
-            def __init__(self, **kwargs):
-                captured["max_workers"] = kwargs.get("max_workers")
-                super().__init__(**kwargs)
+        class _CapturingExecutor(ThreadPoolExecutor):
+            def __init__(self, max_workers):
+                captured["max_workers"] = max_workers
+                super().__init__(max_workers=max_workers)
 
         with (
-            patch("gem.replays.batch.ProcessPoolExecutor", _CapturingSyncExecutor),
-            patch("gem.replays.batch._parse_one", side_effect=_ok),
+            patch("gem.replays.batch.ThreadPoolExecutor", _CapturingExecutor),
+            patch("gem.parse", _ok),
         ):
             parse_many([p], workers=16, progress=False)
 
@@ -222,10 +177,7 @@ class TestParseMany:
         for i in range(3):
             (tmp_path / f"{i}.dem").touch()
 
-        with (
-            patch("gem.replays.batch.ProcessPoolExecutor", _SyncExecutor),
-            patch("gem.replays.batch._parse_one", side_effect=_ok),
-        ):
+        with patch("gem.parse", _ok):
             results = parse_many(tmp_path, progress=False)
 
         assert len(results) == 3
@@ -246,8 +198,7 @@ class TestParseManyToDataframe:
         (tmp_path / "0.dem").touch()
 
         with (
-            patch("gem.replays.batch.ProcessPoolExecutor", _SyncExecutor),
-            patch("gem.replays.batch._parse_one", side_effect=_ok),
+            patch("gem.parse", _ok),
             pytest.warns(DeprecationWarning, match="parse_many_to_parquet"),
         ):
             gem.parse_many_to_dataframe(tmp_path, progress=False)
@@ -256,10 +207,7 @@ class TestParseManyToDataframe:
         for i in range(2):
             (tmp_path / f"{i}.dem").touch()
 
-        with (
-            patch("gem.replays.batch.ProcessPoolExecutor", _SyncExecutor),
-            patch("gem.replays.batch._parse_one", side_effect=_ok),
-        ):
+        with patch("gem.parse", _ok):
             dfs = gem.parse_many_to_dataframe(tmp_path, progress=False)
 
         assert isinstance(dfs, dict)
@@ -271,10 +219,7 @@ class TestParseManyToDataframe:
         good.touch()
         bad.touch()
 
-        with (
-            patch("gem.replays.batch.ProcessPoolExecutor", _SyncExecutor),
-            patch("gem.replays.batch._parse_one", side_effect=_mixed),
-        ):
+        with patch("gem.parse", _mixed):
             dfs = gem.parse_many_to_dataframe([good, bad], progress=False)
 
         assert all("bad.dem" not in str(v) for v in dfs["match"]["match_path"])
@@ -283,10 +228,7 @@ class TestParseManyToDataframe:
         p = tmp_path / "123.dem"
         p.touch()
 
-        with (
-            patch("gem.replays.batch.ProcessPoolExecutor", _SyncExecutor),
-            patch("gem.replays.batch._parse_one", side_effect=_ok),
-        ):
+        with patch("gem.parse", _ok):
             dfs = gem.parse_many_to_dataframe([p], progress=False)
 
         assert dfs["match"]["match_path"].dtype == object
@@ -295,10 +237,7 @@ class TestParseManyToDataframe:
         for i in range(3):
             (tmp_path / f"{i}.dem").touch()
 
-        with (
-            patch("gem.replays.batch.ProcessPoolExecutor", _SyncExecutor),
-            patch("gem.replays.batch._parse_one", side_effect=_ok),
-        ):
+        with patch("gem.parse", _ok):
             dfs = gem.parse_many_to_dataframe(tmp_path, progress=False)
 
         # match table has one row per replay → 3 rows
@@ -322,10 +261,7 @@ class TestParseManyToParquet:
         for name in ("123", "456"):
             (replay_dir / f"{name}.dem").touch()
 
-        with (
-            patch("gem.replays.batch.ProcessPoolExecutor", _SyncExecutor),
-            patch("gem.replays.batch._parse_one", side_effect=_ok),
-        ):
+        with patch("gem.parse", _ok):
             written = gem.parse_many_to_parquet(replay_dir, out_dir, progress=False)
 
         subdirs = {p.parent.name for p in written}
@@ -337,10 +273,7 @@ class TestParseManyToParquet:
         p = tmp_path / "bad.dem"
         p.touch()
 
-        with (
-            patch("gem.replays.batch.ProcessPoolExecutor", _SyncExecutor),
-            patch("gem.replays.batch._parse_one", side_effect=_fail),
-        ):
+        with patch("gem.parse", _fail):
             written = gem.parse_many_to_parquet([p], tmp_path / "out", progress=False)
 
         assert written == []
@@ -366,10 +299,7 @@ class TestReadParquetTable:
         for name in ("123", "456"):
             (replay_dir / f"{name}.dem").touch()
 
-        with (
-            patch("gem.replays.batch.ProcessPoolExecutor", _SyncExecutor),
-            patch("gem.replays.batch._parse_one", side_effect=_ok),
-        ):
+        with patch("gem.parse", _ok):
             gem.parse_many_to_parquet(replay_dir, out_dir, progress=False)
 
         match_df = gem.read_parquet_table(out_dir, "match")
@@ -382,10 +312,7 @@ class TestReadParquetTable:
         p = tmp_path / "123.dem"
         p.touch()
 
-        with (
-            patch("gem.replays.batch.ProcessPoolExecutor", _SyncExecutor),
-            patch("gem.replays.batch._parse_one", side_effect=_ok),
-        ):
+        with patch("gem.parse", _ok):
             written = gem.parse_many_to_parquet(
                 [p], tmp_path / "out", progress=False, include=["opendota"]
             )
@@ -399,10 +326,7 @@ class TestReadParquetTable:
         for name in ("123", "456"):
             (replay_dir / f"{name}.dem").touch()
 
-        with (
-            patch("gem.replays.batch.ProcessPoolExecutor", _SyncExecutor),
-            patch("gem.replays.batch._parse_one", side_effect=_ok),
-        ):
+        with patch("gem.parse", _ok):
             written = gem.parse_many_to_parquet(
                 replay_dir,
                 tmp_path / "out",
@@ -417,12 +341,12 @@ class TestReadParquetTable:
         (tmp_path / "123.dem").touch()
 
         with (
-            patch("gem.replays.batch._parse_one") as parse_one,
+            patch("gem.parse") as parse,
             pytest.raises(ValueError, match="Unknown DataFrame group"),
         ):
             gem.parse_many_to_parquet(tmp_path, tmp_path / "out", include=["nope"])
 
-        parse_one.assert_not_called()
+        parse.assert_not_called()
 
     def test_missing_table_raises(self, tmp_path):
         with pytest.raises(FileNotFoundError, match="combat_log"):

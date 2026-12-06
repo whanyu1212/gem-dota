@@ -235,6 +235,7 @@ class TestDecodeTableCrossValidation:
             pytest.skip("truncated fixture not found")
 
         import gem.state.entities as entities_mod
+        from gem.parser import ReplayParser
 
         buffers = []
         MAX_CAPTURE = 2000
@@ -255,15 +256,9 @@ class TestDecodeTableCrossValidation:
                 buffers.append((saved_buf, saved_pos, saved_bit_val, saved_bit_count))
             return original_read_fields(r, serializer, state)
 
-        entities_mod.read_fields = capturing_read_fields
-        try:
-            import gem
-
-            gem.parse(fixture)
-        except Exception:
-            pass
-        finally:
-            entities_mod.read_fields = original_read_fields
+        with pytest.MonkeyPatch.context() as monkeypatch:
+            monkeypatch.setattr(entities_mod, "read_fields", capturing_read_fields)
+            ReplayParser(fixture).parse()
 
         return buffers
 
