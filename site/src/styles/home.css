@@ -372,6 +372,20 @@
   color: var(--accent);
   font-weight: 600;
 }
+.recipes-more {
+  margin: 24px 0 0;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.recipes-more a {
+  color: var(--accent);
+  text-decoration: none;
+}
+.recipes-more a:hover,
+.recipes-more a:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 
 /* Chapter 4: where to start */
 

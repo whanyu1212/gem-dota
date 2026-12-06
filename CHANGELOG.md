@@ -82,6 +82,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   catalog coverage, and note the ongoing Rust backend progress under Performance
   and in `rust-kernel-plan.md`.
 
+### Changed
+
+- **README and docs-site positioning and navigation**: tighten `README.md`
+  install instructions, add a "Beyond the scoreboard" snippet and "When to use
+  gem" comparison (hosted APIs vs. Manta/Clarity vs. gem), highlight
+  interactive recipes on the home page alongside the 57-match 7.42 OpenDota
+  parity proof, reorder the Guide and Reference sidebars to put consumer APIs
+  first, group the Recipes index by theme with view labels, and shorten Figure
+  3's live playback caption.
+
 ## [0.15.0] - 2026-11-25
 
 Full patch 7.42 support and broad pro + ranked-pub hardening. Bundled constants,
