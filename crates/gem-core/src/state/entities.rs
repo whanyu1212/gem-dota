@@ -205,7 +205,7 @@ impl EntityManager {
         msg: &CsvcMsgPacketEntities,
         mut notify: impl FnMut(&Entity, EntityOp),
     ) -> Result<(), EntityError> {
-        self.try_on_packet_entities(msg, |_, entity, op| {
+        self.try_on_packet_entities(msg, |_, entity, op, _| {
             notify(entity, op);
             Ok(())
         })
@@ -214,7 +214,7 @@ impl EntityManager {
     pub(crate) fn try_on_packet_entities<E: From<EntityError>>(
         &mut self,
         msg: &CsvcMsgPacketEntities,
-        mut notify: impl FnMut(&EntityManager, &Entity, EntityOp) -> Result<(), E>,
+        mut notify: impl FnMut(&EntityManager, &Entity, EntityOp, Option<Box<Entity>>) -> Result<(), E>,
     ) -> Result<(), E> {
         if !msg.legacy_is_delta() && std::mem::replace(&mut self.full_packet_seen, true) {
             return Ok(());
@@ -230,10 +230,10 @@ impl EntityManager {
             }
             next_index = index + 1;
             let index = index as u32;
-            let op = match command {
+            let (op, displaced) = match command {
                 Command::Create { class_id, serial } => {
-                    self.create(index, class_id, serial, &mut reader)?;
-                    EntityOp::CREATED_ENTERED
+                    let displaced = self.create(index, class_id, serial, &mut reader)?;
+                    (EntityOp::CREATED_ENTERED, displaced)
                 }
                 Command::Update => {
                     let entity = self.slots[index as usize]
@@ -247,11 +247,12 @@ impl EntityManager {
                         &mut reader,
                         "delta",
                     )?;
-                    if was_active {
+                    let op = if was_active {
                         EntityOp::UPDATED
                     } else {
                         EntityOp::UPDATED_ENTERED
-                    }
+                    };
+                    (op, None)
                 }
                 Command::Leave | Command::Delete => {
                     let slot = &mut self.slots[index as usize];
@@ -267,17 +268,17 @@ impl EntityManager {
                     }
                     if matches!(command, Command::Delete) {
                         let entity = slot.take().expect("the active entity was present above");
-                        notify(self, &entity, EntityOp::DELETED_LEFT)?;
+                        notify(self, &entity, EntityOp::DELETED_LEFT, None)?;
                         continue;
                     }
                     entity.active = false;
-                    EntityOp::LEFT
+                    (EntityOp::LEFT, None)
                 }
             };
             let entity = self
                 .find(index)
                 .expect("the applied operation retained its slot");
-            notify(self, entity, op)?;
+            notify(self, entity, op, displaced)?;
         }
         Ok(())
     }
@@ -288,12 +289,14 @@ impl EntityManager {
         class_id: i32,
         serial: u32,
         reader: &mut BitReader<'_>,
-    ) -> Result<(), EntityError> {
+    ) -> Result<Option<Box<Entity>>, EntityError> {
         let class = self
             .classes
             .get(&class_id)
             .ok_or(EntityError::UnknownClass { index, class_id })?;
-        let entity = self.slots[index as usize].insert(Box::new(Entity {
+        let slot = &mut self.slots[index as usize];
+        let displaced = slot.take();
+        let entity = slot.insert(Box::new(Entity {
             index,
             serial,
             class_id,
@@ -317,7 +320,8 @@ impl EntityManager {
             &mut BitReader::new(baseline),
             "baseline",
         )?;
-        read_entity_fields(&mut self.fields, &self.schema, entity, reader, "delta")
+        read_entity_fields(&mut self.fields, &self.schema, entity, reader, "delta")?;
+        Ok(displaced)
     }
 
     /// Look up a materialized slot, including an entity that has left the active set.

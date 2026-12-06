@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 
 from gem.catalog.map import load_neutral_camp_centers
+from gem.combat.log import CombatLogSource
+from gem.extractors._cells import od_cell_index
 from gem.extractors._snapshots import _pos
 from gem.extractors.courier import CourierExtractor
 from gem.extractors.draft import _HERO_ID_TO_NPC, DraftExtractor
@@ -92,6 +94,52 @@ def _assert_objectives_and_visibility(native, objectives, visibility):
         assert len(actual) == len(expected), label
 
 
+def _assert_player_snapshots(native, players, starting_items):
+    for minute, expected in ((False, players.snapshots), (True, players._minute_snaps)):
+        assert native.player_snapshot_len(minute) == len(expected), ("minute", minute)
+        batch_size = 256
+        for start in range(0, len(expected), batch_size):
+            batch = native.player_snapshots(start, batch_size, minute)
+            for offset, (actual, row) in enumerate(
+                zip(batch, expected[start : start + batch_size], strict=True)
+            ):
+                assert actual == vars(row), (minute, start + offset, row.tick, row.player_id)
+                assert list(actual["items"]) == list(row.items)
+                assert list(actual["ability_levels"]) == list(row.ability_levels)
+
+    terminal_heroes = []
+    for player_id in range(10):
+        candidates = [sample for sample in players.snapshots if sample.player_id == player_id]
+        if candidates:
+            last = next(
+                (sample for sample in reversed(candidates) if sample.npc_name), candidates[-1]
+            )
+            terminal_heroes.append((player_id, last.npc_name, last.team))
+
+    assert native.player_records() == {
+        "terminal_heroes": terminal_heroes,
+        "scoreboard": players.scoreboard,
+        "kill_ticks": players.kill_ticks,
+        "death_ticks": players.death_ticks,
+        "starting_items": [
+            (entry.tick, entry.game_time_s, entry.target_name, entry.value_name)
+            for entry in starting_items
+        ],
+        "first_snapshot_tick": players.first_snapshot_tick,
+        "lane_samples": [
+            (
+                player,
+                seconds,
+                x,
+                y,
+                (od_cell_index(x, expanded=seconds >= 0), od_cell_index(y, expanded=seconds >= 0)),
+            )
+            for player, seconds, x, y in players.lane_samples
+        ],
+        "interval_samples": players.interval_samples,
+    }
+
+
 @pytest.mark.parametrize(
     "path",
     [
@@ -124,6 +172,13 @@ def test_native_collector_records(native_schema, path):
         visibility,
     ):
         collector.attach(reference)
+    starting_items = []
+
+    def capture_starting_item(entry):
+        if entry.log_type == "PURCHASE" and entry.source is CombatLogSource.UNKNOWN:
+            starting_items.append(entry)
+
+    reference.on_combat_log_entry(capture_starting_item)
     reference.parse()
 
     native = native_schema.parse_collectors(
@@ -157,6 +212,7 @@ def test_native_collector_records(native_schema, path):
     ]
     assert native.stack_credits() == [astuple(credit) for credit in camps.credits]
     _assert_objectives_and_visibility(native, objectives, visibility)
+    _assert_player_snapshots(native, players, starting_items)
 
     ledger_minutes = native.gold_minutes()
     expected_minutes = [
@@ -189,6 +245,8 @@ def test_native_collector_records(native_schema, path):
         assert native.courier() and native.runes() and ledger_minutes
         assert raw.wards and raw.spawner_positions and creeps
         assert objectives.tower_kills and visibility.events and visibility.entity_events
+        assert players._minute_snaps and players.scoreboard and players.interval_samples
+        assert any(snapshot.items and snapshot.ability_levels for snapshot in players.snapshots)
     if path.stem == "9097868416":
         (tormentor,) = objectives.tormentor_kills
         assert tormentor.killer_player_id == -1

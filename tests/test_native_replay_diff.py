@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from gem.extractors.players import PlayerExtractor
 from gem.parser import ReplayParser
 from gem.proto.demo_pb2 import (
     CDemoClassInfo,
@@ -18,6 +19,12 @@ from gem.proto.demo_pb2 import (
     DEM_SendTables,
     DEM_SignonPacket,
 )
+from gem.proto.dota_shared_enums_pb2 import (
+    DOTA_COMBATLOG_GAME_STATE,
+    DOTA_GAMERULES_STATE_POST_GAME,
+    CMsgDOTACombatLogEntry,
+)
+from gem.proto.dota_usermessages_pb2 import DOTA_UM_CombatLogDataHLTV
 from gem.proto.netmessages_pb2 import (
     CSVCMsg_CreateStringTable,
     CSVCMsg_FlattenedSerializer,
@@ -187,6 +194,59 @@ def _packet(*messages: str) -> CDemoPacket:
 def _delta(value: int) -> str:
     # Push the first field, end the field paths, then encode the scalar.
     return "010" + _bits(value)
+
+
+@pytest.mark.parametrize("postgame", [False, True])
+def test_player_sampling_respects_early_end(native_schema, tmp_path, postgame):
+    hero = "CDOTA_Unit_Hero_Axe"
+    serializer = CSVCMsg_FlattenedSerializer(
+        symbols=[hero, "uint32", "m_iPlayerID"],
+        serializers=[{"serializer_name_sym": 0, "fields_index": [0]}],
+        fields=[{"var_type_sym": 1, "var_name_sym": 2}],
+    ).SerializeToString()
+    send_tables = CDemoSendTables(data=_varuint(len(serializer)) + serializer)
+    classes = CDemoClassInfo(classes=[{"class_id": 0, "network_name": hero}])
+    baseline = CSVCMsg_CreateStringTable(
+        name="instancebaseline",
+        num_entries=1,
+        string_data=_pack_bits(_build_entry_bits(incr=True, key="0", value=_wire(_delta(0)))),
+    )
+    create_bits = _bits(0, 6) + _bits(2, 2) + _bits(0, 1) + _bits(17, 17) + _bits(0) + "10"
+    create = CSVCMsg_PacketEntities(updated_entries=1, entity_data=_wire(create_bits))
+    packet = _packet(
+        _inner(svc_ServerInfo, CSVCMsg_ServerInfo(max_classes=1)),
+        _inner(svc_CreateStringTable, baseline),
+        _inner(svc_PacketEntities, create),
+    )
+    marker = _packet(
+        _inner(
+            DOTA_UM_CombatLogDataHLTV,
+            CMsgDOTACombatLogEntry(
+                type=DOTA_COMBATLOG_GAME_STATE, value=DOTA_GAMERULES_STATE_POST_GAME
+            ),
+        )
+    )
+    path = tmp_path / "early-end.dem"
+    frames = [(DEM_Packet, 1, marker.SerializeToString())] if postgame else []
+    frames.extend(
+        [
+            (DEM_SendTables, 2, send_tables.SerializeToString()),
+            (DEM_ClassInfo, 2, classes.SerializeToString()),
+            (DEM_Packet, 2, packet.SerializeToString()),
+        ]
+    )
+    path.write_bytes(_build_dem(frames))
+
+    reference = ReplayParser(path)
+    players = PlayerExtractor()
+    players.attach(reference)
+    reference.parse()
+    assert reference.parse_error is None
+    assert len(players.snapshots) == (0 if postgame else 1)
+
+    native = native_schema.parse_collectors(path, [])
+    assert native.progress() == (2, None, None)
+    assert native.player_snapshots(0, 1) == [vars(sample) for sample in players.snapshots]
 
 
 def _synthetic_replay(fault: str) -> bytes:

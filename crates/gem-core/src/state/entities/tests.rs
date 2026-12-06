@@ -241,13 +241,17 @@ fn callbacks_see_applied_slots() {
     creates.fields(&[]);
     let mut seen = Vec::new();
     manager
-        .try_on_packet_entities::<EntityError>(&creates.packet(2, false), |manager, entity, op| {
-            assert_eq!(op, EntityOp::CREATED_ENTERED);
-            let handle = (entity.serial << 14) | entity.index;
-            assert_eq!(manager.find_by_handle(handle).unwrap().index, entity.index);
-            seen.push((entity.index, manager.find(1).is_some()));
-            Ok(())
-        })
+        .try_on_packet_entities::<EntityError>(
+            &creates.packet(2, false),
+            |manager, entity, op, displaced| {
+                assert!(displaced.is_none());
+                assert_eq!(op, EntityOp::CREATED_ENTERED);
+                let handle = (entity.serial << 14) | entity.index;
+                assert_eq!(manager.find_by_handle(handle).unwrap().index, entity.index);
+                seen.push((entity.index, manager.find(1).is_some()));
+                Ok(())
+            },
+        )
         .unwrap();
     assert_eq!(seen, [(0, false), (1, true)]);
 
@@ -255,14 +259,47 @@ fn callbacks_see_applied_slots() {
     delete.command(0, 3);
     let mut deleted = None;
     manager
-        .try_on_packet_entities::<EntityError>(&delete.packet(1, true), |manager, entity, op| {
-            assert!(manager.find(entity.index).is_none());
-            assert!(manager.find(1).is_some());
-            deleted = Some((entity.serial, op));
-            Ok(())
-        })
+        .try_on_packet_entities::<EntityError>(
+            &delete.packet(1, true),
+            |manager, entity, op, displaced| {
+                assert!(displaced.is_none());
+                assert!(manager.find(entity.index).is_none());
+                assert!(manager.find(1).is_some());
+                deleted = Some((entity.serial, op));
+                Ok(())
+            },
+        )
         .unwrap();
     assert_eq!(deleted, Some((7, EntityOp::DELETED_LEFT)));
+}
+
+#[test]
+fn reports_displaced_slot_once() {
+    let mut manager = manager(&baseline(Some(&[1])));
+    let mut first = Bits::default();
+    first.create(0, 2, 7);
+    first.fields(&[21]);
+    manager
+        .on_packet_entities(&first.packet(1, true), |_, _| {})
+        .unwrap();
+
+    let mut replacement = Bits::default();
+    replacement.create(0, 2, 8);
+    replacement.fields(&[30]);
+    let mut seen = Vec::new();
+    manager
+        .try_on_packet_entities::<EntityError>(
+            &replacement.packet(1, true),
+            |manager, entity, op, displaced| {
+                let old = displaced.expect("the create reused an occupied slot");
+                assert_eq!(op, EntityOp::CREATED_ENTERED);
+                assert_eq!(manager.find(0).unwrap().serial, entity.serial);
+                seen.push((old.serial, entity.serial));
+                Ok(())
+            },
+        )
+        .unwrap();
+    assert_eq!(seen, [(7, 8)]);
 }
 
 #[test]
@@ -401,7 +438,7 @@ fn observer_failure_stops_packet() {
     let mut seen = Vec::new();
     let result = manager.try_on_packet_entities(
         &packet.packet(3, true),
-        |_, entity, _| -> Result<(), Box<dyn std::error::Error>> {
+        |_, entity, _, _| -> Result<(), Box<dyn std::error::Error>> {
             seen.push(entity.index);
             if entity.serial == 2 {
                 return Err(std::io::Error::other("stop").into());

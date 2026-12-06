@@ -395,7 +395,7 @@ impl GoldLedgerCollector {
     }
 }
 
-fn team_slot_field(slot: usize, field: &str) -> String {
+pub(super) fn team_slot_field(slot: usize, field: &str) -> String {
     format!("m_vecDataTeam.{slot:04}.{field}")
 }
 
