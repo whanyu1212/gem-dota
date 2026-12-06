@@ -40,7 +40,8 @@ def test_ssl_context_adds_certifi_roots_when_installed(tmp_path: Path, monkeypat
 
     ctx = fetch._ssl_context()
 
-    assert loaded == [str(cafile)]
+    # Windows also loads system certificates from memory without a CA filename.
+    assert [path for path in loaded if path is not None] == [str(cafile)]
     assert ctx.verify_mode == ssl.CERT_REQUIRED
     assert ctx.check_hostname is True
 
