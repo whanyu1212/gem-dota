@@ -19,6 +19,8 @@ pub struct StartingItem {
     pub game_time_s: Option<i64>,
     pub npc_name: String,
     pub item_name: String,
+    pub combat_log_index: usize,
+    pub target_player_id: Option<usize>,
 }
 
 /// A position read at an OpenDota interval before the lane window closes.
@@ -133,7 +135,13 @@ impl TickStart {
                         name
                     });
                 let items = reader.inventory(manager, names, hero);
-                let range = records.capture_starting_items(state.tick, player, &name, &items);
+                let range = records.capture_starting_items(
+                    state.tick,
+                    player,
+                    &name,
+                    &items,
+                    identity.hero_to_pid(&name),
+                );
                 if time.is_none() {
                     if !range.is_empty() {
                         self.pending_items.push((range, raw));
@@ -179,8 +187,10 @@ impl PlayerRecords {
         player: usize,
         name: &str,
         items: &[(usize, String)],
+        target_player_id: Option<usize>,
     ) -> Range<usize> {
         let begin = self.starting_items.len();
+        let combat_log_index = self.combat_log_count;
         if let Entry::Vacant(slot) = self.first_snapshot_tick.entry(player) {
             slot.insert(tick);
             self.starting_items.extend(
@@ -196,6 +206,8 @@ impl PlayerRecords {
                         game_time_s: None,
                         npc_name: name.to_owned(),
                         item_name: item.clone(),
+                        combat_log_index,
+                        target_player_id,
                     }),
             );
         }

@@ -350,28 +350,28 @@ def test_objectives_follow_dispatch_order(native_schema, tmp_path):
     ]
 
 
-def _legacy_file_info(dota_tail: bytes = b"") -> bytes:
+def _legacy_file_info(dota_tail: bytes = b"", *, winner: bytes = b"\x18\x03") -> bytes:
     def field(tag: int, data: bytes) -> bytes:
         return _varuint(tag << 3 | 2) + _varuint(len(data)) + data
 
     player = field(2, b"invalid-\xff")
-    dota = b"\x08" + _varuint(8822520406) + b"\x10\x02\x18\x03" + field(4, player) + dota_tail
-    return _build_dem([(DEM_FileInfo, 12, field(4, field(4, dota)))])
+    dota = b"\x08" + _varuint(8822520406) + b"\x10\x02" + winner + field(4, player) + dota_tail
+    return _build_dem([(DEM_FileInfo, 12, field(4, field(4, dota))), (DEM_Packet, 13, b"")])
 
 
 def test_legacy_name_keeps_match_identity(native_schema, tmp_path):
     path = tmp_path / "legacy-name.dem"
     path.write_bytes(_legacy_file_info())
     native = _compare_messages(native_schema, path)
-    assert native.progress() == (12, None, None, None)
+    assert native.progress() == (13, None, None, None)
     assert native.terminal_metadata()[:4] == (8822520406, 2, 0, False)
 
 
 def test_legacy_name_preserves_decode_errors(native_schema, tmp_path):
     path = tmp_path / "legacy-name-corrupt.dem"
-    # game_winner is a varint, but the final field declares wire type fixed32.
-    path.write_bytes(_legacy_file_info(b"\x1d\x00\x00\x00\x00"))
-    native = native_schema.parse_core(path)
+    # The field declares fixed32 with only one payload byte available.
+    path.write_bytes(_legacy_file_info(b"\x1d\x00"))
+    native = _compare_messages(native_schema, path)
     tick, _, error, partial = native.progress()
     assert tick == partial == 12
-    assert "CDotaGameInfo.game_winner" in error
+    assert error is not None

@@ -1,9 +1,19 @@
-//! Live ward observations in replay callback order.
+//! Ward lifecycle and live observations in replay callback order.
+//! References: OpenDota's Wards.java and Parse.java (buildWardEntry).
 
-use crate::schema::SendTableSchema;
-use crate::state::entities::{Entity, EntityOp};
+mod identity;
+
+use std::collections::{HashMap, VecDeque};
+
+use crate::state::{
+    combat_log::{CombatLogEntry, CombatLogType},
+    entities::{Entity, EntityManager, EntityOp},
+    string_table::StringTables,
+};
 
 use super::fields::{as_unsigned32, integer, world_position};
+use super::visibility::HERO_PREFIX;
+use identity::WardOwners;
 
 /// The network class of a ward.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,6 +29,21 @@ impl WardType {
         match self {
             Self::Observer => "observer",
             Self::Sentry => "sentry",
+        }
+    }
+
+    fn from_target(name: &str) -> Option<Self> {
+        match name {
+            "npc_dota_observer_wards" => Some(Self::Observer),
+            "npc_dota_sentry_wards" => Some(Self::Sentry),
+            _ => None,
+        }
+    }
+
+    fn lifespan_ticks(self) -> u32 {
+        match self {
+            Self::Observer => 360 * 30,
+            Self::Sentry => 420 * 30,
         }
     }
 }
@@ -39,45 +64,202 @@ pub struct WardObservation {
     pub owner_handle: Option<u32>,
 }
 
-/// Retains each live observation, including updates to already known slots.
+/// One placement in callback order, including its eventual departure if observed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WardEvent {
+    pub tick: u32,
+    /// Owner's player slot at placement, or -1 for an unresolved owner.
+    pub player_id: i64,
+    pub placer: String,
+    pub ward_type: WardType,
+    pub team: i64,
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+    pub expires_tick: Option<u32>,
+    pub killed_tick: Option<u32>,
+    pub killer: String,
+    /// Damage source of the combat-log death paired with the departure.
+    pub left_attacker: Option<String>,
+    /// Owner's player slot at departure, or -1 when it no longer resolves.
+    pub left_player_id: Option<i64>,
+}
+
+#[derive(Debug)]
+struct Departure {
+    tick: u32,
+    event: usize,
+    ward_type: WardType,
+    owner_id: i64,
+}
+
+#[derive(Debug)]
+struct WardDeath {
+    attacker: String,
+    source: String,
+}
+
+impl WardEvent {
+    fn record_departure(&mut self, left: &Departure, death: Option<WardDeath>) {
+        self.left_player_id = Some(left.owner_id);
+        let expired = match death {
+            Some(death) => {
+                self.left_attacker = Some(death.source);
+                if WardType::from_target(&death.attacker).is_some() {
+                    true
+                } else {
+                    self.killer = death.attacker;
+                    false
+                }
+            }
+            None => left.tick.saturating_sub(self.tick) >= self.ward_type.lifespan_ticks() - 30,
+        };
+        if expired {
+            self.expires_tick = Some(left.tick);
+        } else {
+            self.killed_tick = Some(left.tick);
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct WardCollector {
-    pub(super) observations: Vec<WardObservation>,
+    observations: Vec<WardObservation>,
+    events: Vec<WardEvent>,
+    /// The placement record for each slot whose previous life state was alive.
+    active: HashMap<u32, usize>,
+    owners: WardOwners,
+    pending: Vec<Departure>,
+    deaths: [VecDeque<WardDeath>; 2],
 }
 
 impl WardCollector {
+    pub(super) fn on_schema(&mut self) {
+        self.owners.on_schema();
+    }
+
     pub(super) fn on_entity(
         &mut self,
         tick: u32,
-        schema: &SendTableSchema,
+        manager: &EntityManager,
+        tables: Option<&StringTables>,
         entity: &Entity,
         op: EntityOp,
     ) {
+        let schema = manager.schema();
         let ward_type = match entity.class_name.as_ref() {
             "CDOTA_NPC_Observer_Ward" => WardType::Observer,
             "CDOTA_NPC_Observer_Ward_TrueSight" => WardType::Sentry,
+            name if name.starts_with(HERO_PREFIX) => {
+                self.owners.observe_hero(schema, tables, entity);
+                return;
+            }
             _ => return,
         };
+        self.flush(Some(tick));
         if op.has(EntityOp::DELETED) {
+            self.active.remove(&entity.index);
             return;
         }
-
-        // The Python extractor treats a create with no life state as alive.
         let life_state = integer(entity, schema, "m_lifeState")
             .unwrap_or_else(|| if op.has(EntityOp::CREATED) { 0 } else { 2 });
-        if life_state != 0 {
-            return;
+        let owner_handle = entity.get(schema, "m_hOwnerEntity").and_then(as_unsigned32);
+        if life_state == 0 {
+            let observation = WardObservation {
+                tick,
+                index: entity.index,
+                serial: entity.serial,
+                op,
+                ward_type,
+                team: integer(entity, schema, "m_iTeamNum"),
+                position: world_position(entity, schema),
+                owner_handle,
+            };
+            if !self.active.contains_key(&entity.index) {
+                self.place(manager, tables, &observation);
+            }
+            self.observations.push(observation);
+        } else if let Some(event) = self.active.remove(&entity.index) {
+            if life_state == 1 {
+                let owner = owner_handle.and_then(|handle| manager.find_by_handle(handle));
+                self.pending.push(Departure {
+                    tick,
+                    event,
+                    ward_type,
+                    owner_id: self.owners.owner_id(schema, owner),
+                });
+            }
         }
-        self.observations.push(WardObservation {
-            tick,
-            index: entity.index,
-            serial: entity.serial,
-            op,
-            ward_type,
-            team: integer(entity, schema, "m_iTeamNum"),
-            position: world_position(entity, schema),
-            owner_handle: entity.get(schema, "m_hOwnerEntity").and_then(as_unsigned32),
+    }
+
+    fn place(
+        &mut self,
+        manager: &EntityManager,
+        tables: Option<&StringTables>,
+        row: &WardObservation,
+    ) {
+        let owner = row
+            .owner_handle
+            .and_then(|handle| manager.find_by_handle(handle));
+        let player_id = self.owners.owner_id(manager.schema(), owner);
+        let placer = owner
+            .and_then(|entity| self.owners.hero_name(manager.schema(), tables, entity))
+            .map(|name| name.to_string())
+            .unwrap_or_default();
+        let (x, y) = row.position.unzip();
+        self.active.insert(row.index, self.events.len());
+        self.events.push(WardEvent {
+            tick: row.tick,
+            player_id,
+            placer,
+            ward_type: row.ward_type,
+            team: row.team.unwrap_or_default(),
+            x,
+            y,
+            expires_tick: None,
+            killed_tick: None,
+            killer: String::new(),
+            left_attacker: None,
+            left_player_id: None,
         });
+    }
+
+    pub(super) fn on_combat_log(&mut self, entry: &CombatLogEntry) {
+        self.flush(Some(entry.tick));
+        if entry.log_type == CombatLogType::Death {
+            if let Some(ward_type) = WardType::from_target(&entry.target_name) {
+                self.deaths[ward_type as usize].push_back(WardDeath {
+                    attacker: entry.attacker_name.clone(),
+                    source: if entry.damage_source_name.is_empty() {
+                        "dota_unknown".into()
+                    } else {
+                        entry.damage_source_name.clone()
+                    },
+                });
+            }
+        }
+    }
+
+    fn flush(&mut self, before: Option<u32>) {
+        self.pending.retain(|left| {
+            if before.is_some_and(|tick| left.tick >= tick) {
+                return true;
+            }
+            let death = self.deaths[left.ward_type as usize].pop_front();
+            self.events[left.event].record_departure(left, death);
+            false
+        });
+    }
+
+    pub(super) fn finish(mut self) -> (Vec<WardObservation>, Vec<WardEvent>) {
+        self.flush(None);
+        for event in &mut self.events {
+            if event.placer.is_empty() {
+                if let Some(name) = self.owners.player_name(event.player_id) {
+                    name.clone_into(&mut event.placer);
+                }
+            }
+        }
+        (self.observations, self.events)
     }
 }
 

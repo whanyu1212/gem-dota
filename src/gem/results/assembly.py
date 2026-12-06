@@ -45,6 +45,15 @@ if TYPE_CHECKING:
     from gem.extractors.wards import WardEvent, WardsExtractor
     from gem.parser import ReplayParser
     from gem.proto.dota_gcmessages_common_pb2 import CMsgDOTAMatch
+    from gem.results._native_collectors import (
+        NativeCampInputs,
+        NativeCourierInputs,
+        NativeDraftInputs,
+        NativeIntervalInputs,
+        NativeObjectiveInputs,
+        NativePlayerInputs,
+    )
+    from gem.results._native_parse import NativeReplayState
     from gem.results.models import (
         ChatEntry,
         EntityVisibilityEvent,
@@ -55,7 +64,66 @@ if TYPE_CHECKING:
         VisionModifierEvent,
         VisionModifierPairingIssue,
     )
+    from gem.state.entities import EntityManager
     from gem.state.game_clock import GameClock
+
+
+_Roster = tuple[list[tuple[int, str | None, int | None]], list[tuple[int, int, str, str]]]
+
+
+def _entity_roster(manager: EntityManager | None) -> _Roster:
+    if manager is None:
+        return [], []
+    players = []
+    resource = manager.find_by_class_name("CDOTA_PlayerResource")
+    if resource is not None:
+        for player_id in range(10):
+            slot = f"{player_id:04d}"
+            name = resource.get_string(f"m_vecPlayerData.{slot}.m_iszPlayerName")
+            if not name:
+                name = resource.get_string(f"m_iszPlayerNames.{slot}")
+            steam_id = resource.get_uint64(f"m_vecPlayerData.{slot}.m_iPlayerSteamID")
+            if not steam_id:
+                steam_id = resource.get_uint64(f"m_iPlayerSteamIDs.{slot}")
+            players.append((player_id, name, steam_id))
+
+    teams = []
+    for entity in manager.entities:
+        if entity is None or not entity.active or entity.get_class_name() != "CDOTATeam":
+            continue
+        team = entity.get_int32("m_iTeamNum")
+        if team in (2, 3):
+            teams.append(
+                (
+                    team,
+                    entity.get_uint32("m_unTournamentTeamID") or 0,
+                    entity.get_string("m_szTeamname") or "",
+                    entity.get_string("m_szTag") or "",
+                )
+            )
+    return players, teams
+
+
+def _apply_roster(match: ParsedMatch, roster: _Roster) -> None:
+    steam_id_base = 76561197960265728
+    player_names, team_names = roster
+    for player_id, name, steam_id in player_names:
+        player = match.players[player_id]
+        if name:
+            player.player_name = name
+        if isinstance(steam_id, int) and steam_id > 0:
+            player.steam_id = steam_id
+            if steam_id > steam_id_base:
+                player.account_id = steam_id - steam_id_base
+    for team, team_id, name, tag in team_names:
+        if team == 2:
+            match.radiant_team_id = team_id
+            match.radiant_team_name = name
+            match.radiant_team_tag = tag
+        elif team == 3:
+            match.dire_team_id = team_id
+            match.dire_team_name = name
+            match.dire_team_tag = tag
 
 
 def _player_slot_to_player_id(player_slot: int) -> int | None:
@@ -396,7 +464,7 @@ _BUILDING_NAME_PARTS = ("_tower", "_rax_", "_healers", "_fort")
 
 
 def _build_objectives(
-    obj_ext: ObjectivesExtractor,
+    obj_ext: ObjectivesExtractor | NativeObjectiveInputs,
     combat_agg: _CombatAggregator,
     first_blood_entry: CombatLogEntry | None,
     pid_to_team: dict[int, int],
@@ -781,7 +849,7 @@ def _radiant_win_from_ancient(combat_log: list[CombatLogEntry]) -> bool | None:
 
 
 def _radiant_adv_from_intervals(
-    interval_ext: IntervalExtractor | None,
+    interval_ext: IntervalExtractor | NativeIntervalInputs | None,
 ) -> tuple[list[int], list[int], list[int]] | None:
     """Build Radiant gold/XP advantage from OpenDota-style interval snapshots."""
     batches = _complete_interval_batches(interval_ext)
@@ -890,7 +958,7 @@ def _radiant_adv_from_minute_series(
 
 
 def _complete_interval_batches(
-    interval_ext: IntervalExtractor | None,
+    interval_ext: IntervalExtractor | NativeIntervalInputs | None,
 ) -> list[dict[int, IntervalSnapshot]] | None:
     """Return complete interval batches keyed by player id.
 
@@ -932,7 +1000,7 @@ def _complete_interval_batches(
 
 
 def _interval_series_by_player(
-    interval_ext: IntervalExtractor | None,
+    interval_ext: IntervalExtractor | NativeIntervalInputs | None,
 ) -> dict[int, IntervalTimeSeries]:
     """Build complete OpenDota-style player minute arrays from interval snapshots."""
     from gem.extractors.intervals import IntervalTimeSeries
@@ -1024,7 +1092,7 @@ def _gold_ledger(
 
 
 def _buyback_spends_by_player(
-    spends: list[BuybackSpend] | None, interval_ext: IntervalExtractor | None
+    spends: list[BuybackSpend] | None, interval_ext: IntervalExtractor | NativeIntervalInputs | None
 ) -> dict[int, list[BuybackSpend]]:
     """Group observed buyback spends by logical player id."""
     by_player: dict[int, list[BuybackSpend]] = defaultdict(list)
@@ -1039,9 +1107,9 @@ def _buyback_spends_by_player(
 
 def _add_camp_facts(
     match: ParsedMatch,
-    neutral_camp_ext: NeutralCampExtractor,
+    neutral_camp_ext: NeutralCampExtractor | NativeCampInputs,
     combat_agg: _CombatAggregator,
-    interval_ext: IntervalExtractor | None,
+    interval_ext: IntervalExtractor | NativeIntervalInputs | None,
 ) -> None:
     """Set the camp creeps and stacks, with their killers and stackers."""
     creeps, candidates = neutral_camp_ext.finalize()
@@ -1173,7 +1241,7 @@ def _credit_non_hero_kills(
     match: ParsedMatch,
     all_entries: list[CombatLogEntry],
     combat_agg: _CombatAggregator,
-    player_ext: PlayerExtractor,
+    player_ext: PlayerExtractor | NativePlayerInputs,
 ) -> None:
     """Credit tower/creep-finished hero kills to the hero the scoreboard credits.
 
@@ -1237,9 +1305,9 @@ def _credit_non_hero_kills(
 def _populate_player_series(
     match: ParsedMatch,
     *,
-    player_ext: PlayerExtractor,
+    player_ext: PlayerExtractor | NativePlayerInputs,
     combat_agg: _CombatAggregator,
-    interval_ext: IntervalExtractor | None,
+    interval_ext: IntervalExtractor | NativeIntervalInputs | None,
     interval_min_series: dict[int, IntervalTimeSeries],
     clock: GameClock,
     radiant_win: bool | None,
@@ -1566,26 +1634,27 @@ def _populate_player_series(
 
 
 def build_parsed_match(
-    parser: ReplayParser,
-    player_ext: PlayerExtractor,
-    obj_ext: ObjectivesExtractor,
-    ward_ext: WardsExtractor,
-    courier_ext: CourierExtractor,
-    draft_ext: DraftExtractor,
+    parser: ReplayParser | NativeReplayState,
+    player_ext: PlayerExtractor | NativePlayerInputs,
+    obj_ext: ObjectivesExtractor | NativeObjectiveInputs,
+    ward_ext: WardsExtractor | list[WardEvent],
+    courier_ext: CourierExtractor | NativeCourierInputs,
+    draft_ext: DraftExtractor | NativeDraftInputs,
     combat_agg: _CombatAggregator,
     all_entries: list[CombatLogEntry],
     chat_entries: list[ChatEntry],
     smoke_events: list[SmokeEvent] | None = None,
     vision_modifier_events: list[VisionModifierEvent] | None = None,
     neutral_item_finds: list[NeutralItemFoundEvent] | None = None,
-    interval_ext: IntervalExtractor | None = None,
+    interval_ext: IntervalExtractor | NativeIntervalInputs | None = None,
     hero_visibility_events: list[HeroVisibilityEvent] | None = None,
     vision_modifier_pairing_issues: list[VisionModifierPairingIssue] | None = None,
     entity_visibility_events: list[EntityVisibilityEvent] | None = None,
     buyback_spends: list[BuybackSpend] | None = None,
     chat_event_times: list[_ChatEventTime] | None = None,
     runes: list[Rune] | None = None,
-    neutral_camp_ext: NeutralCampExtractor | None = None,
+    neutral_camp_ext: NeutralCampExtractor | NativeCampInputs | None = None,
+    roster: _Roster | None = None,
 ) -> ParsedMatch:
     """Assemble a :class:`ParsedMatch` from extractor state after a completed parse.
 
@@ -1597,7 +1666,7 @@ def build_parsed_match(
         parser: Completed :class:`ReplayParser` instance.
         player_ext: Attached :class:`PlayerExtractor`.
         obj_ext: Attached :class:`ObjectivesExtractor`.
-        ward_ext: Attached :class:`WardsExtractor`.
+        ward_ext: Attached :class:`WardsExtractor` or finalized native ward records.
         courier_ext: Attached :class:`CourierExtractor`.
         draft_ext: Attached :class:`DraftExtractor` (already finalized).
         combat_agg: Populated :class:`_CombatAggregator`.
@@ -1618,6 +1687,7 @@ def build_parsed_match(
         runes: Every rune entity and how it ended (``RuneExtractor.finalize()``).
         neutral_camp_ext: Attached :class:`NeutralCampExtractor`, for the camp
             creeps and stacks.
+        roster: Terminal player and team identities, when collected by Rust.
 
     Returns:
         Fully populated :class:`ParsedMatch`.
@@ -1650,7 +1720,7 @@ def build_parsed_match(
         shrines=obj_ext.shrine_kills,
         banner_plants=obj_ext.banner_plants,
         runes=runes or [],
-        wards=ward_ext.ward_events,
+        wards=ward_ext if isinstance(ward_ext, list) else ward_ext.ward_events,
         combat_log=all_entries,
         chat=chat_entries,
         courier_snapshots=courier_ext.snapshots,
@@ -1764,43 +1834,9 @@ def build_parsed_match(
             dire_opp.lane_gold_adv = dire_opp.lane_total_gold - rad.lane_total_gold
             dire_opp.lane_xp_adv = dire_opp.lane_total_xp - rad.lane_total_xp
 
-    # Extract player names and Steam IDs from CDOTA_PlayerResource entity.
-    # Two field path variants: newer replays use m_vecPlayerData.{slot}.m_iszPlayerName,
-    # older replays use m_iszPlayerNames.{slot}.
-    # Reference: dotabuff/manta manta_test.go line ~703, odota/parser Parse.java line ~602
-    _STEAM_ID_BASE = 76561197960265728
-    if parser.entity_manager is not None:
-        pr = parser.entity_manager.find_by_class_name("CDOTA_PlayerResource")
-        if pr is not None:
-            for player_id in range(10):
-                slot = f"{player_id:04d}"
-                name = pr.get_string(f"m_vecPlayerData.{slot}.m_iszPlayerName")
-                if not name:
-                    name = pr.get_string(f"m_iszPlayerNames.{slot}")
-                if name:
-                    match.players[player_id].player_name = name
-                steam_id = pr.get_uint64(f"m_vecPlayerData.{slot}.m_iPlayerSteamID")
-                if not steam_id:
-                    steam_id = pr.get_uint64(f"m_iPlayerSteamIDs.{slot}")
-                if isinstance(steam_id, int) and steam_id > 0:
-                    match.players[player_id].steam_id = steam_id
-                    if steam_id > _STEAM_ID_BASE:
-                        match.players[player_id].account_id = steam_id - _STEAM_ID_BASE
-
-        # Extract team names and tags from CDOTATeam entities.
-        # m_iTeamNum 2 = Radiant, 3 = Dire.
-        for ent in parser.entity_manager.entities:
-            if ent is None or not ent.active or ent.get_class_name() != "CDOTATeam":
-                continue
-            team_num = ent.get_int32("m_iTeamNum")
-            if team_num == 2:
-                match.radiant_team_id = ent.get_uint32("m_unTournamentTeamID") or 0
-                match.radiant_team_name = ent.get_string("m_szTeamname") or ""
-                match.radiant_team_tag = ent.get_string("m_szTag") or ""
-            elif team_num == 3:
-                match.dire_team_id = ent.get_uint32("m_unTournamentTeamID") or 0
-                match.dire_team_name = ent.get_string("m_szTeamname") or ""
-                match.dire_team_tag = ent.get_string("m_szTag") or ""
+    if roster is None:
+        roster = _entity_roster(parser.entity_manager)
+    _apply_roster(match, roster)
 
     # Attach ward logs per player. obs_log/sen_log keep gem's native WardEvent
     # records; the OpenDota-shaped expiry logs (obs_left_log/sen_left_log) and the

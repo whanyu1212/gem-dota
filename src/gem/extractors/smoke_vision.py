@@ -7,10 +7,8 @@ callbacks on the parser, and ``finalize`` (called after ``parser.parse()``)
 back-fills team numbers from the :class:`PlayerExtractor` snapshots and returns
 the collected events.
 
-``SmokeExtractor`` takes a :class:`PlayerExtractor` because it needs live hero
-positions (``hero_pos``) at modifier-arrival time and the NPC-name → team map
-for the post-parse back-fill — the same dependency pattern as
-``gem.combat.aggregator._CombatAggregator``.
+``SmokeExtractor`` uses player snapshots to resolve hero positions and teams
+during post-parse back-fill.
 
 Smoke edge case (documented in CLAUDE.md, not a bug): the ``ITEM`` event fires
 when the item is consumed; one ``MODIFIER_ADD`` fires per hero that receives the
@@ -24,7 +22,7 @@ exclude summoned units (e.g. Beastmaster boars) from the group.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from gem.combat.log import CombatLogEntry
 from gem.results.models import (
@@ -40,8 +38,17 @@ from gem.results.models import (
 )
 
 if TYPE_CHECKING:
-    from gem.extractors.players import PlayerExtractor, PlayerStateSnapshot
-    from gem.parser import ReplayParser
+    from collections.abc import Callable
+
+    from gem.extractors._snapshots import PlayerStateSnapshot
+
+
+class _PlayerSnapshots(Protocol):
+    snapshots: list[PlayerStateSnapshot]
+
+
+class _CombatLogSource(Protocol):
+    def on_combat_log_entry(self, handler: Callable[[CombatLogEntry], None]) -> None: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,21 +131,21 @@ class VisionModifierExtractor:
     events: list[VisionModifierEvent]
     pairing_issues: list[VisionModifierPairingIssue]
 
-    def __init__(self, player_ext: PlayerExtractor) -> None:
+    def __init__(self, player_ext: _PlayerSnapshots) -> None:
         """Initialize the extractor.
 
         Args:
-            player_ext: Attached ``PlayerExtractor``, used to map caster NPC
-                names to team numbers during ``finalize``.
+            player_ext: Player snapshots used to map caster names to teams
+                during ``finalize``.
         """
         self._player_ext = player_ext
-        self._parser: ReplayParser | None = None
+        self._parser: _CombatLogSource | None = None
         self.events = []
         self.pairing_issues = []
         self._observations: list[_VisionObservation] = []
         self._finalized = False
 
-    def attach(self, parser: ReplayParser) -> None:
+    def attach(self, parser: _CombatLogSource) -> None:
         """Register the combat-log callback with the parser.
 
         Args:
@@ -637,15 +644,15 @@ class SmokeExtractor:
 
     events: list[SmokeEvent]
 
-    def __init__(self, player_ext: PlayerExtractor) -> None:
+    def __init__(self, player_ext: _PlayerSnapshots) -> None:
         """Initialize the extractor.
 
         Args:
-            player_ext: Attached ``PlayerExtractor``, used for live hero
-                positions and the NPC-name → team map during ``finalize``.
+            player_ext: Player snapshots used to resolve positions and teams
+                during ``finalize``.
         """
         self._player_ext = player_ext
-        self._parser: ReplayParser | None = None
+        self._parser: _CombatLogSource | None = None
         self.events = []
         # Retain all item uses in activation order. Incomplete/empty activations
         # are evidence too and must not be overwritten by a later use from the
@@ -656,7 +663,7 @@ class SmokeExtractor:
         # participants are mutable public dataclasses retained for the parse.
         self._participant_applied_game_time_s: dict[int, int] = {}
 
-    def attach(self, parser: ReplayParser) -> None:
+    def attach(self, parser: _CombatLogSource) -> None:
         """Register the combat-log callback with the parser.
 
         Args:
@@ -857,7 +864,7 @@ class SmokeExtractor:
 
 
 def _team_evidence_by_npc(
-    player_ext: PlayerExtractor,
+    player_ext: _PlayerSnapshots,
 ) -> tuple[dict[str, int], set[str]]:
     """Return consensus snapshot teams and names with conflicting evidence."""
     teams_by_npc: dict[str, set[int]] = {}
@@ -874,14 +881,14 @@ def _team_evidence_by_npc(
     return resolved, ambiguous
 
 
-def _team_by_npc(player_ext: PlayerExtractor) -> dict[str, int]:
+def _team_by_npc(player_ext: _PlayerSnapshots) -> dict[str, int]:
     """Build an NPC-name → consensus team map from player snapshots."""
     resolved, _ambiguous = _team_evidence_by_npc(player_ext)
     return resolved
 
 
 def _snapshots_by_npc(
-    player_ext: PlayerExtractor,
+    player_ext: _PlayerSnapshots,
 ) -> dict[str, list[PlayerStateSnapshot]]:
     """Index position-capable player snapshots by NPC name."""
     result: dict[str, list[PlayerStateSnapshot]] = {}

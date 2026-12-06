@@ -228,6 +228,23 @@ ChatEventCallback = Callable[["CDOTAUserMsg_ChatEvent", int], None]
 NeutralItemFoundCallback = Callable[["NeutralItemFoundEvent"], None]
 
 
+def _neutral_item_found_event(
+    tick: int, msg: CDOTAUserMsg_FoundNeutralItem
+) -> NeutralItemFoundEvent:
+    return NeutralItemFoundEvent(
+        tick=tick,
+        player_id=msg.player_id,
+        item_ability_id=msg.item_ability_id,
+        item_key=item_key_by_id(msg.item_ability_id) or "",
+        item_tier=msg.item_tier,
+        tier_item_count=msg.tier_item_count,
+        enhancement_ability_id=msg.enhancement_ability_id,
+        enhancement_key=item_key_by_id(msg.enhancement_ability_id) or "",
+        enhancement_level=msg.enhancement_level,
+        trinket_level=msg.trinket_level,
+    )
+
+
 class ReplayParser:
     """Drives a full Source 2 replay parse, wiring all subsystems together.
 
@@ -974,17 +991,6 @@ class ReplayParser:
             return
         msg = CDOTAUserMsg_FoundNeutralItem()
         _parse_proto(msg, payload)
-        event = NeutralItemFoundEvent(
-            tick=self.tick,
-            player_id=msg.player_id,
-            item_ability_id=msg.item_ability_id,
-            item_key=item_key_by_id(msg.item_ability_id) or "",
-            item_tier=msg.item_tier,
-            tier_item_count=msg.tier_item_count,
-            enhancement_ability_id=msg.enhancement_ability_id,
-            enhancement_key=item_key_by_id(msg.enhancement_ability_id) or "",
-            enhancement_level=msg.enhancement_level,
-            trinket_level=msg.trinket_level,
-        )
+        event = _neutral_item_found_event(self.tick, msg)
         for cb in self._neutral_item_found_callbacks:
             cb(event)

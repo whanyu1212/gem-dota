@@ -95,6 +95,8 @@ impl<M: Message + Default> ReplayMessage<M> {
 #[derive(Default)]
 pub struct ReplayMessages {
     pub combat_log: Vec<CombatLogEntry>,
+    /// Observer clock for untimed smoke entries, keyed by combat dispatch index.
+    pub smoke_game_times: Vec<(usize, i64)>,
     pub chat: Vec<ChatMessage>,
     pub chat_events: Vec<ChatEvent>,
     pub neutral_items: Vec<NeutralItemFound>,
@@ -109,6 +111,7 @@ impl ReplayMessages {
         event: GameEvent<'_>,
         tables: &StringTables,
         tick: u32,
+        game_time_s: Option<i64>,
         observer: &mut impl ReplayObserver,
     ) {
         if event.schema.name != LEGACY_COMBAT_EVENT {
@@ -123,10 +126,25 @@ impl ReplayMessages {
         {
             self.post_game_tick.get_or_insert(tick);
         }
-        self.record_combat_log(line, observer);
+        self.record_combat_log(line, game_time_s, observer);
     }
 
-    fn record_combat_log(&mut self, line: CombatLogEntry, observer: &mut impl ReplayObserver) {
+    fn record_combat_log(
+        &mut self,
+        line: CombatLogEntry,
+        game_time_s: Option<i64>,
+        observer: &mut impl ReplayObserver,
+    ) {
+        if line.game_time_s.is_none()
+            && matches!(
+                line.inflictor_name.as_str(),
+                "item_smoke_of_deceit" | "modifier_smoke_of_deceit"
+            )
+        {
+            if let Some(time) = game_time_s {
+                self.smoke_game_times.push((self.combat_log.len(), time));
+            }
+        }
         observer.on_combat_log(&line);
         self.combat_log.push(line);
     }
@@ -154,7 +172,8 @@ impl Replay {
                 if chat.r#type() == DotaChatMessage::ChatMessageRunePickup {
                     let entry =
                         CombatLogEntry::rune_pickup(chat.playerid_1(), chat.value(), self.tick);
-                    self.messages.record_combat_log(entry, observer);
+                    self.messages
+                        .record_combat_log(entry, self.clock.game_time_s, observer);
                 }
                 let event = ChatEvent {
                     tick: self.tick,
@@ -226,7 +245,8 @@ impl Replay {
             .map_err(ReplayError::Clock)?;
         if let Some(names) = self.string_tables.by_name(COMBAT_NAMES) {
             let line = CombatLogEntry::from_s2(msg, names, self.tick, game_time, source);
-            self.messages.record_combat_log(line, observer);
+            self.messages
+                .record_combat_log(line, self.clock.game_time_s, observer);
         }
         if state == Some(POST_GAME) {
             self.messages.post_game_tick.get_or_insert(self.tick);

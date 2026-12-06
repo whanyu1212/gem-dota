@@ -496,6 +496,113 @@ class PlayerTimeSeries:
     max_mana_t: list[float] = field(default_factory=list)
 
 
+class _PlayerSnapshotSeries:
+    """Build public time series from dense and minute player snapshots."""
+
+    __slots__ = ()
+
+    snapshots: list[PlayerStateSnapshot]
+    _minute_snaps: list[PlayerStateSnapshot]
+    _game_start_tick: int | None
+
+    def time_series(self, player_id: int) -> PlayerTimeSeries:
+        """Aggregate snapshots for one player into time-series lists.
+
+        Args:
+            player_id: Player slot (0-9).
+
+        Returns:
+            A ``PlayerTimeSeries`` with parallel lists indexed by sample number.
+        """
+        ts = PlayerTimeSeries(player_id=player_id)
+        for snap in self.snapshots:
+            if snap.player_id != player_id:
+                continue
+            ts.ticks.append(snap.tick)
+            ts.gold_t.append(snap.gold)
+            ts.total_earned_gold_t.append(snap.total_earned_gold)
+            ts.total_earned_xp_t.append(snap.total_earned_xp)
+            ts.net_worth_t.append(snap.net_worth)
+            ts.lh_t.append(snap.lh)
+            ts.dn_t.append(snap.dn)
+            ts.xp_t.append(snap.xp)
+            ts.hp_t.append(snap.hp)
+            ts.max_hp_t.append(snap.max_hp)
+            ts.mana_t.append(snap.mana)
+            ts.max_mana_t.append(snap.max_mana)
+            ts.x_t.append(snap.x)
+            ts.y_t.append(snap.y)
+            ts.total_hero_damage_t.append(snap.total_hero_damage)
+            ts.total_hero_healing_t.append(snap.total_hero_healing)
+            ts.total_deaths_t.append(snap.total_deaths)
+            ts.total_stuns_t.append(snap.total_stuns)
+        return ts
+
+    def minute_time_series(self, player_id: int) -> PlayerTimeSeries:
+        """Aggregate per-minute snapshots for one player into time-series lists.
+
+        Returns a ``PlayerTimeSeries`` sampled at each game-minute boundary
+        (every 1800 ticks from game start). ``total_earned_gold_t`` /
+        ``total_earned_xp_t`` match OpenDota's cumulative gold/XP semantics;
+        ``gold_t`` remains current unspent gold. ``game_times_s`` is the
+        authoritative parallel game-relative axis (``0, 60, 120, ...``).
+
+        Only populated when ``minute_snapshots=True`` (the default) and the
+        parser fires the game-start event.
+
+        Args:
+            player_id: Player slot (0-9).
+
+        Returns:
+            A ``PlayerTimeSeries`` with one entry per game minute.
+        """
+        # Deduplicate by game minute — keep the last snap per minute index.
+        # Duplicates arise when on_game_end fires within the same minute as a
+        # regular boundary sample, or when entity callbacks fire multiple times
+        # at the same tick. Using a dict keyed by minute ensures one entry per
+        # minute, with the latest (most accurate) value winning.
+        seen: dict[int, PlayerStateSnapshot] = {}  # minute_index → snap
+        for i, snap in enumerate(s for s in self._minute_snaps if s.player_id == player_id):
+            if snap.game_time_s is not None and snap.game_time_s >= 0:
+                minute = snap.game_time_s // 60
+            elif self._game_start_tick is not None:
+                minute = (snap.tick - self._game_start_tick) // 1800
+            else:
+                minute = i
+            seen[minute] = snap
+
+        ts = PlayerTimeSeries(player_id=player_id)
+        for snap in (seen[k] for k in sorted(seen)):
+            ts.ticks.append(snap.tick)
+            # ``seen`` is keyed by the authoritative game-minute index. Preserve
+            # that axis explicitly instead of asking consumers to reconstruct it
+            # from absolute replay ticks (whose origin differs across replays).
+            if snap.game_time_s is not None and snap.game_time_s >= 0:
+                ts.game_times_s.append((snap.game_time_s // 60) * 60)
+            elif self._game_start_tick is not None:
+                ts.game_times_s.append(max(0, (snap.tick - self._game_start_tick) // 1800) * 60)
+            else:
+                ts.game_times_s.append(len(ts.game_times_s) * 60)
+            ts.gold_t.append(snap.gold)
+            ts.total_earned_gold_t.append(snap.total_earned_gold)
+            ts.total_earned_xp_t.append(snap.total_earned_xp)
+            ts.net_worth_t.append(snap.net_worth)
+            ts.lh_t.append(snap.lh)
+            ts.dn_t.append(snap.dn)
+            ts.xp_t.append(snap.xp)
+            ts.hp_t.append(snap.hp)
+            ts.max_hp_t.append(snap.max_hp)
+            ts.mana_t.append(snap.mana)
+            ts.max_mana_t.append(snap.max_mana)
+            ts.x_t.append(snap.x)
+            ts.y_t.append(snap.y)
+            ts.total_hero_damage_t.append(snap.total_hero_damage)
+            ts.total_hero_healing_t.append(snap.total_hero_healing)
+            ts.total_deaths_t.append(snap.total_deaths)
+            ts.total_stuns_t.append(snap.total_stuns)
+        return ts
+
+
 def _hero_npc_name(hero: Entity, entity_names: StringTable | None) -> str | None:
     """Return a hero entity's NPC name from the ``EntityNames`` string table.
 

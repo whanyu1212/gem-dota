@@ -35,7 +35,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parent
@@ -323,6 +323,7 @@ def evaluate_match(
     include_smoke_parity: bool = False,
     keep_dem_dir: Path | None = None,
     manifest_dir: Path | None = audit.DEFAULT_FIXTURES_DIR,
+    backend: Literal["python", "rust"] = "python",
 ) -> MatchRunOutcome:
     """Parse one match once and run invariants, API checks, and OpenDota parity.
 
@@ -337,6 +338,7 @@ def evaluate_match(
         keep_dem_dir: Optional directory to persist decompressed ``.dem`` files.
         manifest_dir: Directory containing ``manifest.json`` for ``stale_fields`` and
             ``known_bugs`` annotations (defaults to ``tests/fixtures/opendota``).
+        backend: Replay engine used in the single-replay checks.
 
     Returns:
         :class:`MatchRunOutcome` with timings, errors, invariants, and parity tallies.
@@ -375,7 +377,9 @@ def evaluate_match(
 
         parse_start = time.perf_counter()
         try:
-            match = gem.parse(dem_path)
+            match = (
+                gem.parse(dem_path, backend="rust") if backend == "rust" else gem.parse(dem_path)
+            )
             parse_seconds = time.perf_counter() - parse_start
         except Exception:
             parse_seconds = time.perf_counter() - parse_start
@@ -632,6 +636,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Parallel worker processes (default: 4).",
     )
     parser.add_argument(
+        "--backend",
+        choices=("python", "rust"),
+        default="python",
+        help="Replay engine for the single-replay checks (default: python).",
+    )
+    parser.add_argument(
         "--skip-api-checks",
         action="store_true",
         help="Skip JSON round-trip, analyze(), and Parquet checks (parse + invariants + parity only).",
@@ -711,6 +721,7 @@ def _evaluate_synced(
     run_api_checks: bool,
     include_smoke_parity: bool,
     keep_dem_dir: Path | None,
+    backend: Literal["python", "rust"] = "python",
 ) -> list[MatchRunOutcome]:
     total = len(synced)
 
@@ -732,6 +743,7 @@ def _evaluate_synced(
                 run_api_checks=run_api_checks,
                 include_smoke_parity=include_smoke_parity,
                 keep_dem_dir=keep_dem_dir,
+                backend=backend,
             )
             outcomes.append(outcome)
             _log_progress(done, outcome)
@@ -746,6 +758,7 @@ def _evaluate_synced(
                     run_api_checks=run_api_checks,
                     include_smoke_parity=include_smoke_parity,
                     keep_dem_dir=keep_dem_dir,
+                    backend=backend,
                 )
                 for entry, archive_path, opendota_path in synced
             ]
@@ -847,6 +860,7 @@ def main(argv: list[str] | None = None) -> int:
         run_api_checks=not args.skip_api_checks,
         include_smoke_parity=args.include_smoke_parity,
         keep_dem_dir=(args.cache_dir / "dem") if args.keep_dem else None,
+        backend=args.backend,
     )
 
     merged_parity: dict[str, audit.FieldResult] = {}
@@ -873,6 +887,7 @@ def main(argv: list[str] | None = None) -> int:
 
     summary_payload = {
         "schema_version": 1,
+        "backend": args.backend,
         "git_sha": _git_short_sha(),
         "ran_at": datetime.now(timezone.utc)
         .replace(microsecond=0)
