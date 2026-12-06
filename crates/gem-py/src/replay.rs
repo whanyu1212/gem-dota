@@ -10,6 +10,7 @@ use gem_core::state::{
     combat_log::CombatLogEntry,
     entities::{Entity, EntityOp},
 };
+use pyo3::exceptions::PyOSError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
 
@@ -458,7 +459,14 @@ fn combat_dict<'py>(py: Python<'py>, entry: &CombatLogEntry) -> PyResult<Bound<'
 
 pub(crate) fn read_demo(path: PathBuf) -> PyResult<Vec<u8>> {
     std::fs::read(&path).map_err(|error| {
-        pyo3::exceptions::PyOSError::new_err((error.raw_os_error(), error.to_string(), path))
+        let code = error.raw_os_error();
+        let message = error.to_string();
+        if cfg!(windows) {
+            // CPython translates Win32 codes supplied as winerror into errno.
+            PyOSError::new_err((None::<i32>, message, path, code))
+        } else {
+            PyOSError::new_err((code, message, path))
+        }
     })
 }
 

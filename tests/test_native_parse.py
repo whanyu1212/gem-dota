@@ -82,8 +82,9 @@ def test_parse_reports_partial_status(tmp_path, caplog, data, diagnostic, tick):
         assert diagnostic in caplog.text
 
 
-def test_parse_missing_path(tmp_path):
-    path = tmp_path / "missing.dem"
+@pytest.mark.parametrize("relative_path", ["missing.dem", "missing/replay.dem"])
+def test_parse_missing_path(tmp_path, relative_path):
+    path = tmp_path / relative_path
     with pytest.raises(FileNotFoundError) as error:
         gem.parse(path)
 
