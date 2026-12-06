@@ -6,10 +6,16 @@ mod user_messages;
 
 use std::error::Error;
 use std::fmt;
+use std::fs::File;
+use std::io::{BufRead, BufReader};
+use std::path::Path;
 
 use prost::Message;
 
-use crate::binary::{BinaryError, DemoStream, InnerMessage, read_inner_messages_filtered};
+use crate::binary::{
+    BinaryError, DemoReader, DemoStream, InnerMessage, read_inner_messages_filtered,
+    stream::StreamReadError,
+};
 use crate::proto::{
     CDemoClassInfo, CDemoFileInfo, CDemoFullPacket, CDemoPacket, CMsgSource1LegacyGameEvent,
     CnetMsgTick, CsvcMsgPacketEntities, CsvcMsgServerInfo, EBaseGameEvents, EDemoCommands,
@@ -247,6 +253,79 @@ pub fn parse_replay(data: &[u8], observer: &mut impl ReplayObserver) -> Replay {
     replay
 }
 
+enum RunFailure {
+    Replay(ReplayError),
+    Io(std::io::Error),
+}
+
+impl From<ReplayError> for RunFailure {
+    fn from(error: ReplayError) -> Self {
+        Self::Replay(error)
+    }
+}
+
+impl From<StreamReadError> for RunFailure {
+    fn from(error: StreamReadError) -> Self {
+        match error {
+            StreamReadError::Binary(err) => Self::Replay(ReplayError::Binary(err)),
+            StreamReadError::Io(err) => Self::Io(err),
+        }
+    }
+}
+
+/// Streams and reconstructs entity state from a buffered Source 2 demo reader.
+#[must_use]
+pub fn parse_replay_reader<R: BufRead>(
+    reader: R,
+    total_len: Option<u64>,
+    observer: &mut impl ReplayObserver,
+) -> Replay {
+    let mut replay = Replay::default();
+    if let Err(error) = replay.run_reader_preserving_io(reader, total_len, observer) {
+        let replay_err = match error {
+            RunFailure::Replay(err) => err,
+            RunFailure::Io(err) => ReplayError::Binary(BinaryError::Io(err.to_string())),
+        };
+        replay.parse_error = Some(replay_err);
+        replay.truncated_at_tick = Some(replay.tick);
+    }
+    replay.clock.finish();
+    replay.fill_match_identity();
+    replay
+}
+
+/// Opens and streams a Source 2 demo file from disk without buffering the whole file.
+///
+/// # Errors
+///
+/// Returns an `std::io::Error` if opening or reading the file fails; malformed or truncated
+/// replay content is captured in `Replay::parse_error` and `Replay::truncated_at_tick`.
+pub fn parse_replay_file(
+    path: &Path,
+    observer: &mut impl ReplayObserver,
+) -> Result<Replay, std::io::Error> {
+    let file = File::open(path)?;
+    // Non-regular files (FIFOs, named pipes, /dev/fd/N) report length 0; stream to EOF instead.
+    let total_len = file
+        .metadata()
+        .ok()
+        .filter(|m| m.is_file())
+        .map(|m| m.len());
+    let reader = BufReader::with_capacity(64 * 1024, file);
+    let mut replay = Replay::default();
+    match replay.run_reader_preserving_io(reader, total_len, observer) {
+        Ok(()) => {}
+        Err(RunFailure::Io(err)) => return Err(err),
+        Err(RunFailure::Replay(err)) => {
+            replay.parse_error = Some(err);
+            replay.truncated_at_tick = Some(replay.tick);
+        }
+    }
+    replay.clock.finish();
+    replay.fill_match_identity();
+    Ok(replay)
+}
+
 impl Replay {
     pub(crate) fn entity_state(&self) -> Option<EntityReplayState<'_>> {
         Some(EntityReplayState {
@@ -257,20 +336,51 @@ impl Replay {
         })
     }
 
+    fn run_frame(
+        &mut self,
+        tick: u32,
+        msg_type: u32,
+        data: &[u8],
+        previous_tick: &mut Option<u32>,
+        observer: &mut impl ReplayObserver,
+    ) -> Result<(), ReplayError> {
+        self.tick = tick;
+        if *previous_tick != Some(tick) {
+            *previous_tick = Some(tick);
+            let rules = self.game_rules();
+            self.clock
+                .snapshot_tick_start(rules)
+                .map_err(ReplayError::Clock)?;
+        }
+        observer.on_outer_message(tick, msg_type);
+        self.dispatch_outer(msg_type, data, observer)
+    }
+
     fn run(&mut self, data: &[u8], observer: &mut impl ReplayObserver) -> Result<(), ReplayError> {
         let mut stream = DemoStream::new(data).map_err(ReplayError::Binary)?;
         let mut previous_tick = None;
         while let Some(frame) = stream.next_message().map_err(ReplayError::Binary)? {
-            self.tick = frame.tick;
-            if previous_tick != Some(frame.tick) {
-                previous_tick = Some(frame.tick);
-                let rules = self.game_rules();
-                self.clock
-                    .snapshot_tick_start(rules)
-                    .map_err(ReplayError::Clock)?;
-            }
-            observer.on_outer_message(frame.tick, frame.msg_type);
-            self.dispatch_outer(frame.msg_type, &frame.data, observer)?;
+            self.run_frame(
+                frame.tick,
+                frame.msg_type,
+                &frame.data,
+                &mut previous_tick,
+                observer,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn run_reader_preserving_io<R: BufRead>(
+        &mut self,
+        reader: R,
+        total_len: Option<u64>,
+        observer: &mut impl ReplayObserver,
+    ) -> Result<(), RunFailure> {
+        let mut demo = DemoReader::new_preserving_io(reader, total_len)?;
+        let mut previous_tick = None;
+        while let Some((tick, msg_type, data)) = demo.next_frame_preserving_io()? {
+            self.run_frame(tick, msg_type, data, &mut previous_tick, observer)?;
         }
         Ok(())
     }
@@ -537,5 +647,12 @@ mod tests {
         let manager = replay.entity_manager.unwrap();
         assert!(manager.schema().serializer_id("Test").is_some());
         assert_eq!(manager.class_id_size(), 0);
+    }
+
+    #[test]
+    fn parse_replay_file_propagates_directory_io_error() {
+        let dir = std::env::temp_dir();
+        let result = parse_replay_file(&dir, &mut ());
+        assert!(result.is_err());
     }
 }

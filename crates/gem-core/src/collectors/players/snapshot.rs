@@ -1,6 +1,9 @@
 //! Live hero state and team economy for the player sampler.
 
 use std::collections::HashMap;
+use std::sync::{Arc, LazyLock};
+
+static EMPTY_STR: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from(""));
 
 use super::cells::CELL_SIZE;
 use super::identity::hero_aliases;
@@ -17,11 +20,11 @@ const NULL_HANDLE: u32 = 0xff_ffff;
 type Path = Option<FieldPath>;
 
 /// One sampled player, with economy and cumulative combat totals as of this tick.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PlayerSnapshot {
     pub tick: u32,
     pub player_id: usize,
-    pub npc_name: String,
+    pub npc_name: Arc<str>,
     pub team: i64,
     pub level: i64,
     pub xp: i64,
@@ -40,13 +43,46 @@ pub struct PlayerSnapshot {
     pub game_time_s: Option<i64>,
     pub life_state: i64,
     /// Learned abilities in first slot occurrence order, with their last observed level.
-    pub ability_levels: Vec<(String, i64)>,
+    pub ability_levels: Vec<(Arc<str>, i64)>,
     pub total_hero_damage: i64,
     pub total_hero_healing: i64,
     pub total_deaths: i64,
     pub total_stuns: f64,
     /// Occupied slots in ascending order, including backpack and stash on dense samples.
-    pub items: Vec<(usize, String)>,
+    pub items: Vec<(usize, Arc<str>)>,
+}
+
+impl Default for PlayerSnapshot {
+    fn default() -> Self {
+        Self {
+            tick: 0,
+            player_id: 0,
+            npc_name: Arc::clone(&EMPTY_STR),
+            team: 0,
+            level: 0,
+            xp: 0,
+            gold: 0,
+            net_worth: 0,
+            lh: 0,
+            dn: 0,
+            hp: 0,
+            max_hp: 0,
+            mana: 0.0,
+            max_mana: 0.0,
+            x: None,
+            y: None,
+            total_earned_gold: 0,
+            total_earned_xp: 0,
+            game_time_s: None,
+            life_state: 0,
+            ability_levels: Vec::new(),
+            total_hero_damage: 0,
+            total_hero_healing: 0,
+            total_deaths: 0,
+            total_stuns: 0.0,
+            items: Vec::new(),
+        }
+    }
 }
 
 struct HeroPaths {
@@ -127,14 +163,18 @@ impl NamedEntities {
         })
     }
 
-    fn name<'a>(fields: &[Path; 3], entity: &Entity, names: &'a StringTable) -> Option<&'a str> {
+    fn name<'a>(
+        fields: &[Path; 3],
+        entity: &Entity,
+        names: &'a StringTable,
+    ) -> Option<&'a Arc<str>> {
         // The older spelling is used only if the modern field has no integer value.
         let index =
             read_integer(entity, &fields[0]).or_else(|| read_integer(entity, &fields[1]))?;
         if index < 0 {
             return None;
         }
-        names.get(index).map(|entry| entry.key.as_str())
+        names.get(index).map(|entry| &entry.key)
     }
 
     fn abilities(
@@ -143,8 +183,8 @@ impl NamedEntities {
         names: &StringTable,
         hero: &Entity,
         slots: &[[Path; 2]],
-    ) -> Vec<(String, i64)> {
-        let mut learned: Vec<(String, i64)> = Vec::new();
+    ) -> Vec<(Arc<str>, i64)> {
+        let mut learned: Vec<(Arc<str>, i64)> = Vec::new();
         for [modern, legacy] in slots {
             let handle = read_u32(hero, modern).or_else(|| read_u32(hero, legacy));
             let Some(ability) = resolve_handle(manager, handle) else {
@@ -158,10 +198,13 @@ impl NamedEntities {
             else {
                 continue;
             };
-            if let Some((_, previous)) = learned.iter_mut().find(|(key, _)| key == name) {
+            if let Some((_, previous)) = learned
+                .iter_mut()
+                .find(|(key, _)| key.as_ref() == name.as_ref())
+            {
                 *previous = level;
             } else {
-                learned.push((name.to_owned(), level));
+                learned.push((Arc::clone(name), level));
             }
         }
         learned
@@ -176,6 +219,7 @@ fn resolve_handle(manager: &EntityManager, handle: Option<u32>) -> Option<&Entit
 pub(super) struct SnapshotReader {
     hero_paths: HashMap<Option<SerializerId>, HeroPaths>,
     named: NamedEntities,
+    fallback_names: HashMap<Arc<str>, Arc<str>>,
     team_paths: HashMap<(Option<SerializerId>, usize), [Path; 7]>,
     resource_levels: HashMap<(Option<SerializerId>, usize), Path>,
 }
@@ -204,9 +248,19 @@ impl SnapshotReader {
         schema: &SendTableSchema,
         names: Option<&StringTable>,
         hero: &Entity,
-    ) -> Option<String> {
+    ) -> Option<Arc<str>> {
         let names = names?;
-        NamedEntities::name(self.named.fields(schema, hero), hero, names).map(str::to_owned)
+        NamedEntities::name(self.named.fields(schema, hero), hero, names).map(Arc::clone)
+    }
+
+    fn fallback_hero_name(&mut self, class_name: &Arc<str>) -> Arc<str> {
+        self.fallback_names
+            .entry(Arc::clone(class_name))
+            .or_insert_with(|| {
+                let [_, fallback] = hero_aliases(class_name);
+                Arc::from(fallback)
+            })
+            .clone()
     }
 
     pub(super) fn build(
@@ -218,10 +272,9 @@ impl SnapshotReader {
         player_id: usize,
     ) -> PlayerSnapshot {
         let schema = manager.schema();
-        let npc_name = self.hero_name(schema, names, hero).unwrap_or_else(|| {
-            let [_, fallback] = hero_aliases(&hero.class_name);
-            fallback
-        });
+        let npc_name = self
+            .hero_name(schema, names, hero)
+            .unwrap_or_else(|| self.fallback_hero_name(&hero.class_name));
         let paths = self
             .hero_paths
             .entry(hero.serializer)
@@ -261,7 +314,7 @@ impl SnapshotReader {
         manager: &EntityManager,
         names: Option<&StringTable>,
         hero: &Entity,
-    ) -> Vec<(usize, String)> {
+    ) -> Vec<(usize, Arc<str>)> {
         let Some(names) = names else {
             return Vec::new();
         };
@@ -277,7 +330,7 @@ impl SnapshotReader {
             .filter_map(|(slot, path)| {
                 let item = resolve_handle(manager, read_u32(hero, path))?;
                 let name = NamedEntities::name(self.named.fields(schema, item), item, names)?;
-                (!name.is_empty()).then(|| (slot, name.to_owned()))
+                (!name.is_empty()).then(|| (slot, Arc::clone(name)))
             })
             .collect()
     }

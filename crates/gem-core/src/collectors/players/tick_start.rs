@@ -2,6 +2,7 @@
 
 use std::collections::btree_map::Entry;
 use std::ops::Range;
+use std::sync::Arc;
 
 use crate::collectors::fields::integer;
 use crate::replay::EntityReplayState;
@@ -132,7 +133,7 @@ impl TickStart {
                     .filter(|name| !name.is_empty())
                     .unwrap_or_else(|| {
                         let [name, _] = hero_aliases(&hero.class_name);
-                        name
+                        name.into()
                     });
                 let items = reader.inventory(manager, names, hero);
                 let range = records.capture_starting_items(
@@ -186,7 +187,7 @@ impl PlayerRecords {
         tick: u32,
         player: usize,
         name: &str,
-        items: &[(usize, String)],
+        items: &[(usize, Arc<str>)],
         target_player_id: Option<usize>,
     ) -> Range<usize> {
         let begin = self.starting_items.len();
@@ -205,7 +206,7 @@ impl PlayerRecords {
                         tick,
                         game_time_s: None,
                         npc_name: name.to_owned(),
-                        item_name: item.clone(),
+                        item_name: item.to_string(),
                         combat_log_index,
                         target_player_id,
                     }),

@@ -98,7 +98,7 @@ impl Tormentors {
         };
         kills.push(TormentorKill {
             tick: entry.tick,
-            killer: entry.attacker_name.clone(),
+            killer: entry.attacker_name.to_string(),
             killer_player_id,
             kill_number,
             killer_team,

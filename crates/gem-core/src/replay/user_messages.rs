@@ -137,7 +137,7 @@ impl ReplayMessages {
     ) {
         if line.game_time_s.is_none()
             && matches!(
-                line.inflictor_name.as_str(),
+                line.inflictor_name.as_ref(),
                 "item_smoke_of_deceit" | "modifier_smoke_of_deceit"
             )
         {

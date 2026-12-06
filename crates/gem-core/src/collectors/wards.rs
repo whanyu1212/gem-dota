@@ -228,11 +228,11 @@ impl WardCollector {
         if entry.log_type == CombatLogType::Death {
             if let Some(ward_type) = WardType::from_target(&entry.target_name) {
                 self.deaths[ward_type as usize].push_back(WardDeath {
-                    attacker: entry.attacker_name.clone(),
+                    attacker: entry.attacker_name.to_string(),
                     source: if entry.damage_source_name.is_empty() {
                         "dota_unknown".into()
                     } else {
-                        entry.damage_source_name.clone()
+                        entry.damage_source_name.to_string()
                     },
                 });
             }

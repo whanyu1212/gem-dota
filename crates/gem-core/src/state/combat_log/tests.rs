@@ -197,7 +197,7 @@ fn resolves_type_specific_values() {
             (
                 row.log_type.as_str(),
                 row.damage_type,
-                row.value_name.as_str()
+                row.value_name.as_ref()
             ),
             (label, damage_label, value_name)
         );

@@ -8,7 +8,7 @@ fn deaths(names: &[&str]) -> ObjectiveRecords {
     for &name in names {
         collector.on_combat_log(&CombatLogEntry {
             log_type: CombatLogType::Death,
-            target_name: name.to_owned(),
+            target_name: name.into(),
             ..Default::default()
         });
     }

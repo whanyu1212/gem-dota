@@ -5,6 +5,7 @@
 
 use std::borrow::Cow;
 use std::fs;
+use std::io::{BufRead, ErrorKind, Read};
 use std::path::Path;
 
 use snap::raw::Decoder;
@@ -188,6 +189,267 @@ impl<'a> Iterator for DemoStream<'a> {
     }
 }
 
+#[derive(Debug)]
+pub(crate) enum StreamReadError {
+    Binary(BinaryError),
+    Io(std::io::Error),
+}
+
+impl StreamReadError {
+    pub(crate) fn into_binary(self) -> BinaryError {
+        match self {
+            Self::Binary(err) => err,
+            Self::Io(err) => BinaryError::Io(err.to_string()),
+        }
+    }
+}
+
+impl From<BinaryError> for StreamReadError {
+    fn from(err: BinaryError) -> Self {
+        Self::Binary(err)
+    }
+}
+
+fn read_up_to<R: Read>(reader: &mut R, buf: &mut [u8]) -> Result<usize, StreamReadError> {
+    let mut filled = 0;
+    while filled < buf.len() {
+        match reader.read(&mut buf[filled..]) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+            Err(err) => return Err(StreamReadError::Io(err)),
+        }
+    }
+    Ok(filled)
+}
+
+fn read_byte_or_eof<R: BufRead>(reader: &mut R) -> Result<Option<u8>, StreamReadError> {
+    loop {
+        let buf = match reader.fill_buf() {
+            Ok(buf) => buf,
+            Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+            Err(err) => return Err(StreamReadError::Io(err)),
+        };
+        if buf.is_empty() {
+            return Ok(None);
+        }
+        let byte = buf[0];
+        reader.consume(1);
+        return Ok(Some(byte));
+    }
+}
+
+/// A single decoded outer frame slice `(tick, msg_type, payload)` borrowing from `DemoReader`.
+pub type FrameSlice<'a> = (u32, u32, &'a [u8]);
+
+/// Streaming outer message frame reader for Source 2 `.dem` files.
+///
+/// Reuses internal decompression and scratch buffers across frames so large
+/// replays do not have to be buffered whole in memory.
+pub struct DemoReader<R: BufRead> {
+    reader: R,
+    pos: u64,
+    total_len: Option<u64>,
+    finished: bool,
+    decoder: Decoder,
+    raw_buf: Vec<u8>,
+    decompressed_buf: Vec<u8>,
+}
+
+impl<R: BufRead> DemoReader<R> {
+    /// Validates the `PBDEMS2\0` magic header, skips the 8-byte metadata offsets,
+    /// and prepares streaming frame iteration over `reader`.
+    pub fn new(reader: R, total_len: Option<u64>) -> Result<Self, BinaryError> {
+        Self::new_preserving_io(reader, total_len).map_err(StreamReadError::into_binary)
+    }
+
+    pub(crate) fn new_preserving_io(
+        reader: R,
+        total_len: Option<u64>,
+    ) -> Result<Self, StreamReadError> {
+        let mut out = Self {
+            reader,
+            pos: 0,
+            total_len,
+            finished: false,
+            decoder: Decoder::new(),
+            raw_buf: Vec::new(),
+            decompressed_buf: Vec::new(),
+        };
+        out.init_header()?;
+        Ok(out)
+    }
+
+    fn init_header(&mut self) -> Result<(), StreamReadError> {
+        let mut magic = [0u8; 8];
+        let n = read_up_to(&mut self.reader, &mut magic)?;
+        if n == 0 {
+            self.finished = true;
+            return Err(BinaryError::EmptyReplay.into());
+        }
+        if n < MAGIC_S2.len() || magic != MAGIC_S2 {
+            self.finished = true;
+            return Err(BinaryError::InvalidMagic {
+                expected: MAGIC_S2,
+                actual: magic[..n].to_vec(),
+            }
+            .into());
+        }
+
+        let mut skip = [0u8; METADATA_SKIP];
+        let skipped = read_up_to(&mut self.reader, &mut skip)?;
+        self.pos = (MAGIC_S2.len() + skipped) as u64;
+        if skipped < METADATA_SKIP {
+            self.finished = true;
+        }
+        Ok(())
+    }
+
+    fn read_varuint32(
+        &mut self,
+        start: u64,
+        first_byte: Option<u8>,
+    ) -> Result<u32, StreamReadError> {
+        let mut x: u32 = 0;
+        let mut s: u32 = 0;
+        let mut pending = first_byte;
+        loop {
+            let byte = match pending.take() {
+                Some(b) => b,
+                None => match read_byte_or_eof(&mut self.reader)? {
+                    Some(b) => {
+                        self.pos += 1;
+                        b
+                    }
+                    None => {
+                        self.finished = true;
+                        let total = self.total_len.unwrap_or(self.pos);
+                        return Err(BinaryError::TruncatedReplay(format!(
+                            "replay ends inside a frame header at byte {start} of {total}"
+                        ))
+                        .into());
+                    }
+                },
+            };
+            let b = u32::from(byte);
+            x |= (b & 0x7F).wrapping_shl(s);
+            s += 7;
+            if (b & 0x80) == 0 || s == 35 {
+                return Ok(x);
+            }
+        }
+    }
+
+    fn read_payload(&mut self, start: u64, size: u32) -> Result<(), StreamReadError> {
+        let size_u64 = u64::from(size);
+        if let Some(end) = self.total_len {
+            if self.pos.checked_add(size_u64).is_none_or(|e| e > end) {
+                let remaining = end.saturating_sub(self.pos);
+                self.finished = true;
+                return Err(BinaryError::TruncatedReplay(format!(
+                    "replay ends inside a frame at byte {start}: {size} payload bytes needed, {remaining} left"
+                ))
+                .into());
+            }
+        }
+
+        let size_usize = size as usize;
+        self.raw_buf.clear();
+        if size_usize <= MAX_OUTER_FRAME_BYTES {
+            self.raw_buf.resize(size_usize, 0);
+            let got = read_up_to(&mut self.reader, &mut self.raw_buf)?;
+            if got < size_usize {
+                self.pos += got as u64;
+                self.finished = true;
+                return Err(BinaryError::TruncatedReplay(format!(
+                    "replay ends inside a frame at byte {start}: {size} payload bytes needed, {got} left"
+                ))
+                .into());
+            }
+        } else {
+            self.raw_buf.reserve(64 * 1024);
+            (&mut self.reader)
+                .take(size_u64)
+                .read_to_end(&mut self.raw_buf)
+                .map_err(StreamReadError::Io)?;
+            let got = self.raw_buf.len();
+            if got < size_usize {
+                self.pos += got as u64;
+                self.finished = true;
+                return Err(BinaryError::TruncatedReplay(format!(
+                    "replay ends inside a frame at byte {start}: {size} payload bytes needed, {got} left"
+                ))
+                .into());
+            }
+        }
+        self.pos += size_u64;
+        Ok(())
+    }
+
+    /// Reads the next outer message frame into reused scratch buffers, returning
+    /// `(tick, msg_type, payload)` or `Ok(None)` at clean EOF.
+    pub fn next_frame(&mut self) -> Result<Option<FrameSlice<'_>>, BinaryError> {
+        self.next_frame_preserving_io()
+            .map_err(StreamReadError::into_binary)
+    }
+
+    pub(crate) fn next_frame_preserving_io(
+        &mut self,
+    ) -> Result<Option<FrameSlice<'_>>, StreamReadError> {
+        if self.finished {
+            return Ok(None);
+        }
+        if self.total_len.is_some_and(|end| self.pos >= end) {
+            self.finished = true;
+            return Ok(None);
+        }
+
+        let Some(first) = read_byte_or_eof(&mut self.reader)? else {
+            self.finished = true;
+            return Ok(None);
+        };
+        let start = self.pos;
+        self.pos += 1;
+
+        let command = self.read_varuint32(start, Some(first))?;
+        let mut tick = self.read_varuint32(start, None)?;
+        let size = self.read_varuint32(start, None)?;
+
+        self.read_payload(start, size)?;
+
+        let msg_type = command & !DEM_IS_COMPRESSED;
+        let compressed = (command & DEM_IS_COMPRESSED) != 0;
+        if tick == PREGAME_TICK {
+            tick = 0;
+        }
+
+        if compressed {
+            let expected_len = snap::raw::decompress_len(&self.raw_buf).map_err(|err| {
+                self.finished = true;
+                BinaryError::CorruptSnappy(format!("corrupt Snappy-compressed frame: {err}"))
+            })?;
+            if expected_len > MAX_OUTER_FRAME_BYTES {
+                self.finished = true;
+                return Err(BinaryError::CorruptSnappy(format!(
+                    "Snappy frame header claims {expected_len} bytes, exceeding {MAX_OUTER_FRAME_BYTES}-byte limit"
+                ))
+                .into());
+            }
+            self.decompressed_buf.resize(expected_len, 0);
+            let written = self
+                .decoder
+                .decompress(&self.raw_buf, &mut self.decompressed_buf)
+                .map_err(|err| {
+                    self.finished = true;
+                    BinaryError::CorruptSnappy(format!("corrupt Snappy-compressed frame: {err}"))
+                })?;
+            Ok(Some((tick, msg_type, &self.decompressed_buf[..written])))
+        } else {
+            Ok(Some((tick, msg_type, &self.raw_buf)))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -341,5 +603,148 @@ mod tests {
         assert!(saw_truncated);
         assert_eq!(outer_count, 1205);
         assert_eq!(inner_count, 40467);
+    }
+
+    #[test]
+    fn demo_reader_matches_demo_stream_and_errors() {
+        use std::io::Cursor;
+
+        assert!(matches!(
+            DemoReader::new(Cursor::new(b"".as_slice()), Some(0)),
+            Err(BinaryError::EmptyReplay)
+        ));
+        assert!(matches!(
+            DemoReader::new(Cursor::new(b"BAD".as_slice()), Some(3)),
+            Err(BinaryError::InvalidMagic { .. })
+        ));
+        assert!(matches!(
+            DemoReader::new(
+                Cursor::new(b"BADMAGIC\0\0\0\0\0\0\0\0".as_slice()),
+                Some(16)
+            ),
+            Err(BinaryError::InvalidMagic { .. })
+        ));
+        assert!(
+            DemoReader::new(Cursor::new(b"PBDEMS2\0\x01\x02".as_slice()), Some(10))
+                .unwrap()
+                .next_frame()
+                .unwrap()
+                .is_none()
+        );
+
+        let payload = b"hello world".repeat(100);
+        let compressed = Encoder::new().compress_vec(&payload).unwrap();
+        let dem = build_dem(&[
+            (5, PREGAME_TICK, b"\x01\x02"),
+            (1 | DEM_IS_COMPRESSED, 10, &compressed),
+            (7, 42, b""),
+        ]);
+        let mut reader = DemoReader::new(Cursor::new(dem.as_slice()), None).unwrap();
+        let mut frames = Vec::new();
+        while let Some((tick, msg_type, data)) = reader.next_frame().unwrap() {
+            frames.push((tick, msg_type, data.to_vec()));
+        }
+        assert_eq!(
+            frames,
+            vec![
+                (0, 5, b"\x01\x02".to_vec()),
+                (10, 1, payload),
+                (42, 7, Vec::new()),
+            ]
+        );
+
+        let corrupt = build_dem(&[(1 | DEM_IS_COMPRESSED, 0, b"not-valid-snappy")]);
+        let mut corrupt_reader =
+            DemoReader::new(Cursor::new(corrupt.as_slice()), Some(corrupt.len() as u64)).unwrap();
+        assert!(matches!(
+            corrupt_reader.next_frame(),
+            Err(BinaryError::CorruptSnappy(_))
+        ));
+        assert!(corrupt_reader.next_frame().unwrap().is_none());
+
+        let mut truncated = build_dem(&[(7, 1, b"abcdef")]);
+        truncated.pop();
+        let stream_err = DemoStream::new(&truncated)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap_err();
+        let mut trunc_reader = DemoReader::new(
+            Cursor::new(truncated.as_slice()),
+            Some(truncated.len() as u64),
+        )
+        .unwrap();
+        let reader_err = trunc_reader.next_frame().unwrap_err();
+        assert_eq!(reader_err, stream_err);
+        assert!(trunc_reader.next_frame().unwrap().is_none());
+
+        let oom_snappy = build_dem(&[(1 | DEM_IS_COMPRESSED, 0, b"\xff\xff\xff\xff\x0f")]);
+        let mut oom_reader = DemoReader::new(Cursor::new(oom_snappy.as_slice()), None).unwrap();
+        assert!(matches!(
+            oom_reader.next_frame(),
+            Err(BinaryError::CorruptSnappy(_))
+        ));
+
+        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/ti14_finals_g3_xg_vs_falcons_truncated.dem");
+        let bytes = read_replay_file(&fixture).expect("committed fixture readable");
+        let mut stream = DemoStream::new(&bytes).unwrap();
+        let file = fs::File::open(&fixture).unwrap();
+        let total_len = file.metadata().ok().map(|m| m.len());
+        let mut file_reader = DemoReader::new(
+            std::io::BufReader::with_capacity(64 * 1024, file),
+            total_len,
+        )
+        .unwrap();
+        loop {
+            match (stream.next_message(), file_reader.next_frame()) {
+                (Ok(Some(a)), Ok(Some((tick, msg_type, data)))) => {
+                    assert_eq!(
+                        (a.tick, a.msg_type, a.data.as_ref()),
+                        (tick, msg_type, data)
+                    );
+                }
+                (Ok(None), Ok(None)) => break,
+                (Err(a), Err(b)) => {
+                    assert_eq!(a, b);
+                    break;
+                }
+                (a, b) => panic!("mismatch: stream={a:?}, reader={b:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn preserving_io_propagates_mid_stream_read_error() {
+        struct FailingReader {
+            header: &'static [u8],
+            offset: usize,
+        }
+
+        impl Read for FailingReader {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                if self.offset < self.header.len() {
+                    let n = (self.header.len() - self.offset).min(buf.len());
+                    buf[..n].copy_from_slice(&self.header[self.offset..self.offset + n]);
+                    self.offset += n;
+                    return Ok(n);
+                }
+                Err(std::io::Error::new(
+                    ErrorKind::BrokenPipe,
+                    "injected read failure",
+                ))
+            }
+        }
+
+        let reader = std::io::BufReader::new(FailingReader {
+            header: b"PBDEMS2\0\0\0\0\0\0\0\0\0",
+            offset: 0,
+        });
+        let mut demo = DemoReader::new_preserving_io(reader, None).unwrap();
+        let err = demo.next_frame_preserving_io().unwrap_err();
+        assert!(matches!(
+            err,
+            StreamReadError::Io(e) if e.kind() == ErrorKind::BrokenPipe
+        ));
     }
 }

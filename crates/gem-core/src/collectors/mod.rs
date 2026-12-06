@@ -71,6 +71,25 @@ pub struct CollectedRecords {
     pub players: PlayerRecords,
 }
 
+/// Lean collector output for `parse_match`, omitting fields assembly recomputes or ignores.
+pub struct MatchCollectorRecords {
+    pub draft: Vec<DraftEvent>,
+    pub courier: Vec<CourierSnapshot>,
+    pub runes: Vec<Rune>,
+    pub buybacks: Vec<BuybackSpend>,
+    pub gold_final: Vec<LedgerSample>,
+    pub intervals: Vec<IntervalSnapshot>,
+    pub interval_players: [IntervalPlayerStats; 10],
+    pub interval_team_slots: Vec<(u8, usize, usize)>,
+    pub ward_events: Vec<WardEvent>,
+    pub neutral_creeps: Vec<NeutralCreep>,
+    pub camp_stacks: Vec<CampStack>,
+    pub stack_credits: Vec<StackCredit>,
+    pub objectives: ObjectiveRecords,
+    pub visibility: VisibilityRecords,
+    pub players: PlayerRecords,
+}
+
 /// Collects match records from entity, combat log, and chat callbacks in one replay.
 pub struct EntityCollectors {
     draft: DraftCollector,
@@ -145,6 +164,35 @@ impl EntityCollectors {
             objectives,
             visibility: self.visibility.finish(),
             players: self.players.finish(),
+        }
+    }
+
+    /// Finalizes only the collector records consumed by Python match assembly.
+    pub fn finish_for_match(self, replay: &Replay) -> MatchCollectorRecords {
+        let interval_players = self
+            .gold_ledger
+            .terminal_stats(replay.entity_manager.as_ref());
+        let interval_team_slots = self.gold_ledger.team_slots();
+        let (_, ward_events) = self.wards.finish();
+        let neutral_camps = self
+            .neutral_camps
+            .map_or_else(NeutralCampRecords::default, NeutralCampCollector::finish);
+        MatchCollectorRecords {
+            draft: self.draft.finish(),
+            courier: self.courier.finish(),
+            runes: self.runes.finish(&replay.messages.chat_events),
+            buybacks: self.gold_ledger.buybacks.spends,
+            gold_final: self.gold_ledger.final_ledgers,
+            intervals: self.gold_ledger.intervals,
+            interval_players,
+            interval_team_slots,
+            ward_events,
+            neutral_creeps: neutral_camps.creeps,
+            camp_stacks: neutral_camps.stacks,
+            stack_credits: neutral_camps.credits,
+            objectives: self.objectives.finish(),
+            visibility: self.visibility.finish(),
+            players: self.players.finish_for_match(),
         }
     }
 

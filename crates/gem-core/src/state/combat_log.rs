@@ -2,9 +2,17 @@
 //! References: Clarity's `processor/gameevents/CombatLog.java`, `S1CombatLogEntry.java` and
 //! `S2CombatLogEntry.java`, Manta's `string_table.go`, and OpenDota's `Parse.java`.
 
+use std::sync::{Arc, LazyLock};
+
 use super::game_events::{EventValue, GameEvent};
 use super::string_table::StringTable;
 use crate::proto::{CMsgDotaCombatLogEntry, DotaCombatlogTypes};
+
+static EMPTY_STR: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from(""));
+
+fn empty_str() -> Arc<str> {
+    Arc::clone(&EMPTY_STR)
+}
 
 /// Combat log types surfaced by gem. Additional wire types share the unknown label.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -51,6 +59,29 @@ impl CombatLogType {
         }
     }
 
+    /// The zero-based variant index aligned with the Python enum lookup tuple.
+    #[must_use]
+    pub const fn as_index(self) -> usize {
+        match self {
+            Self::Damage => 0,
+            Self::Heal => 1,
+            Self::ModifierAdd => 2,
+            Self::ModifierRemove => 3,
+            Self::Death => 4,
+            Self::Ability => 5,
+            Self::Item => 6,
+            Self::Gold => 7,
+            Self::Xp => 8,
+            Self::Purchase => 9,
+            Self::Buyback => 10,
+            Self::Multikill => 11,
+            Self::Killstreak => 12,
+            Self::NeutralCampStack => 13,
+            Self::PickupRune => 14,
+            Self::Unknown => 15,
+        }
+    }
+
     /// The label used in gem's normalized combat log.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -85,6 +116,17 @@ pub enum CombatLogSource {
 }
 
 impl CombatLogSource {
+    /// The zero-based variant index aligned with the Python enum lookup tuple.
+    #[must_use]
+    pub const fn as_index(self) -> usize {
+        match self {
+            Self::S1GameEvent => 0,
+            Self::S2Direct => 1,
+            Self::S2Bulk => 2,
+            Self::Unknown => 3,
+        }
+    }
+
     /// The source label used by gem's output schema.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -97,14 +139,14 @@ impl CombatLogSource {
 }
 
 /// One normalized entry, with names resolved against the table at the time of the event.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CombatLogEntry {
     pub tick: u32,
     pub log_type: CombatLogType,
-    pub attacker_name: String,
-    pub damage_source_name: String,
-    pub target_name: String,
-    pub inflictor_name: String,
+    pub attacker_name: Arc<str>,
+    pub damage_source_name: Arc<str>,
+    pub target_name: Arc<str>,
+    pub inflictor_name: Arc<str>,
     pub value: i32,
     pub attacker_is_hero: bool,
     pub target_is_hero: bool,
@@ -113,7 +155,7 @@ pub struct CombatLogEntry {
     pub ability_level: i64,
     pub gold_reason: i64,
     pub xp_reason: i64,
-    pub value_name: String,
+    pub value_name: Arc<str>,
     pub damage_type: &'static str,
     pub stun_duration: f32,
     pub neutral_camp_type: u32,
@@ -140,21 +182,66 @@ pub struct CombatLogEntry {
     pub target_is_illusion_present: bool,
 }
 
-fn resolve_name(names: &StringTable, index: i64) -> String {
+impl Default for CombatLogEntry {
+    fn default() -> Self {
+        Self {
+            tick: 0,
+            log_type: CombatLogType::default(),
+            attacker_name: empty_str(),
+            damage_source_name: empty_str(),
+            target_name: empty_str(),
+            inflictor_name: empty_str(),
+            value: 0,
+            attacker_is_hero: false,
+            target_is_hero: false,
+            attacker_is_illusion: false,
+            target_is_illusion: false,
+            ability_level: 0,
+            gold_reason: 0,
+            xp_reason: 0,
+            value_name: empty_str(),
+            damage_type: "",
+            stun_duration: 0.0,
+            neutral_camp_type: 0,
+            neutral_camp_team: 0,
+            location_x: None,
+            location_y: None,
+            timestamp_s: None,
+            game_time_s: None,
+            will_reincarnate: false,
+            visible_radiant: None,
+            visible_dire: None,
+            modifier_duration_s: None,
+            modifier_elapsed_duration_s: None,
+            attacker_team: None,
+            target_team: None,
+            source: CombatLogSource::default(),
+            aura_modifier: None,
+            modifier_purged: None,
+            modifier_purged_duration_s: None,
+            rune_type: None,
+            attacker_is_hero_present: false,
+            target_is_hero_present: false,
+            attacker_is_illusion_present: false,
+            target_is_illusion_present: false,
+        }
+    }
+}
+
+fn resolve_name(names: &StringTable, index: i64) -> Arc<str> {
     if index == 0 {
-        return String::new();
+        return empty_str();
     }
     names
         .get(index)
-        .map(|entry| entry.key.clone())
-        .unwrap_or_default()
+        .map_or_else(empty_str, |entry| Arc::clone(&entry.key))
 }
 
-fn purchase_name(kind: CombatLogType, names: &StringTable, value: i64) -> String {
+fn purchase_name(kind: CombatLogType, names: &StringTable, value: i64) -> Arc<str> {
     if kind == CombatLogType::Purchase {
         resolve_name(names, value)
     } else {
-        String::new()
+        empty_str()
     }
 }
 

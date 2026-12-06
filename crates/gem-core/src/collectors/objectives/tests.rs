@@ -7,9 +7,9 @@ fn death(tick: u32, target: &str) -> CombatLogEntry {
     CombatLogEntry {
         tick,
         log_type: CombatLogType::Death,
-        target_name: target.to_owned(),
-        attacker_name: "summon".to_owned(),
-        damage_source_name: "hero".to_owned(),
+        target_name: target.into(),
+        attacker_name: "summon".into(),
+        damage_source_name: "hero".into(),
         attacker_team: Some(3),
         ..Default::default()
     }

@@ -193,7 +193,7 @@ fn attributes_persistent_combat_names() {
     entry.damage_source_name = "unknown".into();
     assert_eq!(players.source_to_pid(&entry), None);
     entry.damage_source_name = alias.into();
-    entry.attacker_name.clear();
+    entry.attacker_name = "".into();
     assert_eq!(players.source_to_pid(&entry), Some(13));
 }
 

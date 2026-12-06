@@ -50,7 +50,7 @@ impl NativeTables {
         self.0.by_name(name).map(|t| {
             t.entries()
                 .iter()
-                .map(|e| (e.index, (e.key.as_str(), e.value.as_slice())))
+                .map(|e| (e.index, (e.key.as_ref(), e.value.as_slice())))
                 .collect()
         })
     }

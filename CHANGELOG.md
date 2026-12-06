@@ -87,6 +87,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Streaming replay ingestion and draining PyO3 bridge** (HY-615): stream
+  `.dem` frames from disk in `gem-core` instead of buffering the full file,
+  intern repeated string-table/combat-log/snapshot names with `Arc<str>` and a
+  PyO3 `str` cache, release entity/string-table state immediately after
+  extraction, and drain collector records in chunked positional tuples rather
+  than per-row dictionaries. On the four full cutover fixtures, end-to-end
+  wall time improved to 2.82–7.95 s (**16.6×–20.4×** faster than Python) and
+  peak RSS dropped 41–51% from the initial cutover to **11–17% below Python**
+  (223–476 MiB), with byte-identical output.
+
 - **Rust parser cutover** (HY-632). The public parse helpers and CLI use the
   bundled Rust engine. Remove `backend=` and `--backend` from existing calls.
   The Python `ParsedMatch` and export schemas stay the same, and the low-level

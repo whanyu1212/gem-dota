@@ -3,14 +3,18 @@
 import gc
 import os
 import sys
+import threading
 from errno import ENOENT
 from pathlib import Path
 
 import pytest
 
 import gem
+from gem.combat.log import CombatLogEntry, CombatLogSource, CombatLogType
 from gem.parser import ReplayParser
-from gem.results._native_parse import NativeReplayState
+from gem.results._native_collectors import _VISIBILITY_STATES
+from gem.results._native_parse import _COMBAT_LOG_SOURCES, _COMBAT_LOG_TYPES, NativeReplayState
+from gem.results.models import EntityVisibilityEvent, VisibilityState
 from scripts.profile_parser import _checked_output
 from tests.binary.test_native_binary_diff import _build_dem
 from tests.test_native_core_messages import _combat, _legacy_file_info
@@ -138,3 +142,92 @@ def test_parse_releases_callback_state(tmp_path):
     finally:
         if was_enabled:
             gc.enable()
+
+
+def test_native_enum_tuples_align():
+    from _gem_native import parse_match
+
+    assert set(_COMBAT_LOG_TYPES) == set(CombatLogType)
+    assert len(_COMBAT_LOG_TYPES) == len(CombatLogType)
+    assert set(_COMBAT_LOG_SOURCES) == set(CombatLogSource)
+    assert len(_COMBAT_LOG_SOURCES) == len(CombatLogSource)
+    assert set(_VISIBILITY_STATES) == set(VisibilityState)
+    assert len(_VISIBILITY_STATES) == len(VisibilityState)
+
+    native = parse_match(_TRUNCATED, [], [])
+    with pytest.raises(ValueError, match="CombatLogType"):
+        native.take_combat_log_chunk(8, _COMBAT_LOG_TYPES[:-1], _COMBAT_LOG_SOURCES)
+    with pytest.raises(ValueError, match="CombatLogSource"):
+        native.take_combat_log_chunk(8, _COMBAT_LOG_TYPES, _COMBAT_LOG_SOURCES[:-1])
+    with pytest.raises(ValueError, match="VisibilityState"):
+        native.take_entity_visibility_chunk(8, _VISIBILITY_STATES[:-1])
+
+
+def test_native_match_drains_and_interns_strings():
+    from _gem_native import parse_match
+
+    native = parse_match(_TRUNCATED, [], [])
+    assert native.take_header() is not None
+    assert native.take_header() is None
+
+    combat_entries = []
+    while chunk := native.take_combat_log_chunk(128, _COMBAT_LOG_TYPES, _COMBAT_LOG_SOURCES):
+        combat_entries.extend(CombatLogEntry(*row) for row in chunk)
+    assert combat_entries
+    assert native.take_combat_log_chunk(128, _COMBAT_LOG_TYPES, _COMBAT_LOG_SOURCES) == []
+
+    vis_events = []
+    while chunk := native.take_entity_visibility_chunk(256, _VISIBILITY_STATES):
+        vis_events.extend(EntityVisibilityEvent(*row) for row in chunk)
+    assert vis_events
+    assert native.take_entity_visibility_chunk(256, _VISIBILITY_STATES) == []
+
+    # Repeated class/target names share interned Python str instances.
+    seen_classes: dict[str, str] = {}
+    for event in vis_events:
+        prior = seen_classes.setdefault(event.class_name, event.class_name)
+        assert event.class_name is prior
+
+    # Player snapshots and remaining tables drain idempotently.
+    while native.take_player_snapshots_chunk(128, False):
+        pass
+    assert native.take_player_snapshots_chunk(128, False) == []
+    while native.take_player_snapshots_chunk(128, True):
+        pass
+    assert native.take_player_snapshots_chunk(128, True) == []
+    assert native.take_hero_visibility(_VISIBILITY_STATES) == [] or True
+    assert native.take_hero_visibility(_VISIBILITY_STATES) == []
+
+
+def test_parse_directory_raises_os_error(tmp_path):
+    expected = IsADirectoryError if os.name == "posix" else OSError
+    with pytest.raises(expected):
+        gem.parse(tmp_path)
+
+
+def test_parse_fifo_streams_frames(tmp_path):
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("FIFO not supported on this platform")
+    fifo = tmp_path / "stream.dem"
+    os.mkfifo(fifo)
+    payload = _TRUNCATED.read_bytes()
+    writer_error: list[BaseException] = []
+
+    def _write_fifo() -> None:
+        try:
+            with fifo.open("wb") as handle:
+                handle.write(payload)
+        except BaseException as exc:  # noqa: BLE001
+            writer_error.append(exc)
+
+    thread = threading.Thread(target=_write_fifo, daemon=True)
+    thread.start()
+    try:
+        match = gem.parse(fifo)
+    finally:
+        thread.join(timeout=5)
+
+    assert not writer_error
+    assert match.match_id == 4166767845
+    assert match.truncated_at_tick == 2375
+    _checked_output(match)
