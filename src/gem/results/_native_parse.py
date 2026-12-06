@@ -178,12 +178,17 @@ def _neutral_item(tick: int, data: bytes) -> NeutralItemFoundEvent:
     return _neutral_item_found_event(tick, CDOTAUserMsg_FoundNeutralItem.FromString(data))
 
 
-def parse_native(path: str | Path) -> ParsedMatch:
-    """Parse a replay once in Rust and assemble its records in Python."""
+def _require_native_parser() -> Callable[..., tuple[Any, Any]]:
     try:
         from _gem_native import parse_match
     except ImportError as error:
         raise RuntimeError("the Rust replay backend requires the gem native extension") from error
+    return parse_match
+
+
+def parse_native(path: str | Path) -> ParsedMatch:
+    """Parse a replay once in Rust and assemble its records in Python."""
+    parse_match = _require_native_parser()
 
     camps = [(camp, x, y) for camp, (x, y) in load_neutral_camp_centers().items()]
     replay, native = parse_match(path, list(_HERO_ID_TO_NPC.items()), camps)

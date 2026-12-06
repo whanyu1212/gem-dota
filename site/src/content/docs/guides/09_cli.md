@@ -113,7 +113,8 @@ python -m gem batch <source> [options]
 | `<source>` | directory or file list | - | Replay(s) to parse |
 | `--format` | `parquet` | `parquet` | Output format |
 | `--output` | directory | - | Required root output directory |
-| `--workers` | integer | `os.cpu_count()` | Number of parallel worker processes |
+| `--workers` | integer | `os.cpu_count()` | Number of parallel workers |
+| `--backend` | `python`, `rust` | `python` | Replay backend. Rust uses threads and requires the native extension. |
 | `--recursive` | flag | off | Scan source directories recursively |
 | `--include` | `analysis`, `gold_ledger`, `opendota` (repeatable) | none | Add optional Parquet table groups |
 | `--progress` | flag | off | Show a Rich progress bar |
@@ -135,12 +136,15 @@ python -m gem batch replays/ --format parquet --output ./out
 #     ...
 ```
 
-Parquet batch export writes completed replays serially in the parent process.
+Parquet batch export writes completed replays serially in the caller.
 At most one replay per worker is outstanding, including completed matches waiting
-for export. Slow writing applies backpressure instead of accumulating the batch.
-Memory still includes worker processes, in-flight matches, IPC buffers, and one
-match's complete DataFrame collection. Input and returned path metadata grow with
-batch size; lowering `--workers` reduces the in-flight match limit.
+for export. Slow writing delays new submissions. Memory includes in-flight matches
+and one replay's DataFrame collection. The Python backend also uses worker processes
+and IPC buffers. Input and returned path metadata grow with batch size. Lowering
+`--workers` reduces the in-flight match limit.
+
+Use `--backend rust` to parse with GIL-free ingestion on threads when the native
+extension is installed.
 
 For the Python API, `parse_many_to_parquet(..., timeout=seconds)` uses one
 cooperative batch deadline after path collection, including parsing and writing.

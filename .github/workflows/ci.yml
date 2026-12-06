@@ -94,3 +94,5 @@ jobs:
           tests/test_native_core_messages.py
           tests/test_native_collectors.py
           tests/test_native_parse.py
+          tests/test_native_batch.py
+          tests/test_batch_parquet_bounded.py

@@ -143,7 +143,7 @@ class TestCli:
         out = capsys.readouterr().out
         assert "Wrote 1 parquet file(s)" in out
 
-    def test_batch_passes_include_groups_to_parquet_export(self, monkeypatch, tmp_path, capsys):
+    def test_batch_forwards_backend_and_groups(self, monkeypatch, tmp_path, capsys):
         import gem.replays.batch as batch
 
         called: dict[str, object] = {}
@@ -151,6 +151,7 @@ class TestCli:
         def _fake_parse_many_to_parquet(source, output_dir, **kwargs):
             called["source"] = source
             called["include"] = kwargs["include"]
+            called["backend"] = kwargs["backend"]
             return [Path(output_dir) / "a" / "combat_log.parquet"]
 
         monkeypatch.setattr(batch, "parse_many_to_parquet", _fake_parse_many_to_parquet)
@@ -162,6 +163,8 @@ class TestCli:
                 str(tmp_path),
                 "--output",
                 str(tmp_path / "out"),
+                "--backend",
+                "rust",
                 "--include",
                 "analysis",
                 "--include",
@@ -173,6 +176,7 @@ class TestCli:
 
         assert called["source"] == tmp_path
         assert called["include"] == ["analysis", "opendota"]
+        assert called["backend"] == "rust"
         assert "Wrote 1 parquet file(s)" in capsys.readouterr().out
 
     def test_batch_rejects_removed_dataframe_format(self, monkeypatch, tmp_path, capsys):

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Threaded Rust batch parsing** (HY-630): pass `backend="rust"` to
+  `gem.parse_many()` or `gem.parse_many_to_parquet()`, or use
+  `gem batch --backend rust`, with the native extension installed. Rust
+  ingestion releases the GIL and works from stdin and scripts without a
+  `__main__` guard. Parquet export keeps one outstanding replay per worker.
+
 - **Docs site copyable install pill and social-preview metadata**: the home
   page hero turns `pip install gem-dota` into a click-to-copy pill button, and
   `BaseLayout.astro` emits Open Graph and Twitter Card tags using the README

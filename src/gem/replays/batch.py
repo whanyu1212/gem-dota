@@ -13,8 +13,8 @@ Public functions:
   and every table in memory at once. Use :func:`parse_many_to_parquet` plus
   :func:`read_parquet_table` instead.
 
-The parsing functions use ``ProcessPoolExecutor`` for true parallelism (CPU-bound
-work) and display a Rich progress bar by default.
+The Python backend uses worker processes. The optional Rust backend uses threads
+and releases the GIL during replay ingestion. Both can display a Rich progress bar.
 """
 
 from __future__ import annotations
@@ -26,16 +26,23 @@ from concurrent.futures import (
     FIRST_COMPLETED,
     Future,
     ProcessPoolExecutor,
+    ThreadPoolExecutor,
     TimeoutError,
     as_completed,
     wait,
 )
+from concurrent.futures.process import BrokenProcessPool
+from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from time import monotonic
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+    from concurrent.futures import Executor
+
     import pandas as pd
 
     from gem.results.models import ParsedMatch
@@ -111,21 +118,54 @@ def _collect_paths(
     return [Path(p) for p in source]
 
 
-def _parse_one(path: Path) -> tuple[Path, ParsedMatch | None, Exception | None]:
-    """Top-level worker function — must be importable at module level for pickling.
+_ParseOutcome = tuple[Path, "ParsedMatch | None", Exception | None]
 
-    Args:
-        path: Path to the ``.dem`` replay file.
 
-    Returns:
-        Tuple of ``(path, match_or_None, exception_or_None)``.
-    """
+def _parse_one(path: Path, *, backend: Literal["python", "rust"] = "python") -> _ParseOutcome:
     try:
-        from gem import parse  # local import — each worker process loads gem fresh
+        from gem import parse
 
-        return path, parse(path), None
+        match = parse(path, backend="rust") if backend == "rust" else parse(path)
+        return path, match, None
     except Exception as exc:  # noqa: BLE001
+        # Process results are pickled without tracebacks. Match that behavior
+        # for threads so retained error results release the worker's parse state.
+        exc.__traceback__ = None
+        exc.__context__ = None
+        exc.__cause__ = None
         return path, None, exc
+
+
+@contextmanager
+def _parse_workers(
+    workers: int, backend: Literal["python", "rust"]
+) -> Iterator[tuple[Executor, Callable[[Path], _ParseOutcome]]]:
+    pool: Executor
+    worker: Callable[[Path], _ParseOutcome]
+    if backend == "rust":
+        from gem.results._native_parse import _require_native_parser
+
+        _require_native_parser()
+        pool = ThreadPoolExecutor(max_workers=workers)
+        worker = partial(_parse_one, backend="rust")
+    elif backend == "python":
+        pool = ProcessPoolExecutor(max_workers=workers)
+        worker = _parse_one
+    else:
+        raise ValueError(f"unknown replay backend: {backend!r}")
+
+    try:
+        yield pool, worker
+    except BrokenProcessPool as exc:
+        if backend != "python":
+            raise
+        raise BrokenProcessPool(
+            "A replay parsing process exited unexpectedly. With spawn, run from a file "
+            "and guard the batch call with if __name__ == '__main__', "
+            "or use backend='rust' with the native extension."
+        ) from exc
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
 
 
 # ---------------------------------------------------------------------------
@@ -140,17 +180,22 @@ def parse_many(
     recursive: bool = False,
     progress: bool = True,
     timeout: float | None = None,
+    backend: Literal["python", "rust"] = "python",
 ) -> list[ParseResult]:
     """Parse multiple replays in parallel and return a result per replay.
 
     Args:
         source: Either a directory path (all ``.dem`` files inside) or an
             explicit list of replay paths.
-        workers: Number of worker processes.  Defaults to ``os.cpu_count()``,
+        workers: Number of workers. Defaults to ``os.cpu_count()``,
             capped at the number of replays.
         recursive: When *source* is a directory, scan subdirectories too.
         progress: Show a Rich progress bar while parsing.
-        timeout: Per-replay timeout in seconds.  ``None`` means no limit.
+        timeout: Batch wait timeout in seconds. Running parses finish before
+            shutdown. ``None`` means no limit.
+        backend: ``"python"`` uses processes. ``"rust"`` uses threads and requires
+            the native extension. Rust workers also work from stdin and scripts
+            without a ``__main__`` guard.
 
     Returns:
         List of :class:`ParseResult` in completion order.  Failed replays have
@@ -180,19 +225,14 @@ def parse_many(
         else None
     )
 
-    def _run(executor: ProcessPoolExecutor) -> None:
-        future_to_path: dict[Future[tuple], Path] = {
-            executor.submit(_parse_one, p): p for p in paths
-        }
-        for future in as_completed(future_to_path, timeout=timeout):
-            path, match, error = future.result()
-            results.append(ParseResult(path=path, match=match, error=error))
-            if rich_progress is not None:
-                rich_progress.advance(task_id)
-
     def _execute() -> None:
-        with ProcessPoolExecutor(max_workers=n_workers) as pool:
-            _run(pool)
+        with _parse_workers(n_workers, backend) as (pool, worker):
+            futures = [pool.submit(worker, path) for path in paths]
+            for future in as_completed(futures, timeout=timeout):
+                path, match, error = future.result()
+                results.append(ParseResult(path=path, match=match, error=error))
+                if rich_progress is not None:
+                    rich_progress.advance(task_id)
 
     if rich_progress is not None:
         with rich_progress:
@@ -213,6 +253,7 @@ def parse_many_to_dataframe(
     recursive: bool = False,
     progress: bool = True,
     timeout: float | None = None,
+    backend: Literal["python", "rust"] = "python",
 ) -> dict[str, pd.DataFrame]:
     """Parse multiple replays and concatenate results into per-table DataFrames.
 
@@ -226,10 +267,11 @@ def parse_many_to_dataframe(
 
     Args:
         source: Directory path or explicit list of replay paths.
-        workers: Number of worker processes (default: ``os.cpu_count()``).
+        workers: Number of workers (default: ``os.cpu_count()``).
         recursive: Scan subdirectories when *source* is a directory.
         progress: Show a Rich progress bar while parsing.
-        timeout: Per-replay timeout in seconds.
+        timeout: Batch wait timeout in seconds (see :func:`parse_many`).
+        backend: Replay engine (see :func:`parse_many`).
 
     Returns:
         ``dict[str, DataFrame]`` with the same keys as
@@ -247,7 +289,12 @@ def parse_many_to_dataframe(
     from gem.results.dataframes import build_dataframes
 
     results = parse_many(
-        source, workers=workers, recursive=recursive, progress=progress, timeout=timeout
+        source,
+        workers=workers,
+        recursive=recursive,
+        progress=progress,
+        timeout=timeout,
+        backend=backend,
     )
 
     per_table: dict[str, list[pd.DataFrame]] = {}
@@ -273,13 +320,14 @@ def parse_many_to_parquet(
     timeout: float | None = None,
     include: Iterable[str] = (),
     index: bool = False,
+    backend: Literal["python", "rust"] = "python",
 ) -> list[Path]:
     """Parse multiple replays and write each to its own parquet subdirectory.
 
     At most one replay per worker is outstanding, including completed matches
     waiting for the parent to export them. Full-match memory scales with this
     limit and the largest in-flight matches, plus one export's DataFrame
-    collection and process/IPC buffers. Input and returned path metadata still
+    collection and any Python process/IPC buffers. Input and returned path metadata still
     grow with batch size. The output layout is::
 
         output_dir/
@@ -291,7 +339,7 @@ def parse_many_to_parquet(
     Args:
         source: Directory path or explicit list of replay paths.
         output_dir: Root directory to write parquet subdirectories into.
-        workers: Number of worker processes (default: ``os.cpu_count()``).
+        workers: Number of workers (default: ``os.cpu_count()``).
         recursive: Scan subdirectories when *source* is a directory.
         progress: Show a Rich progress bar while parsing.
         timeout: Cooperative batch deadline in seconds, including parsing and
@@ -300,6 +348,7 @@ def parse_many_to_parquet(
             means no limit.
         include: Optional table groups to add (see :func:`gem.parse_to_dataframe`).
         index: Whether to include the DataFrame index in parquet output.
+        backend: Replay engine (see :func:`parse_many`).
 
     Returns:
         List of all parquet file paths written, grouped in completion-driven
@@ -351,54 +400,51 @@ def parse_many_to_parquet(
         return seconds
 
     def execute() -> None:
-        pending: set[Future[tuple[Path, ParsedMatch | None, Exception | None]]] = set()
-        done: set[Future[tuple[Path, ParsedMatch | None, Exception | None]]] = set()
+        pending: set[Future[_ParseOutcome]] = set()
+        done: set[Future[_ParseOutcome]] = set()
         sources = iter(paths)
-        pool = ProcessPoolExecutor(max_workers=n_workers)
 
         def submit_next() -> None:
             path = next(sources, None)
             if path is not None:
                 remaining()
-                pending.add(pool.submit(_parse_one, path))
+                pending.add(pool.submit(worker, path))
 
         try:
-            for _ in range(n_workers):
-                submit_next()
-            while pending:
-                done = wait(pending, timeout=remaining(), return_when=FIRST_COMPLETED)[0]
-                remaining()
-                while done:
-                    future = done.pop()
-                    pending.remove(future)
-                    try:
-                        path, match, error = future.result()
-                        try:
-                            if rich_progress is not None:
-                                rich_progress.advance(task_id)
-                            if error is None and match is not None:
-                                remaining()
-                                written.extend(
-                                    to_parquet(
-                                        match,
-                                        out_root / path.stem,
-                                        include=include,
-                                        index=index,
-                                    )
-                                )
-                            remaining()
-                        finally:
-                            del match, error
-                    finally:
-                        del future
-                    # Refill only after exporting and releasing the completed result.
+            with _parse_workers(n_workers, backend) as (pool, worker):
+                for _ in range(n_workers):
                     submit_next()
+                while pending:
+                    done = wait(pending, timeout=remaining(), return_when=FIRST_COMPLETED)[0]
+                    remaining()
+                    while done:
+                        future = done.pop()
+                        pending.remove(future)
+                        try:
+                            path, match, error = future.result()
+                            try:
+                                if rich_progress is not None:
+                                    rich_progress.advance(task_id)
+                                if error is None and match is not None:
+                                    remaining()
+                                    written.extend(
+                                        to_parquet(
+                                            match,
+                                            out_root / path.stem,
+                                            include=include,
+                                            index=index,
+                                        )
+                                    )
+                                remaining()
+                            finally:
+                                del match, error
+                        finally:
+                            del future
+                        # Refill only after exporting and releasing the completed result.
+                        submit_next()
         finally:
-            try:
-                pool.shutdown(wait=True, cancel_futures=True)
-            finally:
-                done.clear()
-                pending.clear()
+            done.clear()
+            pending.clear()
 
     if rich_progress is not None:
         with rich_progress:

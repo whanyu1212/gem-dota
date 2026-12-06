@@ -44,9 +44,11 @@ python examples/cookbook/roshan_next_fight.py replays/*.dem
 ```
 
 With more than one replay, `main` parses them in parallel with
-`gem.parse_many`. Its worker processes re-import the script, so code that calls
-`parse_many` needs an `if __name__ == "__main__":` guard; a script piped in
-through standard input cannot use it.
+`gem.parse_many`. The default Python backend uses worker processes. On systems
+that start them with spawn, call it from a file with an
+`if __name__ == "__main__":` guard. With the native extension installed, you can
+use `gem.parse_many(paths, backend="rust")` to parse from stdin or without the
+guard.
 
 The functions are tested in `tests/test_cookbook.py`, both on small built
 matches and on a fixture replay, so the code on these pages runs as shown.
