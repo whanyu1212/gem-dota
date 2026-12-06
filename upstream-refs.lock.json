@@ -35,7 +35,7 @@
     {
       "repository": "odota/parser",
       "branch": "master",
-      "commit": "5018d0193a46138f7768509132c310439599775d",
+      "commit": "3ed840663c4d9b6bd713ae49f2086849263a8a0c",
       "role": "Output-schema authority",
       "watch": [
         "src/main/java/opendota/CreateParsedDataBlob.java",
