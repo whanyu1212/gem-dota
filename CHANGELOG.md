@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Per-minute counter series (`tower_damage_t_min`, `camps_stacked_t_min`)**
+  (#315, `odota/parser` `1794624c`, `38887d1c`): sample
+  `m_vecDataTeam.%i.m_flTowerDamage` (rounded half-up) and `m_iCampsStacked` on
+  minute boundaries onto `ParsedPlayer` (`[]` on replays lacking the counter)
+  and export `tower_damage`, `hero_damage`, and `camps_stacked` columns in the
+  `players_minute` DataFrame.
+
 - **Per-page meta descriptions and README fight-player preview**: extract
   per-page `<meta name="description">` and Open Graph / Twitter Card
   descriptions in `DocLayout.astro` from frontmatter or the opening prose
@@ -16,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   interactive fight player in `README.md`.
 
 ### Changed
+
+- **Counter-backed `total_hero_damage_t_min`** (#315, `odota/parser`
+  `fbfac677`): populate `ParsedPlayer.total_hero_damage_t_min` from
+  `m_vecDataTeam.%i.m_flHeroDamage` (rounded half-up) on minute boundaries when
+  present, falling back to the combat-log sum on older replays without the
+  counter (dense `PlayerTimeSeries.total_hero_damage_t` stays on the combat log).
 
 - **Recipe findings before code**: move `## On one match` and `## Across the
   fixtures` ahead of `## The recipe` across the ten cookbook recipe pages so

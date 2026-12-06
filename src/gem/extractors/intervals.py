@@ -40,6 +40,8 @@ if TYPE_CHECKING:
     from gem.parser import ReplayParser
 
 _FINAL_INTERVAL_GRACE_S = 15
+_I64_MIN = -(1 << 63)
+_I64_MAX = (1 << 63) - 1
 
 # The per-player gold ledger in ``m_vecDataTeam``, as (GoldLedgerSnapshot attribute,
 # entity field). Every value is a running total. None of the pinned upstream
@@ -79,9 +81,20 @@ _ALL_LEDGER_FIELDS = (*LEDGER_FIELDS, *OPTIONAL_LEDGER_FIELDS)
 # None where the replay lacks the field).
 LedgerValues = tuple[tuple[int, ...], tuple[int | None, ...]]
 
-# One slot's values at a boundary: (gold, xp, lh, dn, net_worth, ledger), where
-# ledger is None unless every LEDGER_FIELDS field is present.
-_SlotValues = tuple[int, int, int, int, int, LedgerValues | None]
+# One slot's values at a boundary:
+# (gold, xp, lh, dn, net_worth, ledger, camps_stacked, tower_damage, hero_damage),
+# where ledger is None unless every LEDGER_FIELDS field is present.
+_SlotValues = tuple[
+    int,
+    int,
+    int,
+    int,
+    int,
+    LedgerValues | None,
+    int | None,
+    int | None,
+    int | None,
+]
 # One observed team-data frame for a slot: (observed_tick, slot values).
 _TeamDataFrame = tuple[int, _SlotValues]
 
@@ -109,9 +122,12 @@ _TEAM_DATA_FIELD_NAMES = (
     "m_iNetWorth",
     *_TEAM_COUNTER_FIELDS.values(),
     *(field_name for _, field_name in _ALL_LEDGER_FIELDS),
+    "m_flTowerDamage",
+    "m_flHeroDamage",
 )
 _COUNTER_OFFSET = 5
 _LEDGER_OFFSET = _COUNTER_OFFSET + len(_TEAM_COUNTER_FIELDS)
+_DAMAGE_COUNTER_OFFSET = _LEDGER_OFFSET + len(_ALL_LEDGER_FIELDS)
 _TEAM_DATA_FIELDS = FieldAccessPlan(
     tuple(
         f"{team_data_prefix(team_slot)}.{field_name}"
@@ -155,6 +171,9 @@ class IntervalSnapshot:
     net_worth: int = 0
     # Gold ledger values (see LedgerValues), or None when incomplete.
     ledger: LedgerValues | None = None
+    camps_stacked: int | None = None
+    tower_damage: int | None = None
+    hero_damage: int | None = None
 
 
 @dataclass(slots=True)
@@ -169,6 +188,9 @@ class IntervalTimeSeries:
     lh_t: list[int] = field(default_factory=list)
     dn_t: list[int] = field(default_factory=list)
     net_worth_t: list[int] = field(default_factory=list)
+    camps_stacked_t: list[int] = field(default_factory=list)
+    tower_damage_t: list[int] = field(default_factory=list)
+    hero_damage_t: list[int] = field(default_factory=list)
     # Gold ledger per sample (see LedgerValues), None where incomplete.
     ledger: list[LedgerValues | None] = field(default_factory=list)
 
@@ -295,6 +317,9 @@ class IntervalExtractor:
             (snap for snap in self.snapshots if snap.player_id == player_id),
             key=lambda snap: (snap.time_s, snap.tick),
         )
+        camps_raw: list[int | None] = []
+        tower_raw: list[int | None] = []
+        hero_raw: list[int | None] = []
         for snap in player_snaps:
             ts.ticks.append(snap.tick)
             ts.times.append(snap.time_s)
@@ -303,7 +328,13 @@ class IntervalExtractor:
             ts.lh_t.append(snap.lh)
             ts.dn_t.append(snap.dn)
             ts.net_worth_t.append(snap.net_worth)
+            camps_raw.append(snap.camps_stacked)
+            tower_raw.append(snap.tower_damage)
+            hero_raw.append(snap.hero_damage)
             ts.ledger.append(snap.ledger)
+        ts.camps_stacked_t = _complete_counter_series(camps_raw)
+        ts.tower_damage_t = _complete_counter_series(tower_raw)
+        ts.hero_damage_t = _complete_counter_series(hero_raw)
         return ts
 
     def _clock(self) -> int | None:
@@ -861,13 +892,15 @@ class IntervalExtractor:
             if data_entity is None:
                 continue
 
-            gold, xp, lh, dn, net_worth, ledger = self._team_data_values(
-                team,
-                team_slot,
-                data_entity,
-                tick,
-                use_live=use_live,
-                prefer_previous=prefer_previous,
+            gold, xp, lh, dn, net_worth, ledger, camps_stacked, tower_damage, hero_damage = (
+                self._team_data_values(
+                    team,
+                    team_slot,
+                    data_entity,
+                    tick,
+                    use_live=use_live,
+                    prefer_previous=prefer_previous,
+                )
             )
             player_slot = team_slot if team == TEAM_RADIANT else 128 + team_slot
             batch.append(
@@ -885,6 +918,9 @@ class IntervalExtractor:
                     dn=dn,
                     net_worth=net_worth,
                     ledger=ledger,
+                    camps_stacked=camps_stacked,
+                    tower_damage=tower_damage,
+                    hero_damage=hero_damage,
                 )
             )
 
@@ -926,9 +962,25 @@ def _int_or_zero(value: int | None) -> int:
     return value if value is not None else 0
 
 
+def _round_half_up(value: float | None) -> int | None:
+    if value is None or not math.isfinite(value):
+        return None
+    # Match Java Math.round (half toward +inf) and Rust i64 bounds.
+    rounded = math.floor(value + 0.5)
+    return rounded if _I64_MIN <= rounded <= _I64_MAX else None
+
+
+def _complete_counter_series(values: list[int | None]) -> list[int]:
+    """Keep a per-minute counter series only when every sample is present."""
+    if any(value is None for value in values):
+        return []
+    return [value for value in values if value is not None]
+
+
 def _read_slot(entity: Entity, fields: tuple[ResolvedField, ...], offset: int) -> _SlotValues:
     """Read one team slot's series values and gold ledger from a data entity."""
     ledger_start = offset + _LEDGER_OFFSET
+    damage_start = offset + _DAMAGE_COUNTER_OFFSET
     raw = [
         entity._get_int32_resolved(fields[ledger_start + i]) for i in range(len(_ALL_LEDGER_FIELDS))
     ]
@@ -942,4 +994,7 @@ def _read_slot(entity: Entity, fields: tuple[ResolvedField, ...], offset: int) -
         _int_or_zero(entity._get_int32_resolved(fields[offset + 4])),
         # A ledger missing any LEDGER_FIELDS field is unavailable, never zero-filled.
         (required, optional) if len(required) == len(LEDGER_FIELDS) else None,
+        entity._get_int32_resolved(fields[offset + _COUNTER_OFFSET]),
+        _round_half_up(entity._get_float32_resolved(fields[damage_start])),
+        _round_half_up(entity._get_float32_resolved(fields[damage_start + 1])),
     )

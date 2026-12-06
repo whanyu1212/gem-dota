@@ -174,7 +174,8 @@
       "dem_sha256": "8e17a913425908be62aa85d0fd501a3527c54f8a76d896120f3943249886b1da",
       "note": "The one patch 7.41 replay, kept for backward compatibility: 7.41 camps, a denied Aegis followed by a later normal pickup, and Dark Seer Wall of Replica illusions of enemy heroes",
       "opendota_json_predates": [
-        "7d32aef0"
+        "7d32aef0",
+        "fbfac677"
       ]
     },
     {

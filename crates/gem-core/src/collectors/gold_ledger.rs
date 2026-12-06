@@ -56,6 +56,9 @@ pub struct IntervalSnapshot {
     pub lh: i64,
     pub dn: i64,
     pub net_worth: i64,
+    pub camps_stacked: Option<i64>,
+    pub tower_damage: Option<i64>,
+    pub hero_damage: Option<i64>,
     pub ledger: Option<GoldLedger>,
 }
 
@@ -491,6 +494,9 @@ impl GoldLedgerCollector {
                     lh: slot.lh,
                     dn: slot.dn,
                     net_worth: slot.net_worth,
+                    camps_stacked: slot.camps_stacked,
+                    tower_damage: slot.tower_damage,
+                    hero_damage: slot.hero_damage,
                     ledger: slot.ledger,
                 })
             })

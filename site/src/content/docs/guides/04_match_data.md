@@ -203,6 +203,9 @@ player.net_worth_t_min[-1]          # int: net worth at the last minute sample
 player.total_earned_gold_t_min[-1]  # int: cumulative gold at the last minute sample
 player.lh_t_min[-1]                 # int: last-hit count at the last minute sample
 player.dn_t_min[-1]                 # int: deny count at the last minute sample
+player.total_hero_damage_t_min[-1]  # int: cumulative hero damage (m_flHeroDamage counter)
+player.tower_damage_t_min[-1]       # int: cumulative tower damage (m_flTowerDamage counter)
+player.camps_stacked_t_min[-1]      # int: cumulative neutral camps stacked (m_iCampsStacked)
 
 # Total damage dealt / received — dicts keyed by target/attacker NPC name
 player.damage            # dict[str, int]: damage dealt per target

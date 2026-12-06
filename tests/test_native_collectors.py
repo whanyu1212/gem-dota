@@ -153,7 +153,16 @@ def _assert_interval_records(native, reference):
             row.team,
             row.team_slot,
             row.hero_name,
-            (row.gold, row.xp, row.lh, row.dn, row.net_worth),
+            (
+                row.gold,
+                row.xp,
+                row.lh,
+                row.dn,
+                row.net_worth,
+                row.camps_stacked,
+                row.tower_damage,
+                row.hero_damage,
+            ),
             _ledger_values(row.ledger),
         )
         for row in reference.all_snapshots

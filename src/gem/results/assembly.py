@@ -1003,7 +1003,7 @@ def _interval_series_by_player(
     interval_ext: IntervalExtractor | NativeIntervalInputs | None,
 ) -> dict[int, IntervalTimeSeries]:
     """Build complete OpenDota-style player minute arrays from interval snapshots."""
-    from gem.extractors.intervals import IntervalTimeSeries
+    from gem.extractors.intervals import IntervalTimeSeries, _complete_counter_series
 
     batches = _complete_interval_batches(interval_ext)
     if batches is None:
@@ -1011,6 +1011,9 @@ def _interval_series_by_player(
 
     player_ids = sorted(batches[0])
     series = {player_id: IntervalTimeSeries(player_id=player_id) for player_id in player_ids}
+    camps_by_player: dict[int, list[int | None]] = {player_id: [] for player_id in player_ids}
+    tower_by_player: dict[int, list[int | None]] = {player_id: [] for player_id in player_ids}
+    hero_by_player: dict[int, list[int | None]] = {player_id: [] for player_id in player_ids}
 
     for by_player in batches:
         for player_id in player_ids:
@@ -1023,7 +1026,15 @@ def _interval_series_by_player(
             ts.lh_t.append(snap.lh)
             ts.dn_t.append(snap.dn)
             ts.net_worth_t.append(snap.net_worth)
+            camps_by_player[player_id].append(snap.camps_stacked)
+            tower_by_player[player_id].append(snap.tower_damage)
+            hero_by_player[player_id].append(snap.hero_damage)
             ts.ledger.append(snap.ledger)
+
+    for player_id, ts in series.items():
+        ts.camps_stacked_t = _complete_counter_series(camps_by_player[player_id])
+        ts.tower_damage_t = _complete_counter_series(tower_by_player[player_id])
+        ts.hero_damage_t = _complete_counter_series(hero_by_player[player_id])
 
     return series
 
@@ -1371,6 +1382,11 @@ def _populate_player_series(
             pp.lh_t_min = interval_ts.lh_t
             pp.dn_t_min = interval_ts.dn_t
             pp.xp_t_min = interval_ts.xp_t
+            pp.camps_stacked_t_min = interval_ts.camps_stacked_t
+            pp.tower_damage_t_min = interval_ts.tower_damage_t
+            pp.total_hero_damage_t_min = (
+                interval_ts.hero_damage_t if interval_ts.hero_damage_t else mts.total_hero_damage_t
+            )
         else:
             pp.times_min = mts.ticks
             minute_game_times = list(getattr(mts, "game_times_s", []) or [])
@@ -1388,7 +1404,7 @@ def _populate_player_series(
             pp.lh_t_min = mts.lh_t
             pp.dn_t_min = mts.dn_t
             pp.xp_t_min = mts.xp_t
-        pp.total_hero_damage_t_min = mts.total_hero_damage_t
+            pp.total_hero_damage_t_min = mts.total_hero_damage_t
         pp.total_hero_healing_t_min = mts.total_hero_healing_t
         pp.total_deaths_t_min = mts.total_deaths_t
         pp.total_stuns_t_min = mts.total_stuns_t

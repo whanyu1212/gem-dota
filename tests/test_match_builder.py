@@ -1717,6 +1717,9 @@ class TestBuildParsedMatchGoldXpAdv:
                 lh=22,
                 dn=3,
                 net_worth=1600,
+                camps_stacked=2,
+                tower_damage=310,
+                hero_damage=1250,
             ),
             IntervalSnapshot(
                 tick=1800,
@@ -1745,6 +1748,61 @@ class TestBuildParsedMatchGoldXpAdv:
         assert p0.lh_t_min == [22]
         assert p0.dn_t_min == [3]
         assert p0.net_worth_t_min == [1600]
+        assert p0.camps_stacked_t_min == [2]
+        assert p0.tower_damage_t_min == [310]
+        assert p0.total_hero_damage_t_min == [1250]
+
+        p5 = m.players[5]
+        assert p5.camps_stacked_t_min == []
+        assert p5.tower_damage_t_min == []
+        assert p5.total_hero_damage_t_min == []
+
+    def test_hero_damage_counter_overrides_or_falls_back_when_incomplete(self):
+        ext = _make_player_ext()
+        mts_by_pid = {}
+        for pid, dmg in ((0, [111, 222, 333]), (5, [444, 555, 666])):
+            ts = _FakeTimeSeries()
+            ts.ticks = [1800, 3600, 5400]
+            ts.game_times_s = [0, 60, 120]
+            ts.total_hero_damage_t = dmg
+            mts_by_pid[pid] = ts
+        ext.time_series.side_effect = lambda pid: mts_by_pid.get(pid, _FakeTimeSeries())
+        ext.minute_time_series.side_effect = lambda pid: mts_by_pid.get(pid, _FakeTimeSeries())
+        ext.snapshots = [
+            _FakePlayerSnapshot(0, 100, "npc_dota_hero_hero0", 2),
+            _FakePlayerSnapshot(5, 100, "npc_dota_hero_hero5", 3),
+        ]
+        interval_ext = MagicMock()
+        interval_ext.all_snapshots = [
+            IntervalSnapshot(1800, 0, 0, 0, 2, 0, hero_damage=100, tower_damage=10),
+            IntervalSnapshot(3600, 60, 0, 0, 2, 0, hero_damage=200, tower_damage=None),
+            IntervalSnapshot(5400, 120, 0, 0, 2, 0, hero_damage=300, tower_damage=30),
+            IntervalSnapshot(1800, 0, 5, 128, 3, 0, hero_damage=400, camps_stacked=0),
+            IntervalSnapshot(3600, 60, 5, 128, 3, 0, hero_damage=None, camps_stacked=1),
+            IntervalSnapshot(5400, 120, 5, 128, 3, 0, hero_damage=600, camps_stacked=2),
+        ]
+
+        m = build_parsed_match(
+            _make_parser(),
+            ext,
+            _make_obj_ext(),
+            _make_ward_ext(),
+            _make_courier_ext(),
+            _make_draft_ext(),
+            _make_combat_agg(),
+            [],
+            [],
+            interval_ext=interval_ext,
+        )
+
+        # Complete hero_damage overrides combat-log total_hero_damage_t; interior
+        # None on tower_damage drops the series rather than shifting minute 2.
+        assert m.players[0].total_hero_damage_t_min == [100, 200, 300]
+        assert m.players[0].tower_damage_t_min == []
+        # Interior None on hero_damage drops the incomplete counter array and falls
+        # back to PlayerExtractor's combat-log series, while complete camps_stacked stays.
+        assert m.players[5].total_hero_damage_t_min == [444, 555, 666]
+        assert m.players[5].camps_stacked_t_min == [0, 1, 2]
 
     def test_incomplete_interval_batches_fall_back_to_player_minute_adv(self):
         ts = {

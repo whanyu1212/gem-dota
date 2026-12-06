@@ -455,6 +455,8 @@ Source: [src/gem/results/models.py:575](https://github.com/whanyu1212/gem-dota/b
 | `lh_t_min` | `list[int]` | `field(...)` |
 | `dn_t_min` | `list[int]` | `field(...)` |
 | `xp_t_min` | `list[int]` | `field(...)` |
+| `tower_damage_t_min` | `list[int]` | `field(...)` |
+| `camps_stacked_t_min` | `list[int]` | `field(...)` |
 | `total_hero_damage_t_min` | `list[int]` | `field(...)` |
 | `total_hero_healing_t_min` | `list[int]` | `field(...)` |
 | `total_deaths_t_min` | `list[int]` | `field(...)` |
@@ -570,7 +572,7 @@ class ParsedMatch
 
 Top-level parsed output for a single Dota 2 replay.
 
-Source: [src/gem/results/models.py:1046](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1046)
+Source: [src/gem/results/models.py:1058](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1058)
 
 #### Dataclass fields
 
@@ -639,7 +641,7 @@ Signature: `def ParsedMatch.duration_seconds(self) -> float`
 
 Game duration in seconds, derived from ``game_start_tick`` and ``game_end_tick``.
 
-Source: [src/gem/results/models.py:1233](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1233)
+Source: [src/gem/results/models.py:1245](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1245)
 
 ##### `duration_minutes`
 
@@ -647,7 +649,7 @@ Signature: `def ParsedMatch.duration_minutes(self) -> float`
 
 Game duration in minutes, derived from ``game_start_tick`` and ``game_end_tick``.
 
-Source: [src/gem/results/models.py:1239](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1239)
+Source: [src/gem/results/models.py:1251](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1251)
 
 ## Module `gem.state.game_clock`
 

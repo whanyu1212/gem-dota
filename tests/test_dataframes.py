@@ -578,6 +578,37 @@ class TestBuildDataframes:
         assert list(legacy_adv["game_time_s"]) == [0, 60]
         assert list(legacy_adv["minute"]) == [0, 1]
 
+    def test_players_minute_exports_counter_columns(self):
+        import pandas as pd
+
+        pp_with = ParsedPlayer(
+            player_id=0,
+            team=2,
+            times_min=[1800, 3600],
+            game_times_min=[0, 60],
+            tower_damage_t_min=[0, 420],
+            total_hero_damage_t_min=[100, 950],
+            camps_stacked_t_min=[0, 2],
+        )
+        pp_without = ParsedPlayer(
+            player_id=1,
+            team=2,
+            times_min=[1800],
+            game_times_min=[0],
+        )
+        dfs = build_dataframes(ParsedMatch(players=[pp_with, pp_without]))
+        pm = dfs["players_minute"]
+        assert str(pm["tower_damage"].dtype) == "Int64"
+        assert str(pm["hero_damage"].dtype) == "Int64"
+        assert str(pm["camps_stacked"].dtype) == "Int64"
+        assert list(pm[pm["player_id"] == 0]["tower_damage"]) == [0, 420]
+        assert list(pm[pm["player_id"] == 0]["hero_damage"]) == [100, 950]
+        assert list(pm[pm["player_id"] == 0]["camps_stacked"]) == [0, 2]
+        row_without = pm[pm["player_id"] == 1].iloc[0]
+        assert pd.isna(row_without["tower_damage"])
+        assert pd.isna(row_without["hero_damage"])
+        assert pd.isna(row_without["camps_stacked"])
+
     def test_neutral_item_finds_dataframe_includes_event_fields(self):
         neutral_event_cls = getattr(model_module, "NeutralItemFoundEvent", None)
         assert neutral_event_cls is not None

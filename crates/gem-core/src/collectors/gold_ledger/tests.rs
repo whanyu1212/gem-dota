@@ -169,6 +169,8 @@ fn schema() -> SendTableSchema {
                 ("m_iNetWorth", "int32"),
                 ("m_iCampsStacked", "int32"),
                 ("m_iTowerKills", "int32"),
+                ("m_flTowerDamage", "float32"),
+                ("m_flHeroDamage", "float32"),
             ],
         ),
     ] {
@@ -457,4 +459,70 @@ fn reads_partially_decoded_scalars() {
             expected
         );
     }
+}
+
+#[test]
+fn samples_minute_counter_series_and_rounds_half_up() {
+    use crate::schema::FieldValue::{Float, Signed};
+    let manager = EntityManager::new(schema());
+    let schema = manager.schema();
+    let mut collector = GoldLedgerCollector::default();
+    let mut resource = entity(schema, RESOURCE);
+    let mut team = entity(schema, RADIANT);
+    set(&mut resource, &[0, 0, 0], Signed(2));
+    set(&mut resource, &[1, 0, 1], Signed(0));
+    collector.on_entity(1, &manager, &resource, EntityOp::CREATED);
+
+    set(&mut team, &[0, 0, 9], Signed(3));
+    set(&mut team, &[0, 0, 11], Float(124.5));
+    set(&mut team, &[0, 0, 12], Float(840.4));
+    collector.on_entity(1, &manager, &team, EntityOp::CREATED);
+
+    let mut replay = Replay::default();
+    replay.clock.game_time_s = Some(0);
+    collector.on_tick_start(&replay, 10);
+
+    set(&mut team, &[0, 0, 11], Float(f64::NAN));
+    set(&mut team, &[0, 0, 12], Float(f64::INFINITY));
+    collector.on_entity(2, &manager, &team, EntityOp::UPDATED);
+    replay.tick = 20;
+    replay.clock.game_time_s = Some(60);
+    collector.on_tick_start(&replay, 100);
+    replay.tick = 21;
+    collector.on_tick_start(&replay, 101);
+
+    set(&mut team, &[0, 0, 11], Float(1e20));
+    set(&mut team, &[0, 0, 12], Float(-1e20));
+    collector.on_entity(3, &manager, &team, EntityOp::UPDATED);
+    replay.tick = 30;
+    replay.clock.game_time_s = Some(120);
+    collector.on_tick_start(&replay, 200);
+    replay.tick = 31;
+    collector.on_tick_start(&replay, 201);
+
+    assert_eq!(collector.intervals.len(), 3);
+    assert_eq!(
+        (
+            collector.intervals[0].camps_stacked,
+            collector.intervals[0].tower_damage,
+            collector.intervals[0].hero_damage,
+        ),
+        (Some(3), Some(125), Some(840))
+    );
+    assert_eq!(
+        (
+            collector.intervals[1].camps_stacked,
+            collector.intervals[1].tower_damage,
+            collector.intervals[1].hero_damage,
+        ),
+        (Some(3), None, None)
+    );
+    assert_eq!(
+        (
+            collector.intervals[2].camps_stacked,
+            collector.intervals[2].tower_damage,
+            collector.intervals[2].hero_damage,
+        ),
+        (Some(3), None, None)
+    );
 }

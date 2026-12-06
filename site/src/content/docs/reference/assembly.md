@@ -22,4 +22,4 @@ def build_parsed_match(parser: ReplayParser | NativeReplayState, player_ext: Pla
 
 Assemble a :class:`ParsedMatch` from extractor state after a completed parse.
 
-Source: [src/gem/results/assembly.py:1636](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/assembly.py#L1636)
+Source: [src/gem/results/assembly.py:1647](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/assembly.py#L1647)
