@@ -20,6 +20,7 @@ Reference:
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -772,7 +773,7 @@ class IntervalExtractor:
         fields = pr._resolve_fields(_PLAYER_RESOURCE_SCALAR_FIELDS)
         offset = resource_idx * 2
         tf = pr._get_float32_resolved(fields[offset])
-        if tf is not None and tf != float("inf"):
+        if tf is not None and math.isfinite(tf):
             result["teamfight_participation"] = tf
         fb = pr._get_int32_resolved(fields[offset + 1])
         if fb is not None:

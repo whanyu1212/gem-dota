@@ -35,7 +35,7 @@ pub(super) fn as_unsigned32(value: &FieldValue) -> Option<u32> {
 
 pub(super) fn as_coordinate(value: &FieldValue) -> Option<f64> {
     match value {
-        FieldValue::Float(value) => Some(*value),
+        FieldValue::Float(value) => value.is_finite().then_some(*value),
         FieldValue::Unsigned(value) => Some(*value as f64),
         other => as_integer(other).map(|value| value as f64),
     }
@@ -51,4 +51,133 @@ pub(super) fn world_position(entity: &Entity, schema: &SendTableSchema) -> Optio
         f64::from(x) * 128.0 + offset_x,
         f64::from(y) * 128.0 + offset_y,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::proto::{
+        CDemoSendTables, CsvcMsgFlattenedSerializer, ProtoFlattenedSerializerFieldT,
+        ProtoFlattenedSerializerT,
+    };
+    use crate::schema::{FieldState, parse_send_tables};
+    use prost::Message;
+
+    fn position_schema() -> SendTableSchema {
+        let field = |name, ty, nested| ProtoFlattenedSerializerFieldT {
+            var_name_sym: Some(name),
+            var_type_sym: Some(ty),
+            field_serializer_name_sym: nested,
+            ..Default::default()
+        };
+        let flat = CsvcMsgFlattenedSerializer {
+            symbols: [
+                "Unit",
+                "CBodyComponent",
+                "m_cellX",
+                "m_cellY",
+                "m_vecX",
+                "m_vecY",
+                "uint32",
+                "float32",
+            ]
+            .map(str::to_owned)
+            .to_vec(),
+            serializers: vec![
+                ProtoFlattenedSerializerT {
+                    serializer_name_sym: Some(0),
+                    fields_index: vec![0],
+                    ..Default::default()
+                },
+                ProtoFlattenedSerializerT {
+                    serializer_name_sym: Some(1),
+                    fields_index: vec![1, 2, 3, 4],
+                    ..Default::default()
+                },
+            ],
+            fields: vec![
+                field(1, 1, Some(1)),
+                field(2, 6, None),
+                field(3, 6, None),
+                field(4, 7, None),
+                field(5, 7, None),
+            ],
+            ..Default::default()
+        };
+        let packet = CDemoSendTables {
+            data: Some(flat.encode_length_delimited_to_vec()),
+        };
+        parse_send_tables(&packet.encode_to_vec(), 7000, &[]).unwrap()
+    }
+
+    #[test]
+    fn as_coordinate_rejects_non_finite_floats() {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(as_coordinate(&FieldValue::Float(bad)), None);
+        }
+        assert_eq!(as_coordinate(&FieldValue::Float(1.5)), Some(1.5));
+        assert_eq!(as_coordinate(&FieldValue::Signed(-3)), Some(-3.0));
+        assert_eq!(as_coordinate(&FieldValue::Unsigned(7)), Some(7.0));
+    }
+
+    #[test]
+    fn world_position_rejects_non_finite_offsets() {
+        let schema = position_schema();
+        let mut entity = Entity {
+            index: 0,
+            serial: 1,
+            class_id: 0,
+            class_name: "Unit".into(),
+            serializer: schema.serializer_id("Unit"),
+            active: true,
+            state: FieldState::new(),
+        };
+        for (idx, val) in [
+            (0, FieldValue::Unsigned(2)),
+            (1, FieldValue::Unsigned(3)),
+            (2, FieldValue::Float(1.5)),
+            (3, FieldValue::Float(2.5)),
+        ] {
+            entity
+                .state
+                .set(&FieldPath::try_from(&[0, idx][..]).unwrap(), val)
+                .unwrap();
+        }
+        assert_eq!(world_position(&entity, &schema), Some((257.5, 386.5)));
+
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            entity
+                .state
+                .set(
+                    &FieldPath::try_from(&[0, 2][..]).unwrap(),
+                    FieldValue::Float(bad),
+                )
+                .unwrap();
+            assert_eq!(world_position(&entity, &schema), None);
+
+            entity
+                .state
+                .set(
+                    &FieldPath::try_from(&[0, 2][..]).unwrap(),
+                    FieldValue::Float(1.5),
+                )
+                .unwrap();
+            entity
+                .state
+                .set(
+                    &FieldPath::try_from(&[0, 3][..]).unwrap(),
+                    FieldValue::Float(bad),
+                )
+                .unwrap();
+            assert_eq!(world_position(&entity, &schema), None);
+
+            entity
+                .state
+                .set(
+                    &FieldPath::try_from(&[0, 3][..]).unwrap(),
+                    FieldValue::Float(2.5),
+                )
+                .unwrap();
+        }
+    }
 }

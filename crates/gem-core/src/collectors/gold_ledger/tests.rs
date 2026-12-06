@@ -248,6 +248,14 @@ fn refreshes_postgame_player_scalars() {
         collector.terminal_stats(Some(&manager))[0].teamfight_participation,
         0.0
     );
+    for bad in [f64::NEG_INFINITY, f64::NAN] {
+        set(&mut resource, &[1, 2, 2], Float(bad));
+        collector.on_entity(1, &manager, &resource, EntityOp::UPDATED);
+        assert_eq!(
+            collector.terminal_stats(Some(&manager))[0].teamfight_participation,
+            0.0
+        );
+    }
     collector.on_game_end(&replay);
     set(&mut resource, &[1, 2, 2], Float(0.75));
     set(&mut resource, &[1, 2, 3], Signed(1));

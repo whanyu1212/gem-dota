@@ -219,3 +219,30 @@ fn rune_keeps_legacy_reason() {
         }
     );
 }
+
+#[test]
+fn sanitizes_non_finite_s2_floats() {
+    let tables = names();
+    let names = tables.by_id(0).unwrap();
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        let msg = CMsgDotaCombatLogEntry {
+            r#type: Some(0),
+            stun_duration: Some(bad),
+            location_x: Some(bad),
+            location_y: Some(bad),
+            timestamp: Some(bad),
+            modifier_duration: Some(bad),
+            modifier_elapsed_duration: Some(bad),
+            modifier_purged_duration: Some(bad),
+            ..Default::default()
+        };
+        let row = CombatLogEntry::from_s2(&msg, names, 10, None, CombatLogSource::S2Direct);
+        assert_eq!(row.stun_duration, 0.0);
+        assert_eq!(row.location_x, None);
+        assert_eq!(row.location_y, None);
+        assert_eq!(row.timestamp_s, None);
+        assert_eq!(row.modifier_duration_s, None);
+        assert_eq!(row.modifier_elapsed_duration_s, None);
+        assert_eq!(row.modifier_purged_duration_s, None);
+    }
+}

@@ -167,7 +167,6 @@ impl ResourcePaths {
                 .as_ref()
                 .and_then(|path| entity.state.get(path))
                 .and_then(as_coordinate)
-                .filter(|&value| value != f64::INFINITY)
                 .unwrap_or_default(),
             first_blood: read_integer(entity, &self.first_blood).unwrap_or_default(),
         }

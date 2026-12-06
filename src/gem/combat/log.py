@@ -20,6 +20,7 @@ References:
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
@@ -346,6 +347,16 @@ def _resolve_name(name_table: Any, index: int) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _finite_or_zero(value: float) -> float:
+    raw = float(value)
+    return raw if math.isfinite(raw) else 0.0
+
+
+def _finite_or_none(value: float) -> float | None:
+    raw = float(value)
+    return raw if math.isfinite(raw) else None
+
+
 class CombatLogProcessor:
     """Parses and dispatches combat log entries.
 
@@ -518,12 +529,12 @@ class CombatLogProcessor:
         raw_value = msg.value
         value = raw_value if raw_value < 0x80000000 else raw_value - 0x100000000
 
-        stun_duration = msg.stun_duration if msg.HasField("stun_duration") else 0.0
+        stun_duration = _finite_or_zero(msg.stun_duration) if msg.HasField("stun_duration") else 0.0
         neutral_camp_type = msg.neutral_camp_type if msg.HasField("neutral_camp_type") else 0
         neutral_camp_team = msg.neutral_camp_team if msg.HasField("neutral_camp_team") else 0
-        location_x = msg.location_x if msg.HasField("location_x") else None
-        location_y = msg.location_y if msg.HasField("location_y") else None
-        timestamp_s = float(msg.timestamp) if msg.HasField("timestamp") else None
+        location_x = _finite_or_none(msg.location_x) if msg.HasField("location_x") else None
+        location_y = _finite_or_none(msg.location_y) if msg.HasField("location_y") else None
+        timestamp_s = _finite_or_none(msg.timestamp) if msg.HasField("timestamp") else None
         # will_reincarnate marks a DEATH that is a reincarnation/aegis *trigger*,
         # not a final death — the hero comes back, so it must not be counted as a
         # death. Reference: skadistats/clarity S2CombatLogEntry.isWillReincarnate (proto
@@ -534,10 +545,10 @@ class CombatLogProcessor:
         )
         visible_dire = bool(msg.is_visible_dire) if msg.HasField("is_visible_dire") else None
         modifier_duration_s = (
-            float(msg.modifier_duration) if msg.HasField("modifier_duration") else None
+            _finite_or_none(msg.modifier_duration) if msg.HasField("modifier_duration") else None
         )
         modifier_elapsed_duration_s = (
-            float(msg.modifier_elapsed_duration)
+            _finite_or_none(msg.modifier_elapsed_duration)
             if msg.HasField("modifier_elapsed_duration")
             else None
         )
@@ -546,7 +557,7 @@ class CombatLogProcessor:
         aura_modifier = bool(msg.aura_modifier) if msg.HasField("aura_modifier") else None
         modifier_purged = bool(msg.modifier_purged) if msg.HasField("modifier_purged") else None
         modifier_purged_duration_s = (
-            float(msg.modifier_purged_duration)
+            _finite_or_none(msg.modifier_purged_duration)
             if msg.HasField("modifier_purged_duration")
             else None
         )

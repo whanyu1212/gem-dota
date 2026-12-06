@@ -8,6 +8,7 @@ import ``PlayerStateSnapshot`` and ``PlayerTimeSeries`` from
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -85,6 +86,10 @@ _HERO_SNAPSHOT_FIELDS = FieldAccessPlan(
 IntervalSample = tuple[int, int, int, float | None, float | None, int | None, int | None]
 
 
+def _finite_or_zero(value: float | None) -> float:
+    return value if value and math.isfinite(value) else 0.0
+
+
 def _pos(entity: Entity) -> tuple[float, float] | None:
     """Return world (x, y) from cell+vec encoding on the entity.
 
@@ -92,14 +97,20 @@ def _pos(entity: Entity) -> tuple[float, float] | None:
         entity: The entity to read coordinates from.
 
     Returns:
-        ``(x, y)`` world coordinates, or ``None`` if any field is missing.
+        ``(x, y)`` world coordinates, or ``None`` if any field is missing or non-finite.
     """
     cell_x_field, cell_y_field, vec_x_field, vec_y_field = entity._resolve_fields(_POSITION_FIELDS)
     cell_x = entity._get_uint32_resolved(cell_x_field)
     cell_y = entity._get_uint32_resolved(cell_y_field)
     vec_x = entity._get_float32_resolved(vec_x_field)
     vec_y = entity._get_float32_resolved(vec_y_field)
-    if cell_x is None or cell_y is None or vec_x is None or vec_y is None:
+    if (
+        cell_x is None
+        or cell_y is None
+        or vec_x is None
+        or vec_y is None
+        or not (math.isfinite(vec_x) and math.isfinite(vec_y))
+    ):
         return None
     return (cell_x * _CELL_SIZE + vec_x, cell_y * _CELL_SIZE + vec_y)
 
@@ -339,8 +350,8 @@ def _build_hero_snapshot(entity: Entity, tick: int, player_id: int) -> PlayerSta
     xp = entity._get_int32_resolved(fields[4]) or 0
     hp = entity._get_int32_resolved(fields[5]) or 0
     max_hp = entity._get_int32_resolved(fields[6]) or 0
-    mana = entity._get_float32_resolved(fields[7]) or 0.0
-    max_mana = entity._get_float32_resolved(fields[8]) or 0.0
+    mana = _finite_or_zero(entity._get_float32_resolved(fields[7]))
+    max_mana = _finite_or_zero(entity._get_float32_resolved(fields[8]))
     lh = entity._get_int32_resolved(fields[9]) or 0
     dn = entity._get_int32_resolved(fields[10]) or 0
     # m_lifeState: 0 = alive, 1 = dying, 2 = dead. OpenDota's life_state_dead

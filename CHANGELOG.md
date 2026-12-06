@@ -30,6 +30,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   narrative December 2026 (`v0.16.0`) and November 2026 (`v0.15.0`) sections to
   `site/src/content/docs/changelog.md`.
 
+### Fixed
+
+- **Non-finite float guards at ingestion** (`odota/parser` `c7f45dad`): drop or
+  default `NaN` and `±Infinity` values on entity coordinates (`m_vecX`/`m_vecY`),
+  hero mana, `m_flTeamFightParticipation`, and Source 2 combat-log float fields
+  (`stun_duration`, `location_x`/`location_y`, modifier durations, and
+  `timestamp_s` on direct S2 combat-log decoding; full replay parses continue
+  rejecting non-finite clock timestamps) across both `gem-core` and the Python
+  parser, preventing poisoned `stuns_dealt` totals and strict `to_json()`
+  failures.
+
 ## [0.16.0] - 2026-12-06
 
 Bundled Rust replay ingestion (`gem-core` + PyO3 `gem-py`, HY-615) replaces

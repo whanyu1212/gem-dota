@@ -228,6 +228,14 @@ impl Default for CombatLogEntry {
     }
 }
 
+fn finite_f32(value: f32) -> f32 {
+    if value.is_finite() { value } else { 0.0 }
+}
+
+fn finite_opt_f32(value: Option<f32>) -> Option<f32> {
+    value.filter(|value| value.is_finite())
+}
+
 fn resolve_name(names: &StringTable, index: i64) -> Arc<str> {
     if index == 0 {
         return empty_str();
@@ -326,23 +334,23 @@ impl CombatLogEntry {
             gold_reason: msg.gold_reason().into(),
             xp_reason: msg.xp_reason().into(),
             damage_type,
-            stun_duration: msg.stun_duration(),
+            stun_duration: finite_f32(msg.stun_duration()),
             neutral_camp_type: msg.neutral_camp_type(),
             neutral_camp_team: msg.neutral_camp_team(),
-            location_x: msg.location_x,
-            location_y: msg.location_y,
-            timestamp_s: msg.timestamp,
+            location_x: finite_opt_f32(msg.location_x),
+            location_y: finite_opt_f32(msg.location_y),
+            timestamp_s: finite_opt_f32(msg.timestamp),
             game_time_s,
             will_reincarnate: msg.will_reincarnate(),
             visible_radiant: msg.is_visible_radiant,
             visible_dire: msg.is_visible_dire,
-            modifier_duration_s: msg.modifier_duration,
-            modifier_elapsed_duration_s: msg.modifier_elapsed_duration,
+            modifier_duration_s: finite_opt_f32(msg.modifier_duration),
+            modifier_elapsed_duration_s: finite_opt_f32(msg.modifier_elapsed_duration),
             attacker_team: msg.attacker_team,
             target_team: msg.target_team,
             aura_modifier: msg.aura_modifier,
             modifier_purged: msg.modifier_purged,
-            modifier_purged_duration_s: msg.modifier_purged_duration,
+            modifier_purged_duration_s: finite_opt_f32(msg.modifier_purged_duration),
             rune_type: msg.rune_type,
             attacker_is_hero_present: msg.is_attacker_hero.is_some(),
             target_is_hero_present: msg.is_target_hero.is_some(),
