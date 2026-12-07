@@ -1427,7 +1427,7 @@ def _assign_tick_assists(
         if assister_team is None or not (0 <= assister_pid < 10):
             continue
         enemies = [d for d in counted if pid_to_team.get(d.victim_pid) not in (None, assister_team)]
-        candidates = enemies if enemies else counted
+        candidates = enemies if len(enemies) >= count else counted
         if len(candidates) > count:
             not_killed = [d for d in candidates if d.killer_pid != assister_pid]
             if len(not_killed) >= count:
@@ -1436,7 +1436,7 @@ def _assign_tick_assists(
             listed = [d for d in candidates if assister_pid in d.assist_pids]
             if len(listed) >= count:
                 candidates = listed
-        tied = len(candidates) > count
+        tied = len(candidates) != count
         for i in range(count):
             death = candidates[min(i, len(candidates) - 1)]
             if not death.victim:

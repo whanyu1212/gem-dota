@@ -724,6 +724,87 @@ class TestBuildParsedMatchSmoke:
             AssistLogEntry(tick=9300, victim="npc_dota_hero_lina", game_time_s=110),
         ]
 
+    def test_assists_log_retains_distinct_victims_for_multi_assist_tick(self):
+        from gem.combat.aggregator import _CombatAggregator
+        from gem.results.models import AssistLogEntry
+
+        parser = _make_parser(game_start_tick=6000)
+        hero_by_pid = {
+            0: ("npc_dota_hero_axe", 2),
+            1: ("npc_dota_hero_rubick", 2),
+            6: ("npc_dota_hero_lina", 3),
+        }
+        player_ext = _make_player_ext(
+            snapshots=[
+                _FakePlayerSnapshot(player_id=pid, tick=6000, npc_name=hero, team=team)
+                for pid, (hero, team) in hero_by_pid.items()
+            ]
+        )
+        player_ext._hero_to_pid.side_effect = {
+            hero: pid for pid, (hero, _) in hero_by_pid.items()
+        }.get
+        # Tick 9000: Rubick gains 2 assists while 1 enemy (Lina) and 1 ally (Axe) die.
+        # Tick 9300: Rubick gains 2 assists while only 1 death is recorded -> ambiguous=True.
+        player_ext.death_ticks = [(9000, 6, 1), (9000, 0, 1), (9300, 6, 1)]
+        player_ext.assist_ticks = [(9000, 1, 2), (9300, 1, 2)]
+
+        entries = [
+            CombatLogEntry(
+                tick=9000,
+                game_time_s=100,
+                log_type="DEATH",
+                attacker_name="npc_dota_hero_axe",
+                attacker_is_hero=True,
+                damage_source_name="npc_dota_hero_axe",
+                target_name="npc_dota_hero_lina",
+                target_is_hero=True,
+                assist_players=(1,),
+            ),
+            CombatLogEntry(
+                tick=9000,
+                game_time_s=100,
+                log_type="DEATH",
+                attacker_name="npc_dota_hero_lina",
+                attacker_is_hero=True,
+                damage_source_name="npc_dota_hero_lina",
+                target_name="npc_dota_hero_axe",
+                target_is_hero=True,
+                assist_players=(1,),
+            ),
+            CombatLogEntry(
+                tick=9300,
+                game_time_s=110,
+                log_type="DEATH",
+                attacker_name="npc_dota_hero_axe",
+                attacker_is_hero=True,
+                damage_source_name="npc_dota_hero_axe",
+                target_name="npc_dota_hero_lina",
+                target_is_hero=True,
+            ),
+        ]
+        agg = _CombatAggregator(player_ext)
+        for entry in entries:
+            agg.on_entry(entry)
+
+        m = build_parsed_match(
+            parser,
+            player_ext,
+            _make_obj_ext(),
+            _make_ward_ext(),
+            _make_courier_ext(),
+            _make_draft_ext(),
+            agg,
+            entries,
+            [],
+        )
+
+        assert m.players[1].assists_log == [
+            AssistLogEntry(tick=9000, victim="npc_dota_hero_lina", game_time_s=100),
+            AssistLogEntry(tick=9000, victim="npc_dota_hero_axe", game_time_s=100),
+            AssistLogEntry(tick=9300, victim="npc_dota_hero_lina", game_time_s=110, ambiguous=True),
+            AssistLogEntry(tick=9300, victim="npc_dota_hero_lina", game_time_s=110, ambiguous=True),
+        ]
+
     def test_pre_horn_combat_log_entries_backfill_from_timestamp(self):
         from gem.combat.aggregator import _CombatAggregator
         from gem.state.game_clock import GameClock
