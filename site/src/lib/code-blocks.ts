@@ -35,12 +35,22 @@ function trackOverflow(block: HTMLElement, pre: HTMLPreElement) {
   update();
 }
 
+const copyResetters = new WeakMap<HTMLButtonElement, () => void>();
+
 export function enhanceCopyButtons(root: ParentNode = document) {
   for (const button of root.querySelectorAll<HTMLButtonElement>("button[data-copy]")) {
     const label = button.querySelector<HTMLElement>(".install-copy-label") ?? button;
     const code = button.querySelector<HTMLElement>("code");
     const defaultLabel = label.textContent ?? "Copy";
     let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const reset = () => {
+      if (timer) clearTimeout(timer);
+      timer = undefined;
+      label.textContent = defaultLabel;
+      delete button.dataset.copied;
+    };
+    copyResetters.set(button, reset);
 
     button.addEventListener("click", async () => {
       const text = button.dataset.copy ?? "";
@@ -58,11 +68,32 @@ export function enhanceCopyButtons(root: ParentNode = document) {
       }
       button.dataset.copied = "true";
       if (timer) clearTimeout(timer);
-      timer = setTimeout(() => {
-        label.textContent = defaultLabel;
-        delete button.dataset.copied;
-      }, 1500);
+      timer = setTimeout(reset, 1500);
     });
+  }
+}
+
+export function enhanceInstallPickers(root: ParentNode = document) {
+  for (const picker of root.querySelectorAll<HTMLElement>("[data-install-picker]")) {
+    const tabs = [...picker.querySelectorAll<HTMLButtonElement>("button[data-install-command]")];
+    const copyButton = picker.querySelector<HTMLButtonElement>("button[data-copy]");
+    const code = copyButton?.querySelector<HTMLElement>("code");
+    if (!tabs.length || !copyButton || !code) continue;
+
+    for (const tab of tabs) {
+      tab.addEventListener("click", () => {
+        if (tab.getAttribute("aria-pressed") === "true") return;
+        const command = tab.dataset.installCommand;
+        if (!command) return;
+        for (const other of tabs) {
+          other.setAttribute("aria-pressed", String(other === tab));
+        }
+        copyButton.dataset.copy = command;
+        copyButton.setAttribute("aria-label", `Copy install command: ${command}`);
+        code.textContent = command;
+        copyResetters.get(copyButton)?.();
+      });
+    }
   }
 }
 
@@ -74,4 +105,5 @@ export function enhanceCodeBlocks(root: ParentNode = document) {
     trackOverflow(block, pre);
   }
   enhanceCopyButtons(root);
+  enhanceInstallPickers(root);
 }

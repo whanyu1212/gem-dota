@@ -86,33 +86,71 @@
 .button:hover {
   border-color: var(--accent);
 }
-.install-copy {
+.install-picker {
   display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  height: 48px;
-  padding: 0 14px 0 16px;
+  align-items: stretch;
+  min-height: 48px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--paper);
   color: var(--ink);
-  cursor: pointer;
   transition: border-color 0.15s;
 }
-.install-copy:hover,
-.install-copy:focus-visible {
+.install-picker:has(.install-copy:hover, .install-copy:focus-visible) {
   border-color: var(--accent);
 }
+.install-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 6px;
+  border-right: 1px solid var(--line);
+}
+.install-tab {
+  height: 36px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+}
+.install-tab:hover {
+  color: var(--ink);
+}
+.install-tab[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+.install-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 0 16px 0 14px;
+  border: 0;
+  border-radius: 0 999px 999px 0;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
 .home .install-copy code {
+  min-width: 20ch;
   padding: 0;
   background: none;
   color: inherit;
   font-size: 13.5px;
+  text-align: left;
 }
 .install-copy-label {
+  min-width: 46px;
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
+  text-align: right;
   transition: color 0.15s;
 }
 .install-copy:hover .install-copy-label,
@@ -500,5 +538,29 @@
     padding: 20px 0;
     border-left: 0;
     border-bottom: 1px solid var(--line);
+  }
+}
+
+@media (max-width: 520px) {
+  .install-picker {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    border-radius: 16px;
+  }
+  .install-tabs {
+    padding: 6px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .install-tab {
+    flex: 1;
+    height: 32px;
+  }
+  .install-copy {
+    justify-content: space-between;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 0 0 15px 15px;
   }
 }
