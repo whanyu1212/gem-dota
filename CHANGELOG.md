@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Per-player `assists_log` (`AssistLogEntry`, `player_assists_log`)**
+  (HY-633, `odota/parser` `224db64f`, `dd4a3e53`, `792c1a69`): track per-tick
+  `m_iAssists` counter increments in both `gem-core` and `PlayerExtractor`,
+  surface `CMsgDOTACombatLogEntry.assist_players` on S2 `DEATH` entries, pair
+  each assist with its same-tick counted hero death onto
+  `ParsedPlayer.assists_log` (breaking ties via `killer != assister` and
+  `assist_players`, flagging unresolved ties `ambiguous=True`), export the
+  `player_assists_log` core DataFrame table, and compare `assists_log` in
+  `scripts/audit_opendota_parity.py`.
+
 - **Per-minute counter series (`tower_damage_t_min`, `camps_stacked_t_min`)**
   (#315, `odota/parser` `1794624c`, `38887d1c`): sample
   `m_vecDataTeam.%i.m_flTowerDamage` (rounded half-up) and `m_iCampsStacked` on

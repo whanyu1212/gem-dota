@@ -189,7 +189,9 @@ class TestPublicExports:
 
     def test_banner_plant_is_publicly_exported(self):
         import gem
-        from gem.results.models import BannerPlant
+        from gem.results.models import AssistLogEntry, BannerPlant
 
         assert "BannerPlant" in gem.__all__
         assert gem.BannerPlant is BannerPlant
+        assert "AssistLogEntry" in gem.__all__
+        assert gem.AssistLogEntry is AssistLogEntry

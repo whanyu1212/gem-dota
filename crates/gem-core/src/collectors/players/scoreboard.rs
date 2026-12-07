@@ -30,7 +30,7 @@ pub struct ScoreboardRow {
 #[derive(Default)]
 pub(super) struct Scoreboard {
     paths: [[Option<FieldPath>; 3]; RESOURCE_ROWS],
-    last: [[Option<i64>; 2]; PLAYERS],
+    last: [[Option<i64>; 3]; PLAYERS],
 }
 
 impl Scoreboard {
@@ -48,7 +48,7 @@ impl Scoreboard {
     }
 
     pub(super) fn reset(&mut self) {
-        self.last.fill([None; 2]);
+        self.last.fill([None; 3]);
     }
 
     pub(super) fn record_changes(
@@ -60,7 +60,11 @@ impl Scoreboard {
     ) {
         for (player_id, previous) in self.last.iter_mut().enumerate() {
             let paths = &self.paths[identity.resource_index(player_id)];
-            let logs = [&mut records.kill_ticks, &mut records.death_ticks];
+            let logs = [
+                &mut records.kill_ticks,
+                &mut records.death_ticks,
+                &mut records.assist_ticks,
+            ];
             for ((before, path), log) in previous.iter_mut().zip(paths).zip(logs) {
                 let Some(current) = read_integer(resource, path) else {
                     continue;

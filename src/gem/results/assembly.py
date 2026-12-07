@@ -27,7 +27,13 @@ from gem.results.derived import (
     kda,
     killed_counts,
 )
-from gem.results.models import BuybackEvent, GoldLedger, GoldLedgerSnapshot, ParsedMatch
+from gem.results.models import (
+    AssistLogEntry,
+    BuybackEvent,
+    GoldLedger,
+    GoldLedgerSnapshot,
+    ParsedMatch,
+)
 from gem.results.permanent_buffs import permanent_buff_flags
 from gem.state.game_clock import _round_positive_seconds
 
@@ -1313,6 +1319,210 @@ def _credit_non_hero_kills(
         match.players[killer_pid].kills_log.sort(key=lambda e: e.tick)
 
 
+@dataclass(frozen=True, slots=True)
+class _CountedDeath:
+    victim_pid: int
+    victim: str
+    tick: int
+    game_time_s: int | None
+    killer_pid: int | None
+    assist_pids: frozenset[int]
+
+
+def _pick_death_entry(
+    tick: int,
+    victim_pid: int,
+    hero_deaths_by_tick: dict[int, list[CombatLogEntry]],
+    used_entries: set[int],
+    combat_agg: _CombatAggregator,
+) -> CombatLogEntry | None:
+    """Find the combat-log DEATH entry for one counted victim death.
+
+    Prefers the exact counter tick, then 1-2 ticks earlier (matching
+    ``odota/parser`` ``dd4a3e53``). For Meepo deaths, prefers an entry whose
+    attacker is not the victim itself so clone self-deaths are skipped.
+    """
+    for offset in (0, -1, -2):
+        candidates = hero_deaths_by_tick.get(tick + offset)
+        if not candidates:
+            continue
+        matched: CombatLogEntry | None = None
+        for entry in candidates:
+            if (
+                id(entry) in used_entries
+                or combat_agg._hero_to_pid(entry.target_name) != victim_pid
+            ):
+                continue
+            matched = entry
+            if entry.attacker_name != entry.target_name and (
+                entry.damage_source_name != entry.target_name
+            ):
+                break
+        if matched is not None:
+            used_entries.add(id(matched))
+            return matched
+    return None
+
+
+def _resolve_tick_counted_deaths(
+    tick: int,
+    victim_pids: list[int],
+    hero_deaths_by_tick: dict[int, list[CombatLogEntry]],
+    used_entries: set[int],
+    combat_agg: _CombatAggregator,
+    resource_to_pid: dict[int, int],
+    match: ParsedMatch,
+    clock: GameClock,
+) -> list[_CountedDeath]:
+    """Build counted-death records for all ``m_iDeaths`` increments on ``tick``."""
+    counted: list[_CountedDeath] = []
+    for victim_pid in victim_pids:
+        entry = _pick_death_entry(tick, victim_pid, hero_deaths_by_tick, used_entries, combat_agg)
+        if entry is not None:
+            game_time_s = (
+                int(entry.game_time_s)
+                if entry.game_time_s is not None
+                else clock.game_seconds_at(entry.tick)
+            )
+            counted.append(
+                _CountedDeath(
+                    victim_pid=victim_pid,
+                    victim=entry.target_name,
+                    tick=entry.tick,
+                    game_time_s=game_time_s,
+                    killer_pid=combat_agg.resolve_kill_pid(
+                        entry.damage_source_name, entry.attacker_name
+                    ),
+                    assist_pids=frozenset(
+                        resource_to_pid[raw]
+                        for raw in entry.assist_players
+                        if raw in resource_to_pid
+                    ),
+                )
+            )
+        else:
+            fallback_hero = match.players[victim_pid].hero_name if 0 <= victim_pid < 10 else ""
+            counted.append(
+                _CountedDeath(
+                    victim_pid=victim_pid,
+                    victim=fallback_hero,
+                    tick=tick,
+                    game_time_s=clock.game_seconds_at(tick),
+                    killer_pid=None,
+                    assist_pids=frozenset(),
+                )
+            )
+    return counted
+
+
+def _assign_tick_assists(
+    match: ParsedMatch,
+    counted: list[_CountedDeath],
+    tick_assists: dict[int, int],
+    pid_to_team: dict[int, int],
+) -> None:
+    """Assign all assist increments on one tick to that tick's counted deaths."""
+    for assister_pid, count in tick_assists.items():
+        assister_team = pid_to_team.get(assister_pid)
+        if assister_team is None or not (0 <= assister_pid < 10):
+            continue
+        enemies = [d for d in counted if pid_to_team.get(d.victim_pid) not in (None, assister_team)]
+        candidates = enemies if len(enemies) >= count else counted
+        if len(candidates) > count:
+            not_killed = [d for d in candidates if d.killer_pid != assister_pid]
+            if len(not_killed) >= count:
+                candidates = not_killed
+        if len(candidates) > count:
+            listed = [d for d in candidates if assister_pid in d.assist_pids]
+            if len(listed) >= count:
+                candidates = listed
+        tied = len(candidates) != count
+        for i in range(count):
+            death = candidates[min(i, len(candidates) - 1)]
+            if not death.victim:
+                continue
+            match.players[assister_pid].assists_log.append(
+                AssistLogEntry(
+                    tick=death.tick,
+                    victim=death.victim,
+                    game_time_s=death.game_time_s,
+                    ambiguous=tied,
+                )
+            )
+
+
+def _populate_assists_log(
+    match: ParsedMatch,
+    all_entries: list[CombatLogEntry],
+    combat_agg: _CombatAggregator,
+    player_ext: PlayerExtractor | NativePlayerInputs,
+    clock: GameClock,
+) -> None:
+    """Pair per-tick ``m_iAssists`` increments with same-tick hero deaths.
+
+    When multiple deaths share a tick, prefers enemy deaths (keeping same-side
+    deaths only when no enemy died on that tick), then breaks ties using
+    ``killer != assister`` and ``CMsgDOTACombatLogEntry.assist_players``. Any
+    remaining tie is kept with ``ambiguous=True``.
+
+    Reference: odota/parser CreateParsedDataBlob.java ``precomputeAssists``
+    (commits ``224db64f``, ``dd4a3e53``).
+    """
+    assist_ticks = getattr(player_ext, "assist_ticks", None)
+    death_ticks = getattr(player_ext, "death_ticks", None)
+    if not isinstance(assist_ticks, (list, tuple)) or not isinstance(death_ticks, (list, tuple)):
+        return
+    if not assist_ticks or not death_ticks:
+        return
+
+    assists_by_tick: dict[int, dict[int, int]] = defaultdict(lambda: defaultdict(int))
+    for tick, pid, delta in assist_ticks:
+        assists_by_tick[tick][pid] += delta
+
+    deaths_by_tick: dict[int, list[int]] = defaultdict(list)
+    for tick, pid, delta in death_ticks:
+        deaths_by_tick[tick].extend([pid] * delta)
+
+    shared_ticks = assists_by_tick.keys() & deaths_by_tick.keys()
+    if not shared_ticks:
+        return
+
+    candidate_ticks = {tick + offset for tick in shared_ticks for offset in (0, -1, -2)}
+    hero_deaths_by_tick: dict[int, list[CombatLogEntry]] = defaultdict(list)
+    for entry in all_entries:
+        if (
+            entry.tick in candidate_ticks
+            and entry.log_type == "DEATH"
+            and entry.target_is_hero
+            and not entry.target_is_illusion
+            and not entry.will_reincarnate
+            and entry.target_name.startswith("npc_dota_hero_")
+        ):
+            hero_deaths_by_tick[entry.tick].append(entry)
+
+    raw_resource_map = getattr(player_ext, "_resource_index_by_id", None)
+    if isinstance(raw_resource_map, dict) and raw_resource_map:
+        resource_to_pid = {res_idx: pid for pid, res_idx in raw_resource_map.items()}
+    else:
+        resource_to_pid = {i: i for i in range(10)}
+
+    pid_to_team = {pp.player_id: pp.team for pp in match.players if pp.team in (2, 3)}
+    used_entries: set[int] = set()
+
+    for tick in sorted(shared_ticks):
+        counted = _resolve_tick_counted_deaths(
+            tick,
+            deaths_by_tick[tick],
+            hero_deaths_by_tick,
+            used_entries,
+            combat_agg,
+            resource_to_pid,
+            match,
+            clock,
+        )
+        _assign_tick_assists(match, counted, assists_by_tick[tick], pid_to_team)
+
+
 def _populate_player_series(
     match: ParsedMatch,
     *,
@@ -1807,6 +2017,7 @@ def build_parsed_match(
         buyback_spends=_buyback_spends_by_player(buyback_spends, interval_ext),
     )
     _credit_non_hero_kills(match, all_entries, combat_agg, player_ext)
+    _populate_assists_log(match, all_entries, combat_agg, player_ext, clock)
     if neutral_camp_ext is not None:
         _add_camp_facts(match, neutral_camp_ext, combat_agg, interval_ext)
 

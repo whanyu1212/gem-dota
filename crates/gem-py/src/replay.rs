@@ -14,7 +14,7 @@ use gem_core::state::{
 };
 use pyo3::exceptions::PyOSError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict};
+use pyo3::types::{PyBytes, PyDict, PyTuple};
 
 use crate::schema::snapshot;
 
@@ -497,6 +497,7 @@ fn combat_dict<'py>(py: Python<'py>, entry: &CombatLogEntry) -> PyResult<Bound<'
         attacker_is_illusion_present,
         target_is_illusion_present,
     );
+    dict.set_item("assist_players", PyTuple::new(py, &entry.assist_players)?)?;
     Ok(dict)
 }
 

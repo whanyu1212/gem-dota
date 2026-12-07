@@ -124,6 +124,7 @@ def _assert_player_snapshots(native, players, starting_items):
         "scoreboard": players.scoreboard,
         "kill_ticks": players.kill_ticks,
         "death_ticks": players.death_ticks,
+        "assist_ticks": players.assist_ticks,
         "starting_items": [
             (entry.tick, entry.game_time_s, entry.target_name, entry.value_name)
             for entry in starting_items

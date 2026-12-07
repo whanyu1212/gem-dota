@@ -9,7 +9,7 @@ import pytest
 
 import gem
 from gem.combat.log import CombatLogEntry, CombatLogType
-from gem.results.models import ChatEntry, ParsedMatch, ParsedPlayer
+from gem.results.models import AssistLogEntry, ChatEntry, ParsedMatch, ParsedPlayer
 from scripts import audit_opendota_parity as audit
 
 _START = 900  # game_start_tick; the fallback clock is floor((tick - start) / 30)
@@ -31,6 +31,12 @@ def _match() -> ParsedMatch:
         CombatLogEntry(
             tick=_START - 90 * 30, log_type=CombatLogType.PURCHASE, value_name="item_tango"
         )
+    ]
+    player.assists_log = [
+        AssistLogEntry(tick=_START + 300, victim="npc_dota_hero_axe", game_time_s=10),
+        AssistLogEntry(
+            tick=_START + 600, victim="npc_dota_hero_lina", game_time_s=20, ambiguous=True
+        ),
     ]
     return ParsedMatch(
         match_id=1,
@@ -62,6 +68,10 @@ def _opendota() -> dict:
                     "player_slot": 129,
                 },
                 "purchase_log": [{"key": "tango", "time": -90}],
+                "assists_log": [
+                    {"key": "npc_dota_hero_axe", "time": 10},
+                    {"key": "npc_dota_hero_lina", "time": 20, "ambiguous": True},
+                ],
                 "lane_pos": {"100": {"160": 3, "161": 1}},
                 "only_in_opendota": 1,
             }
@@ -85,6 +95,7 @@ class TestAuditMatch:
             "player.item_uses",
             "player.max_hero_hit",
             "player.purchase_log",
+            "player.assists_log",
             "player.lane_pos",
             "player.kills",
             "match.radiant_score",

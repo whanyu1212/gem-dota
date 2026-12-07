@@ -659,6 +659,16 @@ class TestS2CombatLog:
         assert entry.target_is_illusion is True
         assert entry.target_is_illusion_present is True
 
+    def test_s2_assist_players_on_death_only(self):
+        from gem.proto.dota_shared_enums_pb2 import CMsgDOTACombatLogEntry
+
+        p, received = self._make_processor_with_handler()
+        p.process_s2_entry(CMsgDOTACombatLogEntry(type=4, assist_players=[1, 4]), FakeNameTable({}))
+        p.process_s2_entry(CMsgDOTACombatLogEntry(type=0, assist_players=[1, 4]), FakeNameTable({}))
+
+        assert received[0].assist_players == (1, 4)
+        assert received[1].assist_players == ()
+
     def test_all_twelve_types(self):
         p, received = self._make_processor_with_handler()
         table = FakeNameTable({})

@@ -3,6 +3,7 @@
 from gem.results.assembly import build_parsed_match
 from gem.results.dataframes import build_dataframes
 from gem.results.models import (
+    AssistLogEntry,
     ChatEntry,
     EntityVisibilityEvent,
     GoldLedger,
@@ -24,6 +25,7 @@ from gem.results.models import (
 )
 
 __all__ = [
+    "AssistLogEntry",
     "ChatEntry",
     "EntityVisibilityEvent",
     "GoldLedger",

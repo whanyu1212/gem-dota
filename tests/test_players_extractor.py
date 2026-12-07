@@ -2288,6 +2288,8 @@ def test_player_resource_tracks_kill_and_death_counter_ticks():
         **{
             "m_vecPlayerTeamData.0001.m_iKills": 0,
             "m_vecPlayerTeamData.0001.m_iDeaths": 0,
+            "m_vecPlayerTeamData.0001.m_iAssists": 0,
+            "m_vecPlayerTeamData.0002.m_iAssists": 0,
             "m_vecPlayerTeamData.0006.m_iKills": 0,
             "m_vecPlayerTeamData.0006.m_iDeaths": 0,
         },
@@ -2295,12 +2297,14 @@ def test_player_resource_tracks_kill_and_death_counter_ticks():
     ext._on_entity(pr, EntityOp.CREATED)
     assert ext.kill_ticks == []
     assert ext.death_ticks == []
+    assert ext.assist_ticks == []
 
     parser.tick = 11144
     set_fields(
         pr,
         {
             "m_vecPlayerTeamData.0001.m_iKills": 1,
+            "m_vecPlayerTeamData.0002.m_iAssists": 2,
             "m_vecPlayerTeamData.0006.m_iDeaths": 1,
         },
     )
@@ -2308,3 +2312,4 @@ def test_player_resource_tracks_kill_and_death_counter_ticks():
 
     assert ext.kill_ticks == [(11144, 1, 1)]
     assert ext.death_ticks == [(11144, 6, 1)]
+    assert ext.assist_ticks == [(11144, 2, 2)]
