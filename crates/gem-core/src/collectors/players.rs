@@ -56,6 +56,8 @@ pub struct PlayerRecords {
     pub scoreboard: Vec<ScoreboardRow>,
     pub kill_ticks: Vec<CounterRise>,
     pub death_ticks: Vec<CounterRise>,
+    pub assist_ticks: Vec<CounterRise>,
+    pub resource_indices: Option<[usize; 10]>,
     pub starting_items: Vec<StartingItem>,
     pub first_snapshot_tick: BTreeMap<usize, u32>,
     pub lane_samples: Vec<LaneSample>,
@@ -127,6 +129,7 @@ impl PlayerCollector {
             if previous_rows.is_some() && previous_rows != self.identity.resource_indices() {
                 self.scoreboard.reset();
             }
+            self.records.resource_indices = self.identity.resource_indices();
             self.scoreboard
                 .record_changes(state.tick, entity, &self.identity, &mut self.records);
         }

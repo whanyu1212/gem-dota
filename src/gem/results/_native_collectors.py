@@ -47,6 +47,8 @@ class _NativeMatchProtocol(Protocol):
         dict[int, tuple[int, int, int]],
         list[_ScoreboardRise],
         list[_ScoreboardRise],
+        list[_ScoreboardRise],
+        list[int] | None,
         list[tuple[int, int, float, float]],
         list[IntervalSample],
         list[_StartingItem],
@@ -146,6 +148,8 @@ class NativePlayerInputs(_PlayerSnapshotSeries):
     scoreboard: dict[int, tuple[int, int, int]]
     kill_ticks: list[_ScoreboardRise]
     death_ticks: list[_ScoreboardRise]
+    assist_ticks: list[_ScoreboardRise]
+    _resource_index_by_id: dict[int, int]
     lane_samples: list[tuple[int, int, float, float]]
     interval_samples: list[IntervalSample]
 
@@ -299,6 +303,8 @@ def collect_native_inputs(
         scoreboard,
         kill_ticks,
         death_ticks,
+        assist_ticks,
+        resource_indices,
         lane_samples,
         interval_samples,
         starting_items,
@@ -346,6 +352,10 @@ def collect_native_inputs(
             scoreboard=scoreboard,
             kill_ticks=kill_ticks,
             death_ticks=death_ticks,
+            assist_ticks=assist_ticks,
+            _resource_index_by_id=(
+                dict(enumerate(resource_indices)) if resource_indices is not None else {}
+            ),
             lane_samples=lane_samples,
             interval_samples=interval_samples,
         ),

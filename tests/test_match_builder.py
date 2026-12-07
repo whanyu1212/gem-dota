@@ -568,6 +568,162 @@ class TestBuildParsedMatchSmoke:
         ]
         assert m.players[1].killed == {"npc_dota_hero_windrunner": 1}
 
+    def test_assists_log_pairs_same_tick_deaths_and_tie_breakers(self):
+        from gem.combat.aggregator import _CombatAggregator
+        from gem.results.models import AssistLogEntry
+
+        parser = _make_parser(game_start_tick=6000)
+        hero_by_pid = {
+            0: ("npc_dota_hero_axe", 2),
+            1: ("npc_dota_hero_rubick", 2),
+            2: ("npc_dota_hero_oracle", 2),
+            5: ("npc_dota_hero_meepo", 3),
+            6: ("npc_dota_hero_lina", 3),
+            7: ("npc_dota_hero_lion", 3),
+        }
+        player_ext = _make_player_ext(
+            snapshots=[
+                _FakePlayerSnapshot(player_id=pid, tick=6000, npc_name=hero, team=team)
+                for pid, (hero, team) in hero_by_pid.items()
+            ]
+        )
+        player_ext._hero_to_pid.side_effect = {
+            hero: pid for pid, (hero, _) in hero_by_pid.items()
+        }.get
+        # Coach at resource row 1 shifts logical player 1 -> row 2 and 2 -> row 3.
+        player_ext._resource_index_by_id = {0: 0, 1: 2, 2: 3, 5: 6, 6: 7, 7: 8}
+
+        # Tick 9000: Meepo dies with a clone self-death logged alongside Axe's killing blow.
+        # Tick 9300: Lina (killed by Axe, assist_players=[2]) and Lion (killed by Oracle, no
+        #   assist_players) die on the same tick.
+        #   - Axe killed Lina -> killer != assister narrows Axe's assist to Lion.
+        #   - Rubick (resource row 2) is listed in Lina's assist_players -> narrows to Lina.
+        #   - Oracle killed Lion -> killer != assister narrows Oracle's assist to Lina.
+        # Tick 9600: Lina and Lion both die to creeps with no assist_players -> Rubick's single
+        #   assist is flagged ambiguous=True.
+        # Tick 9900: Only Radiant hero Axe dies, yet Rubick's assist counter increments
+        #   (same-side credited assist, kept on scoreboard).
+        # Tick 10200: Dire hero Lion dies with no combat-log entry -> falls back to hero_name.
+        player_ext.death_ticks = [
+            (9000, 5, 1),
+            (9300, 6, 1),
+            (9300, 7, 1),
+            (9600, 6, 1),
+            (9600, 7, 1),
+            (9900, 0, 1),
+            (10200, 7, 1),
+        ]
+        player_ext.assist_ticks = [
+            (9000, 1, 1),
+            (9300, 0, 1),
+            (9300, 1, 1),
+            (9300, 2, 1),
+            (9600, 1, 1),
+            (9900, 1, 1),
+            (10200, 0, 1),
+        ]
+
+        entries = [
+            CombatLogEntry(
+                tick=9000,
+                game_time_s=100,
+                log_type="DEATH",
+                attacker_name="npc_dota_hero_meepo",
+                damage_source_name="npc_dota_hero_meepo",
+                target_name="npc_dota_hero_meepo",
+                target_is_hero=True,
+            ),
+            CombatLogEntry(
+                tick=9000,
+                game_time_s=100,
+                log_type="DEATH",
+                attacker_name="npc_dota_hero_axe",
+                attacker_is_hero=True,
+                damage_source_name="npc_dota_hero_axe",
+                target_name="npc_dota_hero_meepo",
+                target_is_hero=True,
+                assist_players=(2,),
+            ),
+            CombatLogEntry(
+                tick=9300,
+                game_time_s=110,
+                log_type="DEATH",
+                attacker_name="npc_dota_hero_axe",
+                attacker_is_hero=True,
+                damage_source_name="npc_dota_hero_axe",
+                target_name="npc_dota_hero_lina",
+                target_is_hero=True,
+                assist_players=(2,),
+            ),
+            CombatLogEntry(
+                tick=9300,
+                game_time_s=110,
+                log_type="DEATH",
+                attacker_name="npc_dota_hero_oracle",
+                attacker_is_hero=True,
+                damage_source_name="npc_dota_hero_oracle",
+                target_name="npc_dota_hero_lion",
+                target_is_hero=True,
+            ),
+            CombatLogEntry(
+                tick=9600,
+                game_time_s=120,
+                log_type="DEATH",
+                attacker_name="npc_dota_creep_goodguys_melee",
+                damage_source_name="npc_dota_creep_goodguys_melee",
+                target_name="npc_dota_hero_lina",
+                target_is_hero=True,
+            ),
+            CombatLogEntry(
+                tick=9600,
+                game_time_s=120,
+                log_type="DEATH",
+                attacker_name="npc_dota_creep_goodguys_melee",
+                damage_source_name="npc_dota_creep_goodguys_melee",
+                target_name="npc_dota_hero_lion",
+                target_is_hero=True,
+            ),
+            CombatLogEntry(
+                tick=9900,
+                game_time_s=130,
+                log_type="DEATH",
+                attacker_name="npc_dota_hero_lina",
+                attacker_is_hero=True,
+                damage_source_name="npc_dota_hero_lina",
+                target_name="npc_dota_hero_axe",
+                target_is_hero=True,
+            ),
+        ]
+        agg = _CombatAggregator(player_ext)
+        for entry in entries:
+            agg.on_entry(entry)
+
+        m = build_parsed_match(
+            parser,
+            player_ext,
+            _make_obj_ext(),
+            _make_ward_ext(),
+            _make_courier_ext(),
+            _make_draft_ext(),
+            agg,
+            entries,
+            [],
+        )
+
+        assert m.players[0].assists_log == [
+            AssistLogEntry(tick=9300, victim="npc_dota_hero_lion", game_time_s=110),
+            AssistLogEntry(tick=10200, victim="npc_dota_hero_lion", game_time_s=140),
+        ]
+        assert m.players[1].assists_log == [
+            AssistLogEntry(tick=9000, victim="npc_dota_hero_meepo", game_time_s=100),
+            AssistLogEntry(tick=9300, victim="npc_dota_hero_lina", game_time_s=110),
+            AssistLogEntry(tick=9600, victim="npc_dota_hero_lina", game_time_s=120, ambiguous=True),
+            AssistLogEntry(tick=9900, victim="npc_dota_hero_axe", game_time_s=130),
+        ]
+        assert m.players[2].assists_log == [
+            AssistLogEntry(tick=9300, victim="npc_dota_hero_lina", game_time_s=110),
+        ]
+
     def test_pre_horn_combat_log_entries_backfill_from_timestamp(self):
         from gem.combat.aggregator import _CombatAggregator
         from gem.state.game_clock import GameClock

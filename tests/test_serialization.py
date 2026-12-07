@@ -18,6 +18,7 @@ from gem.extractors.neutral_camps import NeutralCreep
 from gem.extractors.objectives import AegisEvent, RoshanKill
 from gem.extractors.runes import Rune
 from gem.results.models import (
+    AssistLogEntry,
     BuybackEvent,
     EntityVisibilityEvent,
     GoldLedger,
@@ -477,6 +478,38 @@ class TestJsonRoundTrip:
         assert (loaded.gold, loaded.gold_ledger) == (0, None)
         assert loaded.buybacks == [BuybackEvent(tick=1, player_slot=0, cost=500, net_worth=3900)]
         assert loaded.buybacks[0].cost_exact is False
+
+    def test_assists_log_and_assist_players_round_trip(self):
+        player = ParsedPlayer(
+            player_id=0,
+            assists_log=[
+                AssistLogEntry(
+                    tick=100, victim="npc_dota_hero_lina", game_time_s=30, ambiguous=False
+                ),
+                AssistLogEntry(
+                    tick=200, victim="npc_dota_hero_lion", game_time_s=63, ambiguous=True
+                ),
+            ],
+        )
+        death = CombatLogEntry(
+            tick=100,
+            log_type=CombatLogType.DEATH,
+            target_name="npc_dota_hero_lina",
+            target_is_hero=True,
+            assist_players=(0, 3),
+        )
+        match = ParsedMatch(players=[player], combat_log=[death])
+
+        loaded = gem.from_dict(json.loads(gem.to_json(match)))
+        assert loaded == match
+        assert loaded.combat_log[0].assist_players == (0, 3)
+
+    def test_older_json_without_assists_log_loads_empty(self):
+        payload = json.loads(gem.to_json(ParsedMatch(players=[ParsedPlayer(player_id=0)])))
+        del payload["players"][0]["assists_log"]
+
+        loaded = gem.from_dict(payload)
+        assert loaded.players[0].assists_log == []
 
     def test_schema_1_flat_lane_pos_is_dropped(self):
         # Schema 1 counted a 64-unit world grid as {"x_y": n}; it cannot be

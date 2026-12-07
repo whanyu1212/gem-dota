@@ -185,8 +185,10 @@ class PlayerExtractor(_PlayerSnapshotSeries):
         # Used to credit tower/creep-finished hero kills in kills_log (odota/parser a6e8dbf3).
         self.kill_ticks: list[tuple[int, int, int]] = []
         self.death_ticks: list[tuple[int, int, int]] = []
+        self.assist_ticks: list[tuple[int, int, int]] = []
         self._last_kills: dict[int, int] = {}
         self._last_deaths: dict[int, int] = {}
+        self._last_assists: dict[int, int] = {}
         # set of player_ids whose starting inventory has been emitted
         self._inventory_initialized: set[int] = set()
         # player_id → tick the starting inventory was read at
@@ -642,18 +644,20 @@ class PlayerExtractor(_PlayerSnapshotSeries):
             if self._resource_index_by_id and scan.index_by_id != self._resource_index_by_id:
                 self._last_kills.clear()
                 self._last_deaths.clear()
+                self._last_assists.clear()
             self._resource_index_by_id = scan.index_by_id
 
     def _track_kill_death_counters(self, pr: Entity, tick: int) -> None:
-        """Record per-tick increases in ``m_iKills`` and ``m_iDeaths``.
+        """Record per-tick increases in ``m_iKills``, ``m_iDeaths``, and ``m_iAssists``.
 
-        Reference: odota/parser Parse.java ``trackAssistCounters`` (``a6e8dbf3``).
+        Reference: odota/parser Parse.java ``trackAssistCounters`` (``dd4a3e53``, ``a6e8dbf3``).
         """
         fields = pr._resolve_fields(_PLAYER_RESOURCE_KDA_FIELDS)
         for player_id in range(10):
             offset = self._resource_index(player_id) * 3
             kills = pr._get_int32_resolved(fields[offset])
             deaths = pr._get_int32_resolved(fields[offset + 1])
+            assists = pr._get_int32_resolved(fields[offset + 2])
             if kills is not None:
                 prev_k = self._last_kills.get(player_id)
                 if prev_k is not None and kills > prev_k:
@@ -664,6 +668,11 @@ class PlayerExtractor(_PlayerSnapshotSeries):
                 if prev_d is not None and deaths > prev_d:
                     self.death_ticks.append((tick, player_id, deaths - prev_d))
                 self._last_deaths[player_id] = deaths
+            if assists is not None:
+                prev_a = self._last_assists.get(player_id)
+                if prev_a is not None and assists > prev_a:
+                    self.assist_ticks.append((tick, player_id, assists - prev_a))
+                self._last_assists[player_id] = assists
 
     def _resource_index(self, player_id: int) -> int:
         """Map a logical player slot to its CDOTA_PlayerResource array index.

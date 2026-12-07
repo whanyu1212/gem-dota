@@ -62,6 +62,7 @@ CORE_TABLES: tuple[str, ...] = (
     "vision_modifiers",
     "vision_modifier_pairing_issues",
     "player_kills_log",
+    "player_assists_log",
     "player_purchase_log",
     "player_runes_log",
     "player_buyback_log",
@@ -253,6 +254,8 @@ def _plain_row(item: Any) -> dict:
     for key, value in row.items():
         if isinstance(value, Enum):
             row[key] = value.value
+        elif isinstance(value, (list, tuple)):
+            row[key] = _join(value)
     return row
 
 
@@ -378,6 +381,7 @@ def _build_core_tables(match: ParsedMatch) -> dict[str, pd.DataFrame]:
     from gem.extractors.fights import Fight, FightPlayer
     from gem.extractors.wards import WardEvent
     from gem.results.models import (
+        AssistLogEntry,
         BuybackEvent,
         ChatEntry,
         EntityVisibilityEvent,
@@ -403,6 +407,7 @@ def _build_core_tables(match: ParsedMatch) -> dict[str, pd.DataFrame]:
     player_rows: list[dict] = []
     player_min_rows: list[dict] = []
     player_kills_rows: list[dict] = []
+    player_assists_rows: list[dict] = []
     player_purchase_rows: list[dict] = []
     player_runes_rows: list[dict] = []
     player_buyback_rows: list[dict] = []
@@ -481,6 +486,11 @@ def _build_core_tables(match: ParsedMatch) -> dict[str, pd.DataFrame]:
             row = _plain_row(entry)
             row["player_id"] = pp.player_id
             player_kills_rows.append(row)
+
+        for assist in pp.assists_log:
+            row = asdict(assist)
+            row["player_id"] = pp.player_id
+            player_assists_rows.append(row)
 
         for entry in pp.purchase_log:
             row = _plain_row(entry)
@@ -805,20 +815,15 @@ def _build_core_tables(match: ParsedMatch) -> dict[str, pd.DataFrame]:
         _plain_rows(match.entity_visibility_events), _field_dtypes(EntityVisibilityEvent)
     )
     vision_modifiers_df = _typed_frame(
-        [
-            row | {"evidence_gaps": _join(row["evidence_gaps"])}
-            for row in _plain_rows(match.vision_modifiers)
-        ],
+        _plain_rows(match.vision_modifiers),
         _field_dtypes(VisionModifierEvent),
     )
     vision_modifier_pairing_issues_df = _typed_frame(
-        [
-            row | {"candidate_add_ticks": _join(row["candidate_add_ticks"])}
-            for row in _plain_rows(match.vision_modifier_pairing_issues)
-        ],
+        _plain_rows(match.vision_modifier_pairing_issues),
         _field_dtypes(VisionModifierPairingIssue),
     )
     player_log_schema = {**combat_log_schema, "player_id": _INT}
+    player_assists_schema = {"player_id": _INT, **_field_dtypes(AssistLogEntry)}
     buyback_dtypes = _field_dtypes(
         BuybackEvent, ("cost", "net_worth", "cost_exact", "reliable_gold", "unreliable_gold")
     )
@@ -847,6 +852,7 @@ def _build_core_tables(match: ParsedMatch) -> dict[str, pd.DataFrame]:
         "vision_modifiers": vision_modifiers_df,
         "vision_modifier_pairing_issues": vision_modifier_pairing_issues_df,
         "player_kills_log": _typed_frame(player_kills_rows, player_log_schema),
+        "player_assists_log": _typed_frame(player_assists_rows, player_assists_schema),
         "player_purchase_log": _typed_frame(player_purchase_rows, player_log_schema),
         "player_runes_log": _typed_frame(player_runes_rows, player_log_schema),
         "player_buyback_log": _typed_frame(

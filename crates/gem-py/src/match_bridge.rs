@@ -111,6 +111,8 @@ type PlayerRecordsPayload<'py> = (
     Bound<'py, PyDict>,
     Vec<(u32, usize, i64)>,
     Vec<(u32, usize, i64)>,
+    Vec<(u32, usize, i64)>,
+    Option<[usize; 10]>,
     Vec<(usize, i64, f64, f64)>,
     Vec<(
         u32,
@@ -260,6 +262,8 @@ pub(crate) struct NativeMatch {
     scoreboard: Vec<ScoreboardRow>,
     kill_ticks: Vec<CounterRise>,
     death_ticks: Vec<CounterRise>,
+    assist_ticks: Vec<CounterRise>,
+    resource_indices: Option<[usize; 10]>,
     starting_items: Vec<StartingItem>,
     lane_samples: Vec<LaneSample>,
     interval_samples: Vec<IntervalSample>,
@@ -337,6 +341,8 @@ impl NativeMatch {
             scoreboard: records.players.scoreboard,
             kill_ticks: records.players.kill_ticks,
             death_ticks: records.players.death_ticks,
+            assist_ticks: records.players.assist_ticks,
+            resource_indices: records.players.resource_indices,
             starting_items: records.players.starting_items,
             lane_samples: records.players.lane_samples,
             interval_samples: records.players.interval_samples,
@@ -424,6 +430,12 @@ impl NativeMatch {
         let value_name = self.intern.intern_arc(py, &entry.value_name);
         let damage_type = self.intern.intern_str(py, entry.damage_type);
 
+        let assist_players = if entry.assist_players.is_empty() {
+            PyTuple::empty(py)
+        } else {
+            PyTuple::new(py, &entry.assist_players)?
+        };
+
         PyTuple::new(
             py,
             [
@@ -466,6 +478,7 @@ impl NativeMatch {
                 entry.target_is_hero_present.into_bound_py_any(py)?,
                 entry.attacker_is_illusion_present.into_bound_py_any(py)?,
                 entry.target_is_illusion_present.into_bound_py_any(py)?,
+                assist_players.into_any(),
             ],
         )
     }
@@ -506,6 +519,11 @@ impl NativeMatch {
             .into_iter()
             .map(|r| (r.tick, r.player_id, r.delta))
             .collect();
+        let assist_ticks = std::mem::take(&mut self.assist_ticks)
+            .into_iter()
+            .map(|r| (r.tick, r.player_id, r.delta))
+            .collect();
+        let resource_indices = self.resource_indices.take();
         let lane_samples = std::mem::take(&mut self.lane_samples)
             .into_iter()
             .map(|r| (r.player_id, r.game_time_s, r.x, r.y))
@@ -539,6 +557,8 @@ impl NativeMatch {
             scoreboard,
             kill_ticks,
             death_ticks,
+            assist_ticks,
+            resource_indices,
             lane_samples,
             interval_samples,
             starting_items,

@@ -173,6 +173,10 @@ PLAYER_CHECKS: dict[str, PlayerCheck] = {
             and e.target_name.startswith("npc_dota_hero_")
         ),
     ),
+    "assists_log": lambda p, o, t: (
+        [(e.victim, _entry_seconds(e, t), e.ambiguous) for e in p.assists_log],
+        [(e["key"], e["time"], bool(e.get("ambiguous", False))) for e in o["assists_log"]],
+    ),
     "buyback_log": lambda p, o, t: (
         [_entry_seconds(e, t) for e in p.buyback_log],
         [e["time"] for e in o["buyback_log"]],

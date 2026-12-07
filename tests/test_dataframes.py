@@ -31,6 +31,7 @@ from gem.extractors.objectives import (
 from gem.extractors.wards import WardEvent
 from gem.results.dataframes import CORE_TABLES, OPTIONAL_GROUPS, build_dataframes
 from gem.results.models import (
+    AssistLogEntry,
     BuybackEvent,
     ChatEntry,
     EntityVisibilityEvent,
@@ -177,6 +178,35 @@ class TestBuildDataframes:
         assert list(dfs["player_purchase_log"]["log_type"]) == ["PURCHASE"]
         assert list(dfs["player_runes_log"]["log_type"]) == ["PICKUP_RUNE"]
         assert list(dfs["player_buyback_log"]["log_type"]) == ["BUYBACK"]
+
+    def test_player_assists_log_and_assist_players_cell(self):
+        pp = ParsedPlayer(player_id=2)
+        pp.assists_log = [
+            AssistLogEntry(tick=100, victim="npc_dota_hero_lina", game_time_s=30, ambiguous=False),
+            AssistLogEntry(tick=200, victim="npc_dota_hero_lion", game_time_s=63, ambiguous=True),
+        ]
+        match = ParsedMatch(
+            match_id=42,
+            players=[ParsedPlayer(player_id=i) if i != 2 else pp for i in range(10)],
+            combat_log=[
+                CombatLogEntry(tick=100, log_type=CombatLogType.DEATH, assist_players=(2, 4)),
+            ],
+        )
+
+        dfs = build_dataframes(match)
+        assists_df = dfs["player_assists_log"]
+        assert list(assists_df.columns) == [
+            "match_id",
+            "player_id",
+            "tick",
+            "victim",
+            "game_time_s",
+            "ambiguous",
+        ]
+        assert list(assists_df["player_id"]) == [2, 2]
+        assert list(assists_df["victim"]) == ["npc_dota_hero_lina", "npc_dota_hero_lion"]
+        assert list(assists_df["ambiguous"]) == [False, True]
+        assert list(dfs["combat_log"]["assist_players"]) == ["2;4"]
 
     def test_default_tables_are_core_and_groups_are_opt_in(self):
         match = ParsedMatch()
@@ -835,7 +865,10 @@ def _populated_match() -> ParsedMatch:
     laner.damage = {"npc_dota_hero_lina": 900}
     laner.damage_targets = {"axe_counter_helix": {"npc_dota_hero_lina": 600}}
     laner.max_hero_hit = {"inflictor": "axe_culling_blade", "key": "x", "value": 700, "time": 9}
-    laner.kills_log = [CombatLogEntry(tick=10, log_type=CombatLogType.DEATH)]
+    laner.kills_log = [CombatLogEntry(tick=10, log_type=CombatLogType.DEATH, assist_players=(1, 2))]
+    laner.assists_log = [
+        AssistLogEntry(tick=15, victim="npc_dota_hero_lina", game_time_s=5, ambiguous=False)
+    ]
     laner.purchase_log = [CombatLogEntry(tick=11, log_type=CombatLogType.PURCHASE)]
     laner.runes_log = [CombatLogEntry(tick=12, log_type=CombatLogType.PICKUP_RUNE)]
     laner.buyback_log = [CombatLogEntry(tick=13, log_type=CombatLogType.BUYBACK)]

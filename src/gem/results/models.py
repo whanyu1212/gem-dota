@@ -420,6 +420,34 @@ class BuybackEvent:
     unreliable_gold: int | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class AssistLogEntry:
+    """One scoreboard-credited assist paired with its same-tick hero death.
+
+    Paired from per-tick increases in ``CDOTA_PlayerResource`` ``m_iAssists``
+    and ``m_iDeaths`` (matching ``odota/parser`` ``dd4a3e53``). When multiple
+    deaths share a tick, ``killer != assister`` and
+    ``CMsgDOTACombatLogEntry.assist_players`` break ties; remaining ties are
+    kept with ``ambiguous=True``.
+
+    Attributes:
+        tick: Game tick of the matched death combat-log entry, or the
+            ``m_iAssists`` counter-increment tick when no combat-log death was
+            observed.
+        victim: NPC hero name of the dying hero (e.g.
+            ``"npc_dota_hero_witch_doctor"``).
+        game_time_s: OpenDota-compatible game time in seconds, or ``None`` when
+            the game-start clock is unavailable.
+        ambiguous: ``True`` when more candidate deaths shared the tick than
+            could be disambiguated for this player.
+    """
+
+    tick: int
+    victim: str
+    game_time_s: int | None = None
+    ambiguous: bool = False
+
+
 @dataclass
 class GoldLedgerSnapshot:
     """One reading of a player's gold ledger from the team data entity.
@@ -718,6 +746,8 @@ class ParsedPlayer:
             entry, with each buyback's gold cost: exact from the team data's
             gold-spent-on-buybacks counter when observed, else the formula
             estimate ``200 + net_worth // 13``.
+        assists_log: Chronological :class:`AssistLogEntry` records paired from
+            per-tick ``m_iAssists`` and ``m_iDeaths`` scoreboard increments.
         lane_pos: Position samples up to game time 600 s, pre-horn included, as
             ``{x: {y: count}}`` over OpenDota map cells (world units / 128,
             rounded as OpenDota rounds). One sample per once-a-second interval.
@@ -1030,6 +1060,7 @@ class ParsedPlayer:
     max_hp_t: list[int] = field(default_factory=list)
     mana_t: list[float] = field(default_factory=list)
     max_mana_t: list[float] = field(default_factory=list)
+    assists_log: list[AssistLogEntry] = field(default_factory=list)
     # Internal provenance for values copied from CMsgDOTAMatch. The serializer
     # omits this implementation detail from the public ParsedPlayer shape.
     _match_details_fields: set[str] = field(

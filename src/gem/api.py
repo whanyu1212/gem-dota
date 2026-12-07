@@ -166,6 +166,7 @@ from gem.replays.fetch import (
     fetch_replay_url,
 )
 from gem.results.models import (
+    AssistLogEntry,
     BannerPlant,
     BuybackEvent,
     CampStack,
@@ -381,6 +382,7 @@ __all__ = [
     "OpenDotaTeamfightPlayer",
     "ChatEntry",
     "NeutralItemFoundEvent",
+    "AssistLogEntry",
     "BuybackEvent",
     "GoldLedger",
     "GoldLedgerSnapshot",

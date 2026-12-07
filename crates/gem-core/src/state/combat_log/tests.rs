@@ -246,3 +246,33 @@ fn sanitizes_non_finite_s2_floats() {
         assert_eq!(row.modifier_purged_duration_s, None);
     }
 }
+
+#[test]
+fn surfaces_assist_players_on_s2_deaths_only() {
+    let tables = names();
+    let names = tables.by_id(0).unwrap();
+    let death = CombatLogEntry::from_s2(
+        &CMsgDotaCombatLogEntry {
+            r#type: Some(4),
+            assist_players: vec![1, 3],
+            ..Default::default()
+        },
+        names,
+        42,
+        None,
+        CombatLogSource::S2Direct,
+    );
+    let damage = CombatLogEntry::from_s2(
+        &CMsgDotaCombatLogEntry {
+            r#type: Some(0),
+            assist_players: vec![1, 3],
+            ..Default::default()
+        },
+        names,
+        42,
+        None,
+        CombatLogSource::S2Direct,
+    );
+    assert_eq!(death.assist_players, vec![1, 3]);
+    assert!(damage.assist_players.is_empty());
+}

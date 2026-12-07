@@ -180,6 +180,7 @@ pub struct CombatLogEntry {
     pub target_is_hero_present: bool,
     pub attacker_is_illusion_present: bool,
     pub target_is_illusion_present: bool,
+    pub assist_players: Vec<i32>,
 }
 
 impl Default for CombatLogEntry {
@@ -224,6 +225,7 @@ impl Default for CombatLogEntry {
             target_is_hero_present: false,
             attacker_is_illusion_present: false,
             target_is_illusion_present: false,
+            assist_players: Vec::new(),
         }
     }
 }
@@ -356,6 +358,11 @@ impl CombatLogEntry {
             target_is_hero_present: msg.is_target_hero.is_some(),
             attacker_is_illusion_present: msg.is_attacker_illusion.is_some(),
             target_is_illusion_present: msg.is_target_illusion.is_some(),
+            assist_players: if log_type == CombatLogType::Death {
+                msg.assist_players.clone()
+            } else {
+                Vec::new()
+            },
         }
     }
 

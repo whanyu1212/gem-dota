@@ -502,6 +502,14 @@ impl NativeCollectors {
                 .collect::<Vec<_>>(),
         )?;
         records.set_item(
+            "assist_ticks",
+            source
+                .assist_ticks
+                .iter()
+                .map(|row| (row.tick, row.player_id, row.delta))
+                .collect::<Vec<_>>(),
+        )?;
+        records.set_item(
             "starting_items",
             source
                 .starting_items

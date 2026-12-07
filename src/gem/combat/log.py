@@ -225,6 +225,8 @@ class CombatLogEntry:
             ``attacker_is_illusion``.
         target_is_illusion_present: Whether the wire event explicitly supplied
             ``target_is_illusion``.
+        assist_players: Raw S2 ``CMsgDOTACombatLogEntry.assist_players`` player
+            IDs on ``DEATH`` entries, or empty tuple otherwise.
     """
 
     tick: int
@@ -266,6 +268,7 @@ class CombatLogEntry:
     target_is_hero_present: bool = False
     attacker_is_illusion_present: bool = False
     target_is_illusion_present: bool = False
+    assist_players: tuple[int, ...] = ()
 
     def visible_to(self, team: int) -> bool | None:
         """Return this event's S2 visibility flag for a playing team.
@@ -565,6 +568,11 @@ class CombatLogProcessor:
         damage_type = ""
         if log_type == "DAMAGE" and hasattr(msg, "damage_type"):
             damage_type = _DAMAGE_TYPE_NAMES.get(msg.damage_type, "")
+        assist_players = (
+            tuple(int(pid) for pid in msg.assist_players)
+            if log_type == "DEATH" and hasattr(msg, "assist_players")
+            else ()
+        )
         entry = CombatLogEntry(
             tick=tick,
             log_type=log_type,
@@ -605,5 +613,6 @@ class CombatLogProcessor:
             target_is_hero_present=msg.HasField("is_target_hero"),
             attacker_is_illusion_present=msg.HasField("is_attacker_illusion"),
             target_is_illusion_present=msg.HasField("is_target_illusion"),
+            assist_players=assist_players,
         )
         self._emit(entry)
