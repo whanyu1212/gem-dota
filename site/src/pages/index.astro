@@ -22,6 +22,13 @@ const team = match.radiant_win ? "radiant" : "dire";
 const teamName = match.radiant_win ? match.radiant_team : match.dire_team;
 const players = match.players.filter((p) => p.team === team);
 
+const INSTALL_OPTIONS = [
+  { label: "pip", command: "pip install gem-dota" },
+  { label: "poetry", command: "poetry add gem-dota" },
+  { label: "uv", command: "uv add gem-dota" },
+] as const;
+const defaultInstall = INSTALL_OPTIONS[0];
+
 // The example prints the team Table 1 shows: players 0-4 are Radiant, 5-9 Dire.
 const slice = team === "radiant" ? "[:5]" : "[5:]";
 const example = `import gem
@@ -51,15 +58,29 @@ frames = gem.parse_to_dataframe("${match.match_id}.dem")`;
           <div class="actions">
             <a class="button button--primary" href={`${base}/guides/01_quickstart`}>Read the guide</a>
             <a class="button" href={`${base}/cookbook/questions`}>Browse the recipes</a>
-            <button
-              class="install-copy"
-              type="button"
-              data-copy="pip install gem-dota"
-              aria-label="Copy install command: pip install gem-dota"
-            >
-              <code>pip install gem-dota</code>
-              <span class="install-copy-label" aria-live="polite">Copy</span>
-            </button>
+            <div class="install-picker" data-install-picker>
+              <div class="install-tabs" role="group" aria-label="Package manager">
+                {INSTALL_OPTIONS.map((opt, index) => (
+                  <button
+                    class="install-tab"
+                    type="button"
+                    aria-pressed={index === 0 ? "true" : "false"}
+                    data-install-command={opt.command}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                class="install-copy"
+                type="button"
+                data-copy={defaultInstall.command}
+                aria-label={`Copy install command: ${defaultInstall.command}`}
+              >
+                <code>{defaultInstall.command}</code>
+                <span class="install-copy-label" aria-live="polite">Copy</span>
+              </button>
+            </div>
           </div>
         </div>
         <dl class="facts">

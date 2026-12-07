@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Landing-page install command switcher (`pip` / `poetry` / `uv`)**: replace
+  the single `pip install gem-dota` copy pill on `site/src/pages/index.astro`
+  with a toggleable switcher for `pip`, `poetry`, and `uv` that updates the
+  displayed command and clipboard payload (`site/src/lib/code-blocks.ts`,
+  `site/src/styles/home.css`).
+
 - **Per-player `assists_log` (`AssistLogEntry`, `player_assists_log`)**
   (HY-633, `odota/parser` `224db64f`, `dd4a3e53`, `792c1a69`): track per-tick
   `m_iAssists` counter increments in both `gem-core` and `PlayerExtractor`,
