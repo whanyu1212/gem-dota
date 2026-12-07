@@ -40,6 +40,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Logo and README banner**: replaced the glossy hexagonal logo (`site/public/logo.svg`
+  and `site/public/favicon.svg`) with the flat-faceted Luminous River-Cut Prism mark,
+  and regenerated the README banner (`site/public/gem-readme-banner-wordmark-subtitle-spaced.png`)
+  with the new mark.
+
 - **Counter-backed `total_hero_damage_t_min`** (#315, `odota/parser`
   `fbfac677`): populate `ParsedPlayer.total_hero_damage_t_min` from
   `m_vecDataTeam.%i.m_flHeroDamage` (rounded half-up) on minute boundaries when

@@ -1,73 +1,49 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="gem">
 <title>gem</title>
 <defs>
-<linearGradient id="gem-f0" gradientUnits="userSpaceOnUse" x1="43.7" y1="11.8" x2="38.7" y2="19.0">
-<stop offset="0" stop-color="#7eefbf"/>
-<stop offset="1" stop-color="#17ba76"/>
-</linearGradient>
-<linearGradient id="gem-f1" gradientUnits="userSpaceOnUse" x1="55.4" y1="32.0" x2="45.4" y2="29.5">
-<stop offset="0" stop-color="#139961"/>
-<stop offset="1" stop-color="#073823"/>
-</linearGradient>
-<linearGradient id="gem-f2" gradientUnits="userSpaceOnUse" x1="43.7" y1="52.2" x2="38.7" y2="40.0">
-<stop offset="0" stop-color="#149f65"/>
-<stop offset="1" stop-color="#083d26"/>
-</linearGradient>
-<linearGradient id="gem-f3" gradientUnits="userSpaceOnUse" x1="20.3" y1="52.2" x2="25.3" y2="40.0">
-<stop offset="0" stop-color="#14a468"/>
-<stop offset="1" stop-color="#084029"/>
-</linearGradient>
-<linearGradient id="gem-f4" gradientUnits="userSpaceOnUse" x1="8.6" y1="32.0" x2="18.6" y2="29.5">
-<stop offset="0" stop-color="#8ef1c7"/>
-<stop offset="1" stop-color="#19c77e"/>
-</linearGradient>
-<linearGradient id="gem-f5" gradientUnits="userSpaceOnUse" x1="20.3" y1="11.7" x2="25.3" y2="19.0">
-<stop offset="0" stop-color="#7befbe"/>
-<stop offset="1" stop-color="#17b874"/>
-</linearGradient>
-<linearGradient id="gem-table" gradientUnits="userSpaceOnUse" x1="18.6" y1="22.5" x2="45.4" y2="36.5">
-<stop offset="0" stop-color="#6eedb8"/>
-<stop offset="0.55" stop-color="#18bf78"/>
-<stop offset="1" stop-color="#118856"/>
-</linearGradient>
-<clipPath id="gem-tclip">
-<polygon points="32.00,15.55 45.42,22.52 45.42,36.48 32.00,43.45 18.58,36.48 18.58,22.52"/>
+<clipPath id="gem-dire">
+<polygon points="20.5,16.5 32,5 59,32 47.5,43.5 40.75,36.75 45.5,32 32,18.5 27.25,23.25"/>
 </clipPath>
-<linearGradient id="gem-sheen" gradientUnits="userSpaceOnUse" x1="10" y1="6" x2="36" y2="40">
-<stop offset="0" stop-color="#ffffff" stop-opacity="0.18"/>
-<stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+<clipPath id="gem-rad">
+<polygon points="16.5,20.5 5,32 32,59 43.5,47.5 36.75,40.75 32,45.5 18.5,32 23.25,27.25"/>
+</clipPath>
+<linearGradient id="gem-du" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="45" y2="25">
+<stop offset="0" stop-color="#34c082"/>
+<stop offset="1" stop-color="#0f7c4e"/>
 </linearGradient>
-<linearGradient id="gem-rimlight" gradientUnits="userSpaceOnUse" x1="8" y1="4" x2="52" y2="58">
-<stop offset="0" stop-color="#f2fff7" stop-opacity="0.9"/>
-<stop offset="0.5" stop-color="#f2fff7" stop-opacity="0.15"/>
-<stop offset="1" stop-color="#f2fff7" stop-opacity="0.05"/>
+<linearGradient id="gem-dr" gradientUnits="userSpaceOnUse" x1="38" y1="20" x2="58" y2="42">
+<stop offset="0" stop-color="#0e7045"/>
+<stop offset="1" stop-color="#074228"/>
+</linearGradient>
+<linearGradient id="gem-rl" gradientUnits="userSpaceOnUse" x1="5" y1="24" x2="26" y2="44">
+<stop offset="0" stop-color="#74e8b1"/>
+<stop offset="1" stop-color="#1ca66a"/>
+</linearGradient>
+<linearGradient id="gem-rb" gradientUnits="userSpaceOnUse" x1="18" y1="40" x2="42" y2="58">
+<stop offset="0" stop-color="#189860"/>
+<stop offset="1" stop-color="#0a5836"/>
+</linearGradient>
+<linearGradient id="gem-glint" gradientUnits="userSpaceOnUse" x1="10" y1="10" x2="54" y2="54">
+<stop offset="0" stop-color="#e2fff0" stop-opacity="0.30"/>
+<stop offset="0.5" stop-color="#7ef0ba" stop-opacity="0.06"/>
+<stop offset="1" stop-color="#042919" stop-opacity="0.22"/>
 </linearGradient>
 </defs>
-<polygon points="32.00,5.00 55.38,18.50 45.42,22.52 32.00,15.55" fill="url(#gem-f0)"/>
-<polygon points="55.38,18.50 55.38,45.50 45.42,36.48 45.42,22.52" fill="url(#gem-f1)"/>
-<polygon points="55.38,45.50 32.00,59.00 32.00,43.45 45.42,36.48" fill="url(#gem-f2)"/>
-<polygon points="32.00,59.00 8.62,45.50 18.58,36.48 32.00,43.45" fill="url(#gem-f3)"/>
-<polygon points="8.62,45.50 8.62,18.50 18.58,22.52 18.58,36.48" fill="url(#gem-f4)"/>
-<polygon points="8.62,18.50 32.00,5.00 32.00,15.55 18.58,22.52" fill="url(#gem-f5)"/>
-<polygon points="32.00,15.55 45.42,22.52 45.42,36.48 32.00,43.45 18.58,36.48 18.58,22.52" fill="url(#gem-table)"/>
-<g clip-path="url(#gem-tclip)">
-<polygon points="14.00,40.00 40.00,14.00 48.00,22.00 22.00,48.00" fill="#0a5234" fill-opacity="0.32"/>
-<polygon points="45.42,36.48 32.00,43.45 27.30,41.01 45.42,30.89" fill="#8ef1c7" fill-opacity="0.35"/>
+<g clip-path="url(#gem-dire)">
+<polygon points="20.5,16.5 32,5 45.5,18.5 38.75,25.25 32,18.5 27.25,23.25" fill="url(#gem-du)"/>
+<polygon points="45.5,18.5 59,32 47.5,43.5 40.75,36.75 45.5,32 38.75,25.25" fill="url(#gem-dr)"/>
+<polygon points="32,5 59,32 48,32 32,16" fill="url(#gem-glint)"/>
+<polyline points="27.25,23.25 32,18.5 45.5,32 40.75,36.75" fill="none" stroke="#8df2c2" stroke-opacity="0.6" stroke-width="1.35"/>
 </g>
-<polygon points="32.00,5.00 55.38,18.50 55.38,45.50 32.00,59.00 8.62,45.50 8.62,18.50" fill="url(#gem-sheen)"/>
-<line x1="32.00" y1="5.00" x2="32.00" y2="15.55" stroke="#f2fff7" stroke-opacity="0.67" stroke-width="0.7" stroke-linecap="round"/>
-<line x1="55.38" y1="18.50" x2="45.42" y2="22.52" stroke="#f2fff7" stroke-opacity="0.41" stroke-width="0.7" stroke-linecap="round"/>
-<line x1="55.38" y1="45.50" x2="45.42" y2="36.48" stroke="#f2fff7" stroke-opacity="0.16" stroke-width="0.7" stroke-linecap="round"/>
-<line x1="32.00" y1="59.00" x2="32.00" y2="43.45" stroke="#f2fff7" stroke-opacity="0.17" stroke-width="0.7" stroke-linecap="round"/>
-<line x1="8.62" y1="45.50" x2="18.58" y2="36.48" stroke="#f2fff7" stroke-opacity="0.46" stroke-width="0.7" stroke-linecap="round"/>
-<line x1="8.62" y1="18.50" x2="18.58" y2="22.52" stroke="#f2fff7" stroke-opacity="0.69" stroke-width="0.7" stroke-linecap="round"/>
-<line x1="32.00" y1="15.55" x2="45.42" y2="22.52" stroke="#f2fff7" stroke-opacity="0.57" stroke-width="0.7" stroke-linecap="round"/>
-<line x1="45.42" y1="22.52" x2="45.42" y2="36.48" stroke="#f2fff7" stroke-opacity="0.30" stroke-width="0.7" stroke-linecap="round"/>
-<line x1="45.42" y1="36.48" x2="32.00" y2="43.45" stroke="#f2fff7" stroke-opacity="0.12" stroke-width="0.7" stroke-linecap="round"/>
-<line x1="32.00" y1="43.45" x2="18.58" y2="36.48" stroke="#f2fff7" stroke-opacity="0.34" stroke-width="0.7" stroke-linecap="round"/>
-<line x1="18.58" y1="36.48" x2="18.58" y2="22.52" stroke="#f2fff7" stroke-opacity="0.63" stroke-width="0.7" stroke-linecap="round"/>
-<line x1="18.58" y1="22.52" x2="32.00" y2="15.55" stroke="#f2fff7" stroke-opacity="0.72" stroke-width="0.7" stroke-linecap="round"/>
-<polygon points="32.00,5.80 54.69,18.90 54.69,45.10 32.00,58.20 9.31,45.10 9.31,18.90" fill="none" stroke="url(#gem-rimlight)" stroke-width="0.8" stroke-linejoin="miter"/>
-<line x1="16.53" y1="15.75" x2="22.38" y2="12.37" stroke="#ffffff" stroke-opacity="0.9" stroke-width="1.1" stroke-linecap="round"/>
-<polygon points="18.58,22.52 22.34,20.57 18.58,26.43" fill="#ffffff" fill-opacity="0.75"/>
+<g clip-path="url(#gem-rad)">
+<polygon points="16.5,20.5 5,32 18.5,45.5 25.25,38.75 18.5,32 23.25,27.25" fill="url(#gem-rl)"/>
+<polygon points="18.5,45.5 32,59 43.5,47.5 36.75,40.75 32,45.5 25.25,38.75" fill="url(#gem-rb)"/>
+<polygon points="5,32 32,59 32,48 16,32" fill="url(#gem-glint)"/>
+<polyline points="23.25,27.25 18.5,32 32,45.5 36.75,40.75" fill="none" stroke="#b5fae0" stroke-opacity="0.72" stroke-width="1.35"/>
+</g>
+<polygon points="32,24 32,32 24,32" fill="#95f0c4"/>
+<polygon points="32,24 40,32 32,32" fill="#32bf81"/>
+<polygon points="24,32 32,32 32,40" fill="#189a61"/>
+<polygon points="32,32 40,32 32,40" fill="#0b623c"/>
+<polygon points="32,27.6 36.4,32 32,36.4 27.6,32" fill="#dcfded" fill-opacity="0.58"/>
 </svg>
