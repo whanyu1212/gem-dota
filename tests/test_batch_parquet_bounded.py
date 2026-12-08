@@ -324,16 +324,28 @@ def test_empty_input_keeps_executor_validation(tmp_path: Path):
         gem.parse_many_to_parquet([], tmp_path, progress=False)
 
 
+@pytest.mark.parametrize(
+    ("first", "second", "other"),
+    [
+        (Path("a/0.dem"), Path("b/0.dem"), Path("c/1.dem")),
+        (Path("a/Match.dem"), Path("b/match.dem"), Path("c/other.dem")),
+    ],
+)
 def test_duplicate_stems_never_run_concurrently(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, scheduler: list[ControlledParquetPool]
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    scheduler: list[ControlledParquetPool],
+    first: Path,
+    second: Path,
+    other: Path,
 ):
-    paths = [Path("a/0.dem"), Path("b/0.dem"), Path("c/1.dem")]
+    paths = [first, second, other]
     seen_active_snapshots: list[list[Path]] = []
     completed_paths: list[Path] = []
 
     def wait(pool: ControlledParquetPool, timeout: float | None) -> list[batch._ParquetCompletion]:
         del timeout
-        stems = [p.stem for p in pool.active]
+        stems = [p.stem.casefold() for p in pool.active]
         assert len(stems) == len(set(stems)), f"concurrent duplicate stems: {pool.active}"
         seen_active_snapshots.append(list(pool.active))
         path = pool.active.pop(0)
@@ -350,9 +362,9 @@ def test_duplicate_stems_never_run_concurrently(
 
     monkeypatch.setattr(batch, "_parquet_workers", hooked)
     written = gem.parse_many_to_parquet(paths, tmp_path, workers=2, progress=False)
-    # Distinct stem c/1.dem runs concurrently with a/0.dem while b/0.dem waits.
-    assert seen_active_snapshots[0] == [Path("a/0.dem"), Path("c/1.dem")]
-    assert completed_paths.index(Path("a/0.dem")) < completed_paths.index(Path("b/0.dem"))
+    # Distinct stem runs concurrently with first while duplicate/case-variant waits.
+    assert seen_active_snapshots[0] == [first, other]
+    assert completed_paths.index(first) < completed_paths.index(second)
     assert len(written) == 3
 
 

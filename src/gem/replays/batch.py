@@ -855,16 +855,22 @@ def parse_many_to_parquet(
         active_stems: set[str] = set()
         in_flight = 0
 
+        def _stem_key(path: Path) -> str:
+            # Case-fold so stems differing only by case serialize on
+            # case-insensitive volumes (macOS, Windows, SMB/exFAT mounts).
+            return path.stem.casefold()
+
         def dispatch_available(pool: _ParquetPool) -> None:
             nonlocal in_flight
             while in_flight < n_workers and ready_paths:
                 path = ready_paths.popleft()
-                if path.stem in active_stems:
-                    deferred_by_stem.setdefault(path.stem, deque()).append(path)
+                key = _stem_key(path)
+                if key in active_stems:
+                    deferred_by_stem.setdefault(key, deque()).append(path)
                     continue
                 remaining()
                 pool.submit(path)
-                active_stems.add(path.stem)
+                active_stems.add(key)
                 in_flight += 1
 
         with _parquet_workers(
@@ -880,12 +886,13 @@ def parse_many_to_parquet(
                 remaining()
                 for path, written_paths in completed:
                     in_flight -= 1
-                    active_stems.remove(path.stem)
-                    queued = deferred_by_stem.get(path.stem)
+                    key = _stem_key(path)
+                    active_stems.remove(key)
+                    queued = deferred_by_stem.get(key)
                     if queued:
                         ready_paths.appendleft(queued.popleft())
                         if not queued:
-                            del deferred_by_stem[path.stem]
+                            del deferred_by_stem[key]
                     if rich_progress is not None:
                         rich_progress.advance(task_id)
                     if written_paths is not None:
