@@ -19,6 +19,7 @@ import "../styles/home.css";
 const base = import.meta.env.BASE_URL;
 const { match } = home;
 const team = match.radiant_win ? "radiant" : "dire";
+const sideLabel = match.radiant_win ? "Radiant" : "Dire";
 const teamName = match.radiant_win ? match.radiant_team : match.dire_team;
 const players = match.players.filter((p) => p.team === team);
 
@@ -43,7 +44,7 @@ for p in match.players${slice}:
 frames = gem.parse_to_dataframe("${match.match_id}.dem")`;
 ---
 
-<BaseLayout title="gem" description="gem reads Dota 2 Source 2 replays offline into typed Python objects, pandas DataFrames, JSON and Parquet.">
+<BaseLayout title="gem" description="gem reads Dota 2 Source 2 replays offline into typed Python objects, pandas DataFrames, JSON, and Parquet.">
   <Sidebar path="/" mobileOnly />
   <main id="content" class="home">
     <header class="home-hero">
@@ -52,11 +53,11 @@ frames = gem.parse_to_dataframe("${match.match_id}.dem")`;
           <p class="kicker">A Dota 2 replay parser for Python</p>
           <h1>The replay, <i>read</i> back as facts.</h1>
           <p class="lede">
-            gem turns Source 2 <code>.dem</code> files into typed Python objects and DataFrames, with
-            recipes that answer questions from them. It reports what happened; the interpretation is yours.
+            gem turns Source 2 <code>.dem</code> files into typed Python objects, pandas DataFrames,
+            JSON, and Parquet. It reports what happened; the interpretation is yours.
           </p>
           <div class="actions">
-            <a class="button button--primary" href={`${base}/guides/01_quickstart`}>Read the guide</a>
+            <a class="button button--primary" href={`${base}/guides/01_quickstart`}>Get started</a>
             <a class="button" href={`${base}/cookbook/questions`}>Browse the recipes</a>
             <div class="install-picker" data-install-picker>
               <div class="install-tabs" role="group" aria-label="Package manager">
@@ -84,9 +85,9 @@ frames = gem.parse_to_dataframe("${match.match_id}.dem")`;
           </div>
         </div>
         <dl class="facts">
-          <div><dt>~3.5 s / replay</dt><dd>Bundled Rust engine (17–20× faster than Python); 5-platform wheels</dd></div>
-          <div><dt>OpenDota parity</dt><dd>Checked on 57 patch-7.42 pro &amp; ranked replays across 127 heroes</dd></div>
-          <div><dt>Offline &amp; Python</dt><dd>No API keys; dataclasses, DataFrames &amp; Parquet · Python 3.10+, MIT</dd></div>
+          <div><dt>~3.5 s / replay</dt><dd>Bundled Rust engine, called from Python; prebuilt wheels for Linux, macOS, and Windows</dd></div>
+          <div><dt>OpenDota parity</dt><dd>Checked on 57 patch 7.42 pro &amp; ranked replays across all 127 heroes</dd></div>
+          <div><dt>Offline &amp; typed</dt><dd>No API keys; dataclasses, DataFrames, JSON, and Parquet · Python 3.10+, MIT</dd></div>
         </dl>
       </div>
     </header>
@@ -98,7 +99,7 @@ frames = gem.parse_to_dataframe("${match.match_id}.dem")`;
           <h2>From replay bytes to a table.</h2>
           <p class="chapter-intro">
             A replay is a stream of protobuf messages and entity updates. gem decodes it into a
-            <code>ParsedMatch</code>: players, fights, wards, objectives and the full combat log.
+            <code>ParsedMatch</code>: players, fights, wards, objectives, and the full combat log.
           </p>
           <div class="pair">
             {/* Built like a docs page's code block (rehype-code-blocks.ts). */}
@@ -121,7 +122,7 @@ frames = gem.parse_to_dataframe("${match.match_id}.dem")`;
                 </tbody>
               </table>
               <figcaption>
-                <b>Table 1.</b> {teamName}, who won match {match.match_id}, straight from <code>match.players</code>.
+                <b>Table 1.</b> {teamName} ({sideLabel}), winners of match {match.match_id}, straight from <code>match.players</code>.
               </figcaption>
             </figure>
           </div>
@@ -135,9 +136,10 @@ frames = gem.parse_to_dataframe("${match.match_id}.dem")`;
         <div class="chapter-body">
           <h2>A map model you can check.</h2>
           <p class="chapter-intro">
-            Regions and camps are traced on the 7.41 map (with camp positions updated for 7.42) and checked against the replays' own neutral spawners
-            and combat log. <code>gem.region_of(x, y)</code> tells you where any position is. Wards carry exact
-            positions; gem samples heroes each second, and Figure 3 reads them on every replay packet.
+            Regions and camps are traced from the map and checked against each replay's neutral spawners
+            and combat log. <code>gem.region_of(x, y)</code> maps any coordinate to its region. Wards carry
+            exact positions; gem samples hero positions at 1 Hz by default, and reads every replay packet
+            (15 Hz) for fight timelines like Figure 3.
           </p>
         </div>
         {/* The figures span the label column too, so Figure 3's playback has room and
@@ -155,6 +157,10 @@ frames = gem.parse_to_dataframe("${match.match_id}.dem")`;
         <p class="chapter-label">03 · Recipes</p>
         <div class="chapter-body">
           <h2>Questions, answered from the facts.</h2>
+          <p class="chapter-intro">
+            Short pandas scripts over <code>ParsedMatch</code> you can run on one replay or a folder of
+            them, shown here across 9 pro replays.
+          </p>
           <div class="recipes">
             {RECIPE_CARDS.map((card) => {
               const [before, after] = card.answer.split(card.figure);
@@ -176,12 +182,12 @@ frames = gem.parse_to_dataframe("${match.match_id}.dem")`;
         <p class="chapter-label">04 · Where to start</p>
         <div class="chapter-body">
           <div class="starts">
-            <a href={`${base}/guides/01_quickstart`}><span>Use it</span><b>Quickstart</b>Install gem, parse a replay and export data.</a>
+            <a href={`${base}/guides/01_quickstart`}><span>Use it</span><b>Quickstart</b>Install gem, parse a replay, and export data.</a>
             <a href={`${base}/guides/04_match_data`}><span>Explore it</span><b>Full Match Data</b>Walk through ParsedMatch, players, combat logs, and pandas tables.</a>
-            <a href={`${base}/reference/`}><span>Integrate it</span><b>API reference</b>Every public class and function, from the docstrings.</a>
+            <a href={`${base}/reference/`}><span>Integrate it</span><b>API Reference</b>Signatures, types, and fields for every public class and function.</a>
           </div>
           <p class="status">
-            Hosted sites like OpenDota, STRATZ, and Dotabuff are the fastest way to browse public match histories and meta stats. Go's <a href="https://github.com/dotabuff/manta">Manta</a> and Java's <a href="https://github.com/skadistats/clarity">Clarity</a> are built for high-throughput parsing services. <code>gem</code> is for when you have <code>.dem</code> files and want raw replay facts directly in Python: the bundled Rust engine parses a typical 38-minute replay in 3.5–3.8 s (16.6×–20.4× faster than the former Python backend with 11–17% lower peak RSS), and Python returns typed objects, DataFrames, and Parquet. See the <a href={`${base}/deep-dives/parser-performance#rust-cutover`}>cutover benchmark</a> for measured timings.
+            Hosted sites like OpenDota, STRATZ, and Dotabuff are the fastest way to browse public match histories and meta stats. Go's <a href="https://github.com/dotabuff/manta">Manta</a> and Java's <a href="https://github.com/skadistats/clarity">Clarity</a> are built for high-throughput parsing services. gem is for when you have <code>.dem</code> files and want raw replay facts directly in Python: the bundled Rust engine parses a typical 38-minute replay in 3.5–3.8 s and returns typed objects, DataFrames, and Parquet. See the <a href={`${base}/deep-dives/parser-performance#rust-cutover`}>performance benchmarks</a> for measured timings and memory use.
           </p>
         </div>
       </div>

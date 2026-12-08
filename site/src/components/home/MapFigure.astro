@@ -11,8 +11,14 @@ const points = (list: number[][]) => list.map(([x, y]) => `${x},${y}`).join(" ")
 const margin = 50;
 const dire = points([...half_line, [size + margin, -margin], [-margin, -margin]]);
 const radiant = points([...half_line, [size + margin, size + margin], [-margin, size + margin]]);
-const campTypes = [...new Set(camps.map((c) => c.type))];
-const label = (type: string) => type.replace("_", " ");
+const CAMP_ORDER = ["small", "medium", "large", "ancient", "flooded_small", "flooded_medium"];
+const campTypes = [...new Set(camps.map((c) => c.type))].sort(
+  (a, b) => CAMP_ORDER.indexOf(a) - CAMP_ORDER.indexOf(b),
+);
+const label = (type: string) => {
+  const text = type.replace("_", " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+};
 ---
 
 <figure class="fig">
@@ -31,8 +37,8 @@ const label = (type: string) => type.replace("_", " ");
     ))}
   </svg>
   <figcaption id="map-caption">
-    <b>Figure 1.</b> gem's map model drawn over the 7.41 map (camp catalog covers 7.41 and 7.42): both halves, the river, the two lotus pools
-    and all {camps.length} neutral camps, coloured by type.
+    <b>Figure 1.</b> gem's map model drawn over the 7.41 map (camp catalog covers 7.41 and 7.42): both halves, the river, the two lotus pools,
+    and all {camps.length} neutral camps, colored by type.
     <ul class="legend" aria-label="Camp types">
       {campTypes.map((type) => <li class={`legend-item camp--${type}`}><i aria-hidden="true"></i>{label(type)}</li>)}
     </ul>
