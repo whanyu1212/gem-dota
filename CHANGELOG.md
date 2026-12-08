@@ -40,6 +40,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Columnar DataFrame builders and streaming PyArrow Parquet export**: replace
+  per-row `dataclasses.asdict()` / `deepcopy()` materialization in
+  `gem.results.dataframes` with direct columnar extractors (single-pass
+  extractors for `combat_log`, `entity_visibility`, `hero_visibility_events`,
+  and `courier_snapshots`; cached `attrgetter` column extraction for flat
+  dataclass tables; direct list-extend builders for series tables) feeding a
+  PyArrow `pa.Table` fast path with a NumPy/pandas nullable extension-array
+  fallback when `pyarrow` is absent, and stream `gem.to_parquet()` one table at
+  a time directly via `pyarrow.parquet.write_table()` with exact `b"pandas"`
+  schema metadata. Cuts `build_dataframes()` and `to_parquet()` by ~92%
+  (~13× faster), end-to-end `parse_to_dataframe()` / `parse_to_parquet()` by
+  ~67% (~3.1× faster) with up to ~37% lower peak RSS, and 4-worker
+  `parse_many_to_parquet()` wall time by ~68% (3.1× faster) with identical
+  schemas, dtypes, and cell values.
+
 - **Rust post-parse pipeline and direct PyO3 record materialization**: move the
   post-parse replay pipeline (combat-log starting-item interleaving, pre-horn
   backfill, rune retiming, `CombatAggregator`, kill categorization, non-hero
