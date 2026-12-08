@@ -21,9 +21,11 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -32,6 +34,97 @@ GNU_TIME_USER_RE = re.compile(r"User time \(seconds\):\s*([0-9.]+)")
 GNU_TIME_SYS_RE = re.compile(r"System time \(seconds\):\s*([0-9.]+)")
 GNU_TIME_RSS_RE = re.compile(r"Maximum resident set size \(kbytes\):\s*(\d+)")
 VM_HWM_RE = re.compile(r"^VmHWM:\s*(\d+)\s*kB", re.MULTILINE)
+VM_RSS_RE = re.compile(r"^VmRSS:\s*(\d+)\s*kB", re.MULTILINE)
+PPID_RE = re.compile(r"^PPid:\s*(\d+)", re.MULTILINE)
+
+
+def _sample_tree_rss_kib(root_pid: int) -> int | None:
+    """Return total resident set size (KiB) of root_pid and all live descendants."""
+    try:
+        import psutil
+    except ImportError:
+        psutil = None
+
+    if psutil is not None:
+        try:
+            root = psutil.Process(root_pid)
+            procs = [root, *root.children(recursive=True)]
+        except psutil.Error:
+            return None
+        total_bytes = 0
+        for proc in procs:
+            try:
+                total_bytes += proc.memory_info().rss
+            except psutil.Error:
+                continue
+        return total_bytes // 1024
+
+    proc_root = Path("/proc")
+    if not proc_root.is_dir():
+        return None
+    children_by_ppid: dict[int, list[int]] = {}
+    rss_by_pid: dict[int, int] = {}
+    for entry in proc_root.iterdir():
+        if not entry.name.isdigit():
+            continue
+        pid = int(entry.name)
+        try:
+            text = (entry / "status").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        ppid_match = PPID_RE.search(text)
+        rss_match = VM_RSS_RE.search(text)
+        if ppid_match is not None:
+            children_by_ppid.setdefault(int(ppid_match.group(1)), []).append(pid)
+        if rss_match is not None:
+            rss_by_pid[pid] = int(rss_match.group(1))
+    if root_pid not in rss_by_pid:
+        return None
+    total_kib = 0
+    stack = [root_pid]
+    seen: set[int] = set()
+    while stack:
+        pid = stack.pop()
+        if pid in seen:
+            continue
+        seen.add(pid)
+        total_kib += rss_by_pid.get(pid, 0)
+        stack.extend(children_by_ppid.get(pid, ()))
+    return total_kib
+
+
+class _ProcessTreeRssMonitor:
+    """Background sampler tracking peak aggregate RSS across a process tree."""
+
+    def __init__(self, root_pid: int, *, interval_s: float = 0.05) -> None:
+        self._root_pid = root_pid
+        self._interval_s = interval_s
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self.peak_kib: int | None = None
+
+    def _poll_once(self) -> None:
+        sample = _sample_tree_rss_kib(self._root_pid)
+        if sample is not None and (self.peak_kib is None or sample > self.peak_kib):
+            self.peak_kib = sample
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            self._poll_once()
+            self._stop.wait(self._interval_s)
+        self._poll_once()
+
+    def __enter__(self) -> _ProcessTreeRssMonitor:
+        self._poll_once()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
+            self._thread = None
 
 
 def read_proc_vm_hwm_kib(pid: int) -> int | None:
@@ -162,13 +255,15 @@ def _gem_worker_main(argv: list[str]) -> int:
             flush=True,
         )
     elif args.mode == "parquet":
+        rss_mon = _ProcessTreeRssMonitor(os.getpid()) if args.workers > 1 else None
         with tempfile.TemporaryDirectory(prefix="gem-bench-parquet-") as tmpdir:
             gc.collect()
-            t0 = time.monotonic()
-            written = gem.parse_many_to_parquet(
-                args.files, tmpdir, workers=args.workers, progress=False
-            )
-            wall_s = time.monotonic() - t0
+            with rss_mon if rss_mon is not None else nullcontext():
+                t0 = time.monotonic()
+                written = gem.parse_many_to_parquet(
+                    args.files, tmpdir, workers=args.workers, progress=False
+                )
+                wall_s = time.monotonic() - t0
             expected_stems = {Path(f).stem for f in args.files}
             written_stems = {p.parent.name for p in written}
             missing = sorted(expected_stems - written_stems)
@@ -187,6 +282,7 @@ def _gem_worker_main(argv: list[str]) -> int:
                         "wall_s": round(wall_s, 6),
                         "parquet_bytes": parquet_bytes,
                         "rss_kib": read_self_maxrss_kib(),
+                        "tree_peak_rss_kib": rss_mon.peak_kib if rss_mon is not None else None,
                     }
                 ),
                 flush=True,
@@ -799,44 +895,56 @@ def run_corpus(
             flush=True,
         )
 
-    # Parquet export at 4 workers (representative DS pipeline)
-    pq_workers = 4 if 4 in worker_counts else max(worker_counts)
-    pq_name = f"gem-parquet-{pq_workers}w"
-    res = run_timed_subprocess(
-        [
-            bins["gem_py"],
-            __file__,
-            "--gem-worker",
-            "--mode",
-            "parquet",
-            "--workers",
-            str(pq_workers),
-            "--label",
-            pq_name,
-            *paths,
-        ],
-        timeout_s=3600,
-    )
-    rec = res["records"][0]
-    wall_s = float(rec["wall_s"])
-    sweeps[pq_name] = {
-        "count": len(paths),
-        "workers": pq_workers,
-        "total_bytes": total_bytes,
-        "total_wall_s": round(wall_s, 4),
-        "mib_per_s": round((total_bytes / 1048576.0) / wall_s, 2),
-        "matches_per_min": round(len(paths) / (wall_s / 60.0), 2),
-        "parquet_bytes": rec["parquet_bytes"],
-        "peak_rss_kib": res["peak_rss_kib"],
-        "user_cpu_s": res["user_cpu_s"],
-        "sys_cpu_s": res["sys_cpu_s"],
-    }
-    print(
-        f"  [batch ] {pq_name:20s} total={wall_s:.2f}s  "
-        f"{sweeps[pq_name]['mib_per_s']:.1f} MiB/s  {sweeps[pq_name]['matches_per_min']:.1f} m/min  "
-        f"rss={(res['peak_rss_kib'] or 0) / 1024:.1f} MiB",
-        flush=True,
-    )
+    # Parquet export across all configured worker counts (representative DS pipeline)
+    for pq_workers in worker_counts:
+        pq_name = f"gem-parquet-{pq_workers}w"
+        res = run_timed_subprocess(
+            [
+                bins["gem_py"],
+                __file__,
+                "--gem-worker",
+                "--mode",
+                "parquet",
+                "--workers",
+                str(pq_workers),
+                "--label",
+                pq_name,
+                *paths,
+            ],
+            timeout_s=3600,
+        )
+        rec = res["records"][0]
+        wall_s = float(rec["wall_s"])
+        tree_rss_kib = rec.get("tree_peak_rss_kib")
+        single_rss_kib = res["peak_rss_kib"]
+        # Use aggregate process-tree RSS when multiple worker processes ran, falling
+        # back to max(tree, single-process HWM) so short single-process spikes are kept.
+        effective_rss_kib = (
+            max(v for v in (tree_rss_kib, single_rss_kib) if v is not None)
+            if (tree_rss_kib is not None or single_rss_kib is not None)
+            else None
+        )
+        sweeps[pq_name] = {
+            "count": len(paths),
+            "workers": pq_workers,
+            "total_bytes": total_bytes,
+            "total_wall_s": round(wall_s, 4),
+            "proc_wall_s": round(res["proc_wall_s"], 4),
+            "mib_per_s": round((total_bytes / 1048576.0) / wall_s, 2),
+            "matches_per_min": round(len(paths) / (wall_s / 60.0), 2),
+            "parquet_bytes": rec["parquet_bytes"],
+            "peak_rss_kib": effective_rss_kib,
+            "tree_peak_rss_kib": tree_rss_kib,
+            "proc_max_rss_kib": single_rss_kib,
+            "user_cpu_s": res["user_cpu_s"],
+            "sys_cpu_s": res["sys_cpu_s"],
+        }
+        print(
+            f"  [batch ] {pq_name:20s} total={wall_s:.2f}s  "
+            f"{sweeps[pq_name]['mib_per_s']:.1f} MiB/s  {sweeps[pq_name]['matches_per_min']:.1f} m/min  "
+            f"rss={(effective_rss_kib or 0) / 1024:.1f} MiB",
+            flush=True,
+        )
 
     # 3. Warm odota/parser HTTP server (1, 4, 8 workers)
     print(f"==> Running odota/parser warm HTTP corpus sweeps ({worker_counts})...", flush=True)

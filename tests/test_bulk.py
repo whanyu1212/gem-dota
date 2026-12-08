@@ -33,18 +33,21 @@ def _mixed(path: Path) -> ParsedMatch:
 )
 @pytest.mark.filterwarnings("ignore:parse_many_to_dataframe is deprecated:DeprecationWarning")
 def test_missing_extension_starts_no_workers(tmp_path, monkeypatch, entrypoint):
-    replay = tmp_path / "example.dem"
-    replay.touch()
+    replays = [tmp_path / "one.dem", tmp_path / "two.dem"]
+    for replay in replays:
+        replay.touch()
     monkeypatch.setitem(sys.modules, "_gem_native", None)
-    args = ([replay], tmp_path / "out") if entrypoint == "parse_many_to_parquet" else ([replay],)
+    args = (replays, tmp_path / "out") if entrypoint == "parse_many_to_parquet" else (replays,)
 
     with (
         patch("gem.replays.batch.ThreadPoolExecutor") as thread_pool,
+        patch("gem.replays.batch.subprocess.Popen") as popen,
         pytest.raises(RuntimeError, match="requires the gem native extension"),
     ):
-        getattr(gem, entrypoint)(*args, progress=False)
+        getattr(gem, entrypoint)(*args, workers=2, progress=False)
 
     thread_pool.assert_not_called()
+    popen.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -262,7 +265,7 @@ class TestParseManyToParquet:
             (replay_dir / f"{name}.dem").touch()
 
         with patch("gem.parse", _ok):
-            written = gem.parse_many_to_parquet(replay_dir, out_dir, progress=False)
+            written = gem.parse_many_to_parquet(replay_dir, out_dir, workers=1, progress=False)
 
         subdirs = {p.parent.name for p in written}
         assert {"123", "456"}.issubset(subdirs)
@@ -274,9 +277,17 @@ class TestParseManyToParquet:
         p.touch()
 
         with patch("gem.parse", _fail):
-            written = gem.parse_many_to_parquet([p], tmp_path / "out", progress=False)
+            written = gem.parse_many_to_parquet([p], tmp_path / "out", workers=1, progress=False)
 
         assert written == []
+
+    @pytest.mark.parametrize("workers", [0, -1])
+    def test_rejects_non_positive_workers(self, tmp_path, workers):
+        p = tmp_path / "123.dem"
+        p.touch()
+
+        with pytest.raises(ValueError, match="max_workers must be greater than 0"):
+            gem.parse_many_to_parquet([p], tmp_path / "out", workers=workers, progress=False)
 
 
 # ---------------------------------------------------------------------------
@@ -300,12 +311,13 @@ class TestReadParquetTable:
             (replay_dir / f"{name}.dem").touch()
 
         with patch("gem.parse", _ok):
-            gem.parse_many_to_parquet(replay_dir, out_dir, progress=False)
+            gem.parse_many_to_parquet(replay_dir, out_dir, workers=1, progress=False)
 
         match_df = gem.read_parquet_table(out_dir, "match")
 
         assert list(match_df.columns[:2]) == ["replay", "match_id"]
         assert sorted(match_df["replay"]) == ["123", "456"]
+        assert sorted(match_df["match_id"]) == [123, 456]
 
     @_needs_pyarrow
     def test_include_groups_are_written(self, tmp_path):
@@ -314,7 +326,7 @@ class TestReadParquetTable:
 
         with patch("gem.parse", _ok):
             written = gem.parse_many_to_parquet(
-                [p], tmp_path / "out", progress=False, include=["opendota"]
+                [p], tmp_path / "out", workers=1, progress=False, include=["opendota"]
             )
 
         assert "opendota_teamfights" in {path.stem for path in written}
@@ -330,6 +342,7 @@ class TestReadParquetTable:
             written = gem.parse_many_to_parquet(
                 replay_dir,
                 tmp_path / "out",
+                workers=1,
                 progress=False,
                 include=(group for group in ["opendota"]),
             )

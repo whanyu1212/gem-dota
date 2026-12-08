@@ -113,7 +113,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--workers",
         type=int,
         default=None,
-        help="Number of worker threads (default: os.cpu_count()).",
+        help="Number of parallel workers (default: os.cpu_count()).",
     )
     batch_cmd.add_argument(
         "--recursive",

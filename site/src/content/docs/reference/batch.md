@@ -1,7 +1,11 @@
 # Batch Processing
 
-Batch parsing runs the Rust engine on threads and releases the GIL during
-replay ingestion. It works from stdin and from scripts without a main guard.
+`parse_many()` runs the Rust engine on worker threads and releases the GIL
+during replay ingestion. `parse_many_to_parquet()` runs each replay's parse and
+Parquet export inside dedicated worker subprocesses when `workers > 1`
+(breaking the Python GIL wall across assembly and DataFrame construction), and
+executes in-process when `workers == 1`. Both work from stdin and from scripts
+without a `__main__` guard.
 
 ::: info Memory
 `parse_many_to_parquet` writes and discards each replay immediately, keeping memory
@@ -48,7 +52,7 @@ def parse_many(source: str | Path | Sequence[str | Path], *, workers: int | None
 
 Parse multiple replays in parallel and return a result per replay.
 
-Source: [src/gem/replays/batch.py:150](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/replays/batch.py#L150)
+Source: [src/gem/replays/batch.py:624](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/replays/batch.py#L624)
 
 ### `parse_many_to_dataframe`
 
@@ -58,7 +62,7 @@ def parse_many_to_dataframe(source: str | Path | Sequence[str | Path], *, worker
 
 Parse multiple replays and concatenate results into per-table DataFrames.
 
-Source: [src/gem/replays/batch.py:222](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/replays/batch.py#L222)
+Source: [src/gem/replays/batch.py:696](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/replays/batch.py#L696)
 
 ### `parse_many_to_parquet`
 
@@ -68,7 +72,7 @@ def parse_many_to_parquet(source: str | Path | Sequence[str | Path], output_dir:
 
 Parse multiple replays and write each to its own parquet subdirectory.
 
-Source: [src/gem/replays/batch.py:283](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/replays/batch.py#L283)
+Source: [src/gem/replays/batch.py:757](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/replays/batch.py#L757)
 
 ### `read_parquet_table`
 
@@ -78,7 +82,7 @@ def read_parquet_table(output_dir: str | Path, table: str) -> pd.DataFrame
 
 Load one table across every replay written by :func:`parse_many_to_parquet`.
 
-Source: [src/gem/replays/batch.py:428](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/replays/batch.py#L428)
+Source: [src/gem/replays/batch.py:906](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/replays/batch.py#L906)
 
 ### Top-level classes
 
@@ -90,7 +94,7 @@ class ParseResult
 
 Outcome of parsing a single replay.
 
-Source: [src/gem/replays/batch.py:53](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/replays/batch.py#L53)
+Source: [src/gem/replays/batch.py:74](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/replays/batch.py#L74)
 
 #### Dataclass fields
 
@@ -108,7 +112,7 @@ Signature: `def ParseResult.ok(self) -> bool`
 
 Return ``True`` when parsing succeeded.
 
-Source: [src/gem/replays/batch.py:67](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/replays/batch.py#L67)
+Source: [src/gem/replays/batch.py:88](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/replays/batch.py#L88)
 
 ##### `complete`
 
@@ -116,4 +120,4 @@ Signature: `def ParseResult.complete(self) -> bool`
 
 Return ``True`` when parsing succeeded and read the whole replay.
 
-Source: [src/gem/replays/batch.py:72](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/replays/batch.py#L72)
+Source: [src/gem/replays/batch.py:93](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/replays/batch.py#L93)
