@@ -4,7 +4,7 @@
 
 - Module: `dota_gcmessages_server_pb2`
 - Imports: **15**
-- Messages: **177** (top-level: 117)
+- Messages: **178** (top-level: 118)
 - Enums: **7** (top-level: 1)
 
 ## Imports
@@ -2598,6 +2598,22 @@ Expand any message to inspect all fields.
 | 2 | `skilled_abilities` | `int32` | `repeated` |  | boxed_type = "AbilityID_t", (steamlearn_count) = 30 |
 | 3 | `game_time` | `float` | `optional` |  |  |
 | 4 | `is_using_dota_plus` | `bool` | `optional` |  |  |
+
+</details>
+
+<details>
+<summary><code>CMsgSteamLearnTalentSkill</code> — fields: 5; oneofs: 0; nested messages: 0; nested enums: 0</summary>
+
+- Parent: *(top-level)*
+- Oneofs: *(none)*
+
+| Tag | Field | Type | Label | Oneof | Notes |
+|---:|---|---|---|---|---|
+| 1 | `talent_id` | `int32` | `optional` |  | default = -1, boxed_type = "AbilityID_t", synthetic_default = "-1" |
+| 2 | `skilled_talents` | `int32` | `repeated` |  | boxed_type = "AbilityID_t", (steamlearn_count) = 10 |
+| 3 | `skilled_abilities` | `int32` | `repeated` |  | boxed_type = "AbilityID_t", (steamlearn_count) = 30 |
+| 4 | `game_time` | `float` | `optional` |  |  |
+| 5 | `is_using_dota_plus` | `bool` | `optional` |  |  |
 
 </details>
 

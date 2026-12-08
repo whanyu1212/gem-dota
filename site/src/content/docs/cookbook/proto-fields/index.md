@@ -73,7 +73,7 @@ Not needed to parse a replay: mostly Valve's backend and Steam platform messages
 - [dota_gcmessages_common_item_battler.proto](dota-gcmessages-common-item-battler.md) — messages: 19, enums: 6
 - [dota_gcmessages_common_league.proto](dota-gcmessages-common-league.md) — messages: 37, enums: 2
 - [dota_gcmessages_msgid.proto](dota-gcmessages-msgid.md) — messages: 0, enums: 1
-- [dota_gcmessages_server.proto](dota-gcmessages-server.md) — messages: 177, enums: 7
+- [dota_gcmessages_server.proto](dota-gcmessages-server.md) — messages: 178, enums: 7
 - [dota_gcmessages_webapi.proto](dota-gcmessages-webapi.md) — messages: 39, enums: 15
 - [dota_hud_types.proto](dota-hud-types.md) — messages: 0, enums: 1
 - [dota_modifiers.proto](dota-modifiers.md) — messages: 2, enums: 1
