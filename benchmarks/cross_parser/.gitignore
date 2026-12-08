@@ -1,0 +1,13 @@
+# Local build outputs, staged replays, and raw benchmark artifacts
+work/
+results/
+replays/
+**/target/
+**/build/
+**/*.jar
+**/*.class
+**/dependency-reduced-pom.xml
+harnesses/manta/manta-bench
+harnesses/gem_core/Cargo.lock
+harnesses/source2_demo/Cargo.lock
+harnesses/manta/go.sum
