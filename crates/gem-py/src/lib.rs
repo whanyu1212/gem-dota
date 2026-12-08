@@ -1,3 +1,4 @@
+mod assembled_bridge;
 mod collectors;
 mod match_bridge;
 mod replay;
@@ -262,6 +263,7 @@ fn _gem_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     replay::register(m)?;
     collectors::register(m)?;
     match_bridge::register(m)?;
+    assembled_bridge::register(m)?;
     schema::register(m)?;
     state::register(m)?;
     Ok(())

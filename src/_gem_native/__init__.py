@@ -4,6 +4,7 @@ from . import _gem_native
 from ._gem_native import *  # noqa: F403
 from ._gem_native import (
     engine_version as engine_version,
+    parse_assembled_match as parse_assembled_match,
     parse_core as parse_core,
     parse_match as parse_match,
 )

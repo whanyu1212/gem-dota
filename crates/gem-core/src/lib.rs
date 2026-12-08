@@ -4,6 +4,7 @@
 
 pub mod binary;
 pub mod collectors;
+pub mod post_parse;
 pub mod proto;
 pub mod replay;
 pub mod schema;
