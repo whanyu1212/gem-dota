@@ -327,20 +327,20 @@ def to_parquet(
         ImportError: If no parquet engine (``pyarrow``/``fastparquet``) is installed.
         ValueError: If ``include`` names an unknown group.
     """
-    from gem.results.dataframes import build_dataframes
+    from gem.results.dataframes import (
+        _iter_table_columns,
+        _resolve_include,
+        _write_parquet_table,
+    )
 
+    resolved_include = tuple(sorted(_resolve_include(include)))
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
 
     written: list[Path] = []
-    for key, df in build_dataframes(match, include=include).items():
+    for key, cols, schema in _iter_table_columns(match, include=resolved_include):
         file_path = out / f"{key}.parquet"
-        try:
-            df.to_parquet(file_path, index=index)
-        except ImportError as exc:
-            raise ImportError(
-                "Parquet export requires an optional engine. Install 'pyarrow' or 'fastparquet'."
-            ) from exc
+        _write_parquet_table(cols, schema, file_path, index=index)
         written.append(file_path)
     return written
 

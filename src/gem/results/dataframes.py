@@ -15,16 +15,27 @@ from __future__ import annotations
 
 import functools
 import json
+import math
+import numbers
+import operator
+import sys
 import types
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import asdict, fields
 from enum import Enum
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Union, get_args, get_origin, get_type_hints
 
 if TYPE_CHECKING:
     import pandas as pd
 
-    from gem.results.models import ParsedMatch, ParsedPlayer
+    from gem.combat.log import CombatLogEntry
+    from gem.extractors.courier import CourierSnapshot
+    from gem.results.models import (
+        EntityVisibilityEvent,
+        HeroVisibilityEvent,
+        ParsedMatch,
+    )
 
 # Nullable pandas dtypes. Every table column is cast to one of these, so a
 # column keeps the same dtype (and Parquet type) whether the match leaves it
@@ -33,6 +44,9 @@ _INT = "Int64"
 _FLOAT = "Float64"
 _BOOL = "boolean"
 _STR = "string"
+
+_ColumnData = dict[str, Any]
+_TableColumns = tuple[str, _ColumnData, dict[str, str]]
 
 # Hero entity state in ``player_timeseries`` (the dense samples only).
 _HERO_STATE_SERIES = {"hp": _INT, "max_hp": _INT, "mana": _FLOAT, "max_mana": _FLOAT}
@@ -184,6 +198,222 @@ _PLAYER_BREAKDOWN_FIELDS: tuple[str, ...] = (
 # ``FightPlayer`` dict fields left out of ``fight_players``.
 _FIGHT_PLAYER_DICTS: frozenset[str] = frozenset({"ability_uses", "item_uses"})
 
+_MATCH_FIELDS: tuple[str, ...] = (
+    "match_id",
+    "game_mode",
+    "leagueid",
+    "radiant_win",
+    "game_start_tick",
+    "game_end_tick",
+    "post_game_tick",
+    "tower_status_radiant",
+    "tower_status_dire",
+    "barracks_status_radiant",
+    "barracks_status_dire",
+)
+
+_OBJECTIVES_SCHEMA: dict[str, str] = {
+    "type": _STR,
+    "tick": _INT,
+    "team": _INT,
+    "name": _STR,
+    "killer": _STR,
+    "killer_source": _STR,
+    "killer_team": _INT,
+    "kill_number": _INT,
+    "drops": _STR,
+    "killer_player_id": _INT,
+    "player_id": _INT,
+    "event_type": _STR,
+    "x": _FLOAT,
+    "y": _FLOAT,
+}
+
+_OPENDOTA_OBJECTIVES_SCHEMA: dict[str, str] = {
+    "time": _INT,
+    "type": _STR,
+    "key": _STR,
+    "unit": _STR,
+    "slot": _INT,
+    "player_slot": _INT,
+    "team": _INT,
+    "killer": _INT,
+    "value": _INT,
+    "victim_player_slot": _INT,
+}
+
+_POSITIONING_SCHEMA: dict[str, str] = {
+    "fight_index": _INT,
+    "fight_start_tick": _INT,
+    "engagement_start_tick": _INT,
+    "first_death_tick": _INT,
+    "fight_end_tick": _INT,
+    "engagement_start_source": _STR,
+    "snapshot_kind": _STR,
+    "snapshot_tick": _INT,
+    "player_id": _INT,
+    "player_name": _STR,
+    "hero_name": _STR,
+    "team": _INT,
+    "active_participant": _BOOL,
+    "near_fight": _BOOL,
+    "x": _FLOAT,
+    "y": _FLOAT,
+    "sample_tick": _INT,
+    "sample_age_ticks": _INT,
+    "visibility": _STR,
+    "distance_to_team_centroid": _FLOAT,
+    "nearest_ally_distance": _FLOAT,
+    "nearest_enemy_distance": _FLOAT,
+    "active_smoke_activation_tick": _INT,
+    "active_reveal_modifiers": _STR,
+    "evidence_gaps": _STR,
+    "radiant_expected_count": _INT,
+    "radiant_positioned_count": _INT,
+    "radiant_unpositioned_count": _INT,
+    "radiant_completeness": _STR,
+    "radiant_centroid_x": _FLOAT,
+    "radiant_centroid_y": _FLOAT,
+    "radiant_rms_spread": _FLOAT,
+    "dire_expected_count": _INT,
+    "dire_positioned_count": _INT,
+    "dire_unpositioned_count": _INT,
+    "dire_completeness": _STR,
+    "dire_centroid_x": _FLOAT,
+    "dire_centroid_y": _FLOAT,
+    "dire_rms_spread": _FLOAT,
+    "centroid_distance": _FLOAT,
+    "active_participant_centroid_x": _FLOAT,
+    "active_participant_centroid_y": _FLOAT,
+}
+
+_ROSHAN_CONVERSION_SCHEMA: dict[str, str] = {
+    "rosh_number": _INT,
+    "rosh_tick": _INT,
+    "killer_name": _STR,
+    "roshan_team": _INT,
+    "roshan_team_source": _STR,
+    "conversion_team": _INT,
+    "conversion_team_source": _STR,
+    "holder_player_id": _INT,
+    "holder_name": _STR,
+    "aegis_pickup_tick": _INT,
+    "aegis_end_tick": _INT,
+    "aegis_eval_end_tick": _INT,
+    "aegis_fate": _STR,
+    "aegis_fate_source": _STR,
+    "aegis_fate_inferred": _BOOL,
+    "first_engagement_tick": _INT,
+    "first_fight_tick": _INT,
+    "first_objective_tick": _INT,
+    "fight_count": _INT,
+    "fight_differential": _INT,
+    "conversion_towers": _INT,
+    "opponent_towers": _INT,
+    "unattributed_towers": _INT,
+    "conversion_barracks": _INT,
+    "opponent_barracks": _INT,
+    "unattributed_barracks": _INT,
+    "conversion_structure_value": _INT,
+    "opponent_structure_value": _INT,
+    "structure_delta": _INT,
+    "net_worth_advantage_start": _INT,
+    "net_worth_advantage_end": _INT,
+    "net_worth_swing": _INT,
+    "net_worth_swing_per_minute": _FLOAT,
+    "xp_advantage_start": _INT,
+    "xp_advantage_end": _INT,
+    "xp_swing": _INT,
+    "xp_swing_per_minute": _FLOAT,
+    "conversion_forward_wards": _INT,
+    "opponent_forward_wards": _INT,
+    "forward_ward_delta": _INT,
+    "conversion_tormentors": _INT,
+    "opponent_tormentors": _INT,
+    "unattributed_tormentors": _INT,
+    "tormentor_delta": _INT,
+    "analysis_status": _STR,
+    "analysis_status_reasons": _STR,
+    "drops": _STR,
+}
+
+_ROSHAN_FIGHT_SCHEMA: dict[str, str] = {
+    "rosh_number": _INT,
+    "fight_index": _INT,
+    "relation": _STR,
+    "engagement_start_tick": _INT,
+    "engagement_start_source": _STR,
+    "first_death_tick": _INT,
+    "fight_end_tick": _INT,
+    "winner": _STR,
+    "deaths": _INT,
+    "conversion_participant_ids": _STR,
+    "opponent_participant_ids": _STR,
+    "unknown_participant_ids": _STR,
+}
+
+_FARMING_ROUTE_SCHEMA: dict[str, str] = {
+    "player_id": _INT,
+    "hero_name": _STR,
+    "team": _INT,
+    "camp_catalog_version": _INT,
+    "camp_map_patch": _STR,
+    "camp_topology_patch": _STR,
+    "status": _STR,
+    "status_reasons": _STR,
+    "segment_count": _INT,
+    "point_count": _INT,
+}
+
+_FARMING_SEGMENT_SCHEMA: dict[str, str] = {
+    "player_id": _INT,
+    "hero_name": _STR,
+    "team": _INT,
+    "segment_index": _INT,
+    "camp_id": _INT,
+    "camp_type": _STR,
+    "start_tick": _INT,
+    "end_tick": _INT,
+    "duration_seconds": _FLOAT,
+    "start_reason": _STR,
+    "end_reason": _STR,
+    "sample_count": _INT,
+    "in_zone_sample_count": _INT,
+    "position_coverage": _FLOAT,
+    "max_sample_gap_ticks": _INT,
+    "micro_exit_merged": _BOOL,
+    "neutral_kills": _INT,
+    "neutral_damage": _INT,
+    "window_xp_delta": _INT,
+    "window_total_earned_gold_delta": _INT,
+    "resource_start_sample_tick": _INT,
+    "resource_end_sample_tick": _INT,
+    "evidence_strength": _STR,
+    "evidence_reasons": _STR,
+    "evidence_gaps": _STR,
+    "distance_travelled": _FLOAT,
+    "camp_owner_team": _INT,
+    "camp_lane": _STR,
+    "camp_area": _STR,
+    "camp_catalog_version": _INT,
+    "camp_map_patch": _STR,
+    "camp_topology_patch": _STR,
+}
+
+_FARMING_POINT_SCHEMA: dict[str, str] = {
+    "player_id": _INT,
+    "hero_name": _STR,
+    "team": _INT,
+    "segment_index": _INT,
+    "tick": _INT,
+    "x": _FLOAT,
+    "y": _FLOAT,
+    "camp_id": _INT,
+    "camp_type": _STR,
+    "inside_base_zone": _BOOL,
+    "boundary_before": _STR,
+}
+
 
 def build_dataframes(match: ParsedMatch, *, include: Iterable[str] = ()) -> dict[str, pd.DataFrame]:
     """Convert a :class:`ParsedMatch` into a dict of flat pandas DataFrames.
@@ -214,22 +444,10 @@ def build_dataframes(match: ParsedMatch, *, include: Iterable[str] = ()) -> dict
     Raises:
         ValueError: If ``include`` names an unknown group.
     """
-    groups = _resolve_include(include)
-
-    tables = _build_core_tables(match)
-    if "analysis" in groups:
-        tables.update(_build_analysis_tables(match))
-    if "opendota" in groups:
-        tables.update(_build_opendota_tables(match))
-    if "gold_ledger" in groups:
-        tables.update(_build_gold_ledger_tables(match))
-
-    import pandas as pd
-
-    for df in tables.values():
-        if "match_id" not in df.columns:
-            df.insert(0, "match_id", pd.Series(match.match_id, index=df.index, dtype=_INT))
-    return tables
+    return {
+        name: _columns_to_dataframe(cols, schema)
+        for name, cols, schema in _iter_table_columns(match, include=include)
+    }
 
 
 def _resolve_include(include: Iterable[str]) -> set[str]:
@@ -243,30 +461,18 @@ def _resolve_include(include: Iterable[str]) -> set[str]:
     return groups
 
 
-def _plain_row(item: Any) -> dict:
-    """``asdict`` an item, demoting Enum field values to their raw value.
-
-    Keeps DataFrame cells as primitives (e.g. ``"DAMAGE"`` rather than a
-    ``CombatLogType`` member) so the exported schema stays backward
-    compatible regardless of how internal fields are typed.
-    """
-    row = asdict(item)
-    for key, value in row.items():
-        if isinstance(value, Enum):
-            row[key] = value.value
-        elif isinstance(value, (list, tuple)):
-            row[key] = _join(value)
-    return row
-
-
-def _plain_rows(items: list) -> list[dict]:
-    """``asdict`` each item with Enum field values demoted to primitives."""
-    return [_plain_row(it) for it in items]
-
-
 def _join(values: Iterable[Any]) -> str:
     """Join a list-valued field into one ``";"``-separated string cell."""
     return ";".join(str(value) for value in values)
+
+
+def _unwrap_optional(hint: Any) -> Any:
+    origin = get_origin(hint)
+    if origin is Union or origin is types.UnionType:
+        members = [arg for arg in get_args(hint) if arg is not type(None)]
+        if len(members) == 1:
+            return _unwrap_optional(members[0])
+    return hint
 
 
 def _hint_dtype(hint: Any) -> str:
@@ -276,26 +482,23 @@ def _hint_dtype(hint: Any) -> str:
     ``Literal`` like its values, and a list/tuple to a string because the
     tables export list-valued fields ``";"``-joined.
     """
-    origin = get_origin(hint)
-    if origin is Union or origin is types.UnionType:
-        members = [arg for arg in get_args(hint) if arg is not type(None)]
-        if len(members) == 1:
-            return _hint_dtype(members[0])
-    elif origin is Literal:
-        return _hint_dtype(type(get_args(hint)[0]))
-    elif origin in (list, tuple):
+    unwrapped = _unwrap_optional(hint)
+    origin = get_origin(unwrapped)
+    if origin is Literal:
+        return _hint_dtype(type(get_args(unwrapped)[0]))
+    if origin in (list, tuple):
         return _STR
-    elif isinstance(hint, type):
-        if issubclass(hint, Enum):
-            return _hint_dtype(type(next(iter(hint)).value))
+    if isinstance(unwrapped, type):
+        if issubclass(unwrapped, Enum):
+            return _hint_dtype(type(next(iter(unwrapped)).value))
         # bool subclasses int, so it must be tested first.
-        if issubclass(hint, bool):
+        if issubclass(unwrapped, bool):
             return _BOOL
-        if issubclass(hint, int):
+        if issubclass(unwrapped, int):
             return _INT
-        if issubclass(hint, float):
+        if issubclass(unwrapped, float):
             return _FLOAT
-        if issubclass(hint, str):
+        if issubclass(unwrapped, str):
             return _STR
     raise TypeError(f"No DataFrame dtype for field annotation {hint!r}")
 
@@ -305,76 +508,980 @@ def _type_hints(cls: type) -> dict[str, Any]:
     return get_type_hints(cls)
 
 
+@functools.cache
+def _cached_field_dtypes(
+    cls: type,
+    names: tuple[str, ...] | None,
+    exclude: frozenset[str],
+) -> tuple[tuple[str, str], ...]:
+    hints = _type_hints(cls)
+    resolved = (
+        tuple(item.name for item in fields(cls) if item.name not in exclude)
+        if names is None
+        else names
+    )
+    return tuple((name, _hint_dtype(hints[name])) for name in resolved)
+
+
 def _field_dtypes(
     cls: type, names: Iterable[str] | None = None, *, exclude: Iterable[str] = ()
 ) -> dict[str, str]:
-    """Column dtypes for dataclass fields, derived from the type hints.
+    """Column dtypes for dataclass fields, derived from the type hints."""
+    names_key = None if names is None else tuple(names)
+    return dict(_cached_field_dtypes(cls, names_key, frozenset(exclude)))
 
-    Args:
-        cls: Source dataclass.
-        names: Fields to include, in column order. Defaults to every field in
-            declaration order.
-        exclude: Fields to leave out when ``names`` is omitted.
 
-    Returns:
-        Mapping of field name to nullable pandas dtype.
-    """
+@functools.cache
+def _dataclass_extract_plan(
+    cls: type, field_names: tuple[str, ...]
+) -> tuple[Any, tuple[int, ...], tuple[int, ...]]:
+    """Build a cached C-level attrgetter and transform indices for a dataclass."""
     hints = _type_hints(cls)
-    if names is None:
-        skipped = set(exclude)
-        names = [item.name for item in fields(cls) if item.name not in skipped]
-    return {name: _hint_dtype(hints[name]) for name in names}
+    enum_indices: list[int] = []
+    seq_indices: list[int] = []
+    for idx, name in enumerate(field_names):
+        unwrapped = _unwrap_optional(hints[name])
+        origin = get_origin(unwrapped)
+        if origin in (list, tuple):
+            seq_indices.append(idx)
+        elif isinstance(unwrapped, type) and issubclass(unwrapped, Enum):
+            enum_indices.append(idx)
+    getter = operator.attrgetter(*field_names) if field_names else None
+    return getter, tuple(enum_indices), tuple(seq_indices)
 
 
-def _typed_frame(rows: list[dict[str, Any]], schema: dict[str, str]) -> pd.DataFrame:
-    """Build a DataFrame with exactly ``schema``'s columns and dtypes."""
+def _extract_dataclass_columns(
+    items: Sequence[Any],
+    cls: type,
+    field_names: tuple[str, ...],
+) -> _ColumnData:
+    """Extract columns from flat dataclass instances without ``asdict``/``deepcopy``."""
+    if not items:
+        return {name: [] for name in field_names}
+
+    getter, enum_indices, seq_indices = _dataclass_extract_plan(cls, field_names)
+    if len(field_names) == 1:
+        raw_cols: list[Any] = [list(map(getter, items))]
+    else:
+        raw_cols = list(zip(*map(getter, items), strict=True))
+
+    for idx in enum_indices:
+        raw_cols[idx] = [v.value if isinstance(v, Enum) else v for v in raw_cols[idx]]
+    for idx in seq_indices:
+        raw_cols[idx] = [_join(v) if isinstance(v, (list, tuple)) else v for v in raw_cols[idx]]
+
+    return dict(zip(field_names, raw_cols, strict=True))
+
+
+def _schema_with_match_id(schema: dict[str, str]) -> dict[str, str]:
+    if "match_id" in schema:
+        return schema
+    return {"match_id": _INT, **schema}
+
+
+def _match_id_column(match_id: int | None, nrows: int) -> Any:
+    if match_id is None:
+        return [None] * nrows
+    import numpy as np
+
+    return np.full(nrows, match_id, dtype=np.int64)
+
+
+def _with_match_id(
+    name: str,
+    cols: _ColumnData,
+    schema: dict[str, str],
+    match_id: int | None,
+    nrows: int,
+) -> _TableColumns:
+    full_schema = _schema_with_match_id(schema)
+    if "match_id" in cols:
+        return name, cols, full_schema
+    return name, {"match_id": _match_id_column(match_id, nrows), **cols}, full_schema
+
+
+def _import_pyarrow() -> Any | None:
+    try:
+        import pyarrow as pa
+    except ImportError:
+        return None
+    return pa
+
+
+def _import_pyarrow_parquet() -> Any | None:
+    try:
+        import pyarrow.parquet as pq
+    except ImportError:
+        return None
+    return pq
+
+
+def _is_missing_scalar(value: Any, pd_na: Any) -> bool:
+    if value is None or value is pd_na:
+        return True
+    if isinstance(value, float):
+        return math.isnan(value)
+    return (
+        isinstance(value, numbers.Real)
+        and not isinstance(value, numbers.Integral)
+        and math.isnan(value)
+    )
+
+
+def _arrow_type(pa: Any, dtype: str) -> Any:
+    if dtype == _INT:
+        return pa.int64()
+    if dtype == _FLOAT:
+        return pa.float64()
+    if dtype == _BOOL:
+        return pa.bool_()
+    if dtype == _STR:
+        return pa.string()
+    raise TypeError(f"Unsupported nullable DataFrame dtype: {dtype!r}")
+
+
+def _arrow_array(pa: Any, values: Any, dtype: str) -> Any:
+    pa_type = _arrow_type(pa, dtype)
+    try:
+        arr = pa.array(values, type=pa_type, from_pandas=True)
+    except (TypeError, pa.ArrowInvalid, pa.ArrowTypeError):
+        pd_mod = sys.modules.get("pandas")
+        pd_na = getattr(pd_mod, "NA", None)
+        coerced: list[Any]
+        if dtype == _INT:
+            coerced = [None if _is_missing_scalar(v, pd_na) else int(v) for v in values]
+        elif dtype == _FLOAT:
+            coerced = [None if _is_missing_scalar(v, pd_na) else float(v) for v in values]
+        elif dtype == _BOOL:
+            coerced = [None if _is_missing_scalar(v, pd_na) else bool(v) for v in values]
+        else:
+            coerced = [None if _is_missing_scalar(v, pd_na) else str(v) for v in values]
+        arr = pa.array(coerced, type=pa_type, from_pandas=True)
+
+    if dtype == _FLOAT and len(arr) > 0:
+        # PyArrow leaves non-float64 NumPy NaNs (e.g. np.float32("nan")) as non-null NaN;
+        # normalize any non-null NaNs to Arrow null so pandas Float64 represents them as pd.NA.
+        import pyarrow.compute as pc
+
+        nan_mask = pc.is_nan(arr)
+        if pc.any(nan_mask).as_py():
+            arr = pc.if_else(nan_mask, pa.scalar(None, type=pa_type), arr)
+    return arr
+
+
+def _columns_to_arrow_table(pa: Any, cols: _ColumnData, schema: dict[str, str]) -> Any:
+    arrays: list[Any] = []
+    pa_fields: list[Any] = []
+    for col_name, dtype in schema.items():
+        # Pop each input column as it converts so Python lists release promptly.
+        values = cols.pop(col_name)
+        arrays.append(_arrow_array(pa, values, dtype))
+        pa_fields.append(pa.field(col_name, _arrow_type(pa, dtype)))
+    return pa.Table.from_arrays(arrays, schema=pa.schema(pa_fields))
+
+
+@functools.cache
+def _arrow_pandas_metadata(schema_items: tuple[tuple[str, str], ...]) -> dict[bytes, bytes] | None:
+    """Build exact ``b"pandas"`` schema metadata matching ``DataFrame.to_parquet(index=False)``."""
+    import pandas as pd
+    import pyarrow as pa
+
+    empty = pd.DataFrame(
+        {
+            name: pd.Series([], dtype=pd.StringDtype("python") if dtype == _STR else dtype)
+            for name, dtype in schema_items
+        }
+    )
+    return pa.Schema.from_pandas(empty, preserve_index=False).metadata
+
+
+def _arrow_types_mapper(pa: Any, pd_mod: Any) -> Any:
+    int_t = pa.int64()
+    float_t = pa.float64()
+    bool_t = pa.bool_()
+    str_t = pa.string()
+    large_str_t = pa.large_string()
+    mapping = {
+        int_t: pd_mod.Int64Dtype(),
+        float_t: pd_mod.Float64Dtype(),
+        bool_t: pd_mod.BooleanDtype(),
+        str_t: pd_mod.StringDtype("python"),
+        large_str_t: pd_mod.StringDtype("python"),
+    }
+    return mapping.get
+
+
+def _pandas_int_array(values: Any, pd_mod: Any, np_mod: Any, pd_na: Any) -> Any:
+    n = len(values)
+    if n == 0:
+        return pd_mod.arrays.IntegerArray(
+            np_mod.empty(0, dtype=np_mod.int64), np_mod.empty(0, dtype=np_mod.bool_), copy=False
+        )
+    if isinstance(values, np_mod.ndarray) and values.dtype == np_mod.int64:
+        return pd_mod.arrays.IntegerArray(values, np_mod.zeros(n, dtype=np_mod.bool_), copy=False)
+    arr = np_mod.empty(n, dtype=np_mod.int64)
+    mask = np_mod.zeros(n, dtype=np_mod.bool_)
+    for i, v in enumerate(values):
+        if _is_missing_scalar(v, pd_na):
+            mask[i] = True
+            arr[i] = 0
+        else:
+            arr[i] = int(v)
+    return pd_mod.arrays.IntegerArray(arr, mask, copy=False)
+
+
+def _pandas_float_array(values: Any, pd_mod: Any, np_mod: Any, pd_na: Any) -> Any:
+    n = len(values)
+    if n == 0:
+        return pd_mod.arrays.FloatingArray(
+            np_mod.empty(0, dtype=np_mod.float64), np_mod.empty(0, dtype=np_mod.bool_), copy=False
+        )
+    if isinstance(values, np_mod.ndarray) and values.dtype == np_mod.float64:
+        return pd_mod.arrays.FloatingArray(values, np_mod.isnan(values), copy=False)
+    farr = np_mod.empty(n, dtype=np_mod.float64)
+    mask = np_mod.zeros(n, dtype=np_mod.bool_)
+    for i, v in enumerate(values):
+        if v is None or v is pd_na:
+            mask[i] = True
+            farr[i] = 0.0
+        else:
+            fv = float(v)
+            if math.isnan(fv):
+                mask[i] = True
+                farr[i] = 0.0
+            else:
+                farr[i] = fv
+    return pd_mod.arrays.FloatingArray(farr, mask, copy=False)
+
+
+def _pandas_bool_array(values: Any, pd_mod: Any, np_mod: Any, pd_na: Any) -> Any:
+    n = len(values)
+    if n == 0:
+        return pd_mod.arrays.BooleanArray(
+            np_mod.empty(0, dtype=np_mod.bool_), np_mod.empty(0, dtype=np_mod.bool_), copy=False
+        )
+    if isinstance(values, np_mod.ndarray) and values.dtype == np_mod.bool_:
+        return pd_mod.arrays.BooleanArray(values, np_mod.zeros(n, dtype=np_mod.bool_), copy=False)
+    barr = np_mod.empty(n, dtype=np_mod.bool_)
+    mask = np_mod.zeros(n, dtype=np_mod.bool_)
+    for i, v in enumerate(values):
+        if _is_missing_scalar(v, pd_na):
+            mask[i] = True
+            barr[i] = False
+        else:
+            barr[i] = bool(v)
+    return pd_mod.arrays.BooleanArray(barr, mask, copy=False)
+
+
+def _pandas_string_array(values: Any, pd_mod: Any, np_mod: Any, pd_na: Any) -> Any:
+    if len(values) == 0:
+        return pd_mod.arrays.StringArray(np_mod.empty(0, dtype=object))
+    cleaned = [
+        pd_na if _is_missing_scalar(v, pd_na) else (v if type(v) is str else str(v)) for v in values
+    ]
+    return pd_mod.arrays.StringArray(np_mod.asarray(cleaned, dtype=object))
+
+
+def _columns_to_dataframe_pandas(cols: _ColumnData, schema: dict[str, str]) -> pd.DataFrame:
+    """Build a nullable-typed DataFrame directly via NumPy + pandas extension arrays."""
+    import numpy as np
     import pandas as pd
 
-    return pd.DataFrame(rows, columns=list(schema)).astype(schema)
+    pd_na = pd.NA
+    builders = {
+        _INT: _pandas_int_array,
+        _FLOAT: _pandas_float_array,
+        _BOOL: _pandas_bool_array,
+        _STR: _pandas_string_array,
+    }
+    series_map: dict[str, Any] = {}
+    for col_name, dtype in schema.items():
+        builder = builders.get(dtype)
+        if builder is None:
+            raise TypeError(f"Unsupported nullable DataFrame dtype: {dtype!r}")
+        series_map[col_name] = builder(cols.pop(col_name), pd, np, pd_na)
+    return pd.DataFrame(series_map)
 
 
-def _player_summary_row(pp: ParsedPlayer) -> dict[str, Any]:
-    row: dict[str, Any] = {name: getattr(pp, name) for name in _PLAYER_SUMMARY_FIELDS}
+def _columns_to_dataframe(cols: _ColumnData, schema: dict[str, str]) -> pd.DataFrame:
+    """Materialize ``cols`` into a pandas DataFrame with ``schema``'s nullable dtypes."""
+    import pandas as pd
+
+    pa = _import_pyarrow()
+    if pa is not None:
+        table = _columns_to_arrow_table(pa, cols, schema)
+        return table.to_pandas(types_mapper=_arrow_types_mapper(pa, pd))
+    return _columns_to_dataframe_pandas(cols, schema)
+
+
+def _can_use_direct_pyarrow_parquet(index: bool) -> bool:
+    if index:
+        return False
+    pd_mod = sys.modules.get("pandas")
+    if pd_mod is not None:
+        to_pq = getattr(pd_mod.DataFrame, "to_parquet", None)
+        if not getattr(to_pq, "__module__", "").startswith("pandas."):
+            return False
+    return True
+
+
+def _write_parquet_table(
+    cols: _ColumnData,
+    schema: dict[str, str],
+    file_path: Path,
+    *,
+    index: bool = False,
+) -> None:
+    """Write one columnar table to Parquet, bypassing pandas when PyArrow is available."""
+    if _can_use_direct_pyarrow_parquet(index):
+        pa = _import_pyarrow()
+        pq = _import_pyarrow_parquet() if pa is not None else None
+        if pa is not None and pq is not None:
+            table = _columns_to_arrow_table(pa, cols, schema)
+            metadata = _arrow_pandas_metadata(tuple(schema.items()))
+            if metadata:
+                table = table.replace_schema_metadata(metadata)
+            pq.write_table(table, file_path)
+            return
+
+    df = _columns_to_dataframe(cols, schema)
+    try:
+        df.to_parquet(file_path, index=index)
+    except ImportError as exc:
+        raise ImportError(
+            "Parquet export requires an optional engine. Install 'pyarrow' or 'fastparquet'."
+        ) from exc
+
+
+@functools.cache
+def _enum_value_map(enum_cls: type[Enum]) -> dict[Any, Any]:
+    return {member: member.value for member in enum_cls}
+
+
+def _extend_series(dst: list[Any], src: Sequence[Any], target_len: int, default: Any) -> None:
+    src_len = len(src)
+    if src_len == target_len:
+        dst.extend(src)
+    elif src_len > target_len:
+        dst.extend(src[:target_len])
+    else:
+        dst.extend(src)
+        dst.extend([default] * (target_len - src_len))
+
+
+def _combat_log_columns(
+    entries: Sequence[CombatLogEntry],
+    *,
+    player_ids: list[int] | None = None,
+    buybacks: Sequence[Any] | None = None,
+) -> _ColumnData:
+    """Single-pass columnar extraction for ``CombatLogEntry`` tables."""
+    from gem.combat.log import CombatLogSource, CombatLogType
+
+    log_type_map = _enum_value_map(CombatLogType)
+    source_map = _enum_value_map(CombatLogSource)
+    n = len(entries)
+
+    tick = [0] * n
+    log_type: list[Any] = [""] * n
+    attacker_name = [""] * n
+    damage_source_name = [""] * n
+    target_name = [""] * n
+    inflictor_name = [""] * n
+    value = [0] * n
+    attacker_is_hero = [False] * n
+    target_is_hero = [False] * n
+    attacker_is_illusion = [False] * n
+    target_is_illusion = [False] * n
+    ability_level = [0] * n
+    gold_reason = [0] * n
+    xp_reason = [0] * n
+    value_name = [""] * n
+    damage_type = [""] * n
+    stun_duration = [0.0] * n
+    neutral_camp_type = [0] * n
+    neutral_camp_team = [0] * n
+    location_x: list[float | None] = [None] * n
+    location_y: list[float | None] = [None] * n
+    timestamp_s: list[float | None] = [None] * n
+    game_time_s: list[int | None] = [None] * n
+    will_reincarnate = [False] * n
+    visible_radiant: list[bool | None] = [None] * n
+    visible_dire: list[bool | None] = [None] * n
+    modifier_duration_s: list[float | None] = [None] * n
+    modifier_elapsed_duration_s: list[float | None] = [None] * n
+    attacker_team: list[int | None] = [None] * n
+    target_team: list[int | None] = [None] * n
+    source: list[Any] = [""] * n
+    aura_modifier: list[bool | None] = [None] * n
+    modifier_purged: list[bool | None] = [None] * n
+    modifier_purged_duration_s: list[float | None] = [None] * n
+    rune_type: list[int | None] = [None] * n
+    attacker_is_hero_present = [False] * n
+    target_is_hero_present = [False] * n
+    attacker_is_illusion_present = [False] * n
+    target_is_illusion_present = [False] * n
+    assist_players: list[str | None] = [""] * n
+
+    log_type_get = log_type_map.get
+    source_get = source_map.get
+    for i, entry in enumerate(entries):
+        tick[i] = entry.tick
+        lt = entry.log_type
+        log_type[i] = log_type_get(lt, lt.value if isinstance(lt, Enum) else lt)
+        attacker_name[i] = entry.attacker_name
+        damage_source_name[i] = entry.damage_source_name
+        target_name[i] = entry.target_name
+        inflictor_name[i] = entry.inflictor_name
+        value[i] = entry.value
+        attacker_is_hero[i] = entry.attacker_is_hero
+        target_is_hero[i] = entry.target_is_hero
+        attacker_is_illusion[i] = entry.attacker_is_illusion
+        target_is_illusion[i] = entry.target_is_illusion
+        ability_level[i] = entry.ability_level
+        gold_reason[i] = entry.gold_reason
+        xp_reason[i] = entry.xp_reason
+        value_name[i] = entry.value_name
+        damage_type[i] = entry.damage_type
+        stun_duration[i] = entry.stun_duration
+        neutral_camp_type[i] = entry.neutral_camp_type
+        neutral_camp_team[i] = entry.neutral_camp_team
+        location_x[i] = entry.location_x
+        location_y[i] = entry.location_y
+        timestamp_s[i] = entry.timestamp_s
+        game_time_s[i] = entry.game_time_s
+        will_reincarnate[i] = entry.will_reincarnate
+        visible_radiant[i] = entry.visible_radiant
+        visible_dire[i] = entry.visible_dire
+        modifier_duration_s[i] = entry.modifier_duration_s
+        modifier_elapsed_duration_s[i] = entry.modifier_elapsed_duration_s
+        attacker_team[i] = entry.attacker_team
+        target_team[i] = entry.target_team
+        src = entry.source
+        source[i] = source_get(src, src.value if isinstance(src, Enum) else src)
+        aura_modifier[i] = entry.aura_modifier
+        modifier_purged[i] = entry.modifier_purged
+        modifier_purged_duration_s[i] = entry.modifier_purged_duration_s
+        rune_type[i] = entry.rune_type
+        attacker_is_hero_present[i] = entry.attacker_is_hero_present
+        target_is_hero_present[i] = entry.target_is_hero_present
+        attacker_is_illusion_present[i] = entry.attacker_is_illusion_present
+        target_is_illusion_present[i] = entry.target_is_illusion_present
+        ap = entry.assist_players
+        if ap:
+            assist_players[i] = ";".join(map(str, ap))
+        elif ap is None:
+            assist_players[i] = None
+
+    cols: _ColumnData = {
+        "tick": tick,
+        "log_type": log_type,
+        "attacker_name": attacker_name,
+        "damage_source_name": damage_source_name,
+        "target_name": target_name,
+        "inflictor_name": inflictor_name,
+        "value": value,
+        "attacker_is_hero": attacker_is_hero,
+        "target_is_hero": target_is_hero,
+        "attacker_is_illusion": attacker_is_illusion,
+        "target_is_illusion": target_is_illusion,
+        "ability_level": ability_level,
+        "gold_reason": gold_reason,
+        "xp_reason": xp_reason,
+        "value_name": value_name,
+        "damage_type": damage_type,
+        "stun_duration": stun_duration,
+        "neutral_camp_type": neutral_camp_type,
+        "neutral_camp_team": neutral_camp_team,
+        "location_x": location_x,
+        "location_y": location_y,
+        "timestamp_s": timestamp_s,
+        "game_time_s": game_time_s,
+        "will_reincarnate": will_reincarnate,
+        "visible_radiant": visible_radiant,
+        "visible_dire": visible_dire,
+        "modifier_duration_s": modifier_duration_s,
+        "modifier_elapsed_duration_s": modifier_elapsed_duration_s,
+        "attacker_team": attacker_team,
+        "target_team": target_team,
+        "source": source,
+        "aura_modifier": aura_modifier,
+        "modifier_purged": modifier_purged,
+        "modifier_purged_duration_s": modifier_purged_duration_s,
+        "rune_type": rune_type,
+        "attacker_is_hero_present": attacker_is_hero_present,
+        "target_is_hero_present": target_is_hero_present,
+        "attacker_is_illusion_present": attacker_is_illusion_present,
+        "target_is_illusion_present": target_is_illusion_present,
+        "assist_players": assist_players,
+    }
+    if player_ids is not None:
+        cols["player_id"] = player_ids
+    if buybacks is not None:
+        cols["cost"] = [bb.cost if bb is not None else None for bb in buybacks]
+        cols["net_worth"] = [bb.net_worth if bb is not None else None for bb in buybacks]
+        cols["cost_exact"] = [bb.cost_exact if bb is not None else None for bb in buybacks]
+        cols["reliable_gold"] = [bb.reliable_gold if bb is not None else None for bb in buybacks]
+        cols["unreliable_gold"] = [
+            bb.unreliable_gold if bb is not None else None for bb in buybacks
+        ]
+    return cols
+
+
+def _hero_visibility_columns(events: Sequence[HeroVisibilityEvent]) -> _ColumnData:
+    from gem.results.models import VisibilityState
+
+    state_get = _enum_value_map(VisibilityState).get
+    n = len(events)
+    tick = [0] * n
+    player_id = [0] * n
+    hero_name = [""] * n
+    entity_index = [0] * n
+    entity_serial = [0] * n
+    radiant_state: list[Any] = [""] * n
+    dire_state: list[Any] = [""] * n
+
+    for i, ev in enumerate(events):
+        tick[i] = ev.tick
+        player_id[i] = ev.player_id
+        hero_name[i] = ev.hero_name
+        entity_index[i] = ev.entity_index
+        entity_serial[i] = ev.entity_serial
+        rs = ev.radiant_state
+        ds = ev.dire_state
+        radiant_state[i] = state_get(rs, rs.value if isinstance(rs, Enum) else rs)
+        dire_state[i] = state_get(ds, ds.value if isinstance(ds, Enum) else ds)
+
+    return {
+        "tick": tick,
+        "player_id": player_id,
+        "hero_name": hero_name,
+        "entity_index": entity_index,
+        "entity_serial": entity_serial,
+        "radiant_state": radiant_state,
+        "dire_state": dire_state,
+    }
+
+
+def _entity_visibility_columns(events: Sequence[EntityVisibilityEvent]) -> _ColumnData:
+    from gem.results.models import VisibilityState
+
+    state_get = _enum_value_map(VisibilityState).get
+    n = len(events)
+    tick = [0] * n
+    entity_index = [0] * n
+    entity_serial = [0] * n
+    class_name = [""] * n
+    npc_name = [""] * n
+    team: list[int | None] = [None] * n
+    active = [False] * n
+    radiant_state: list[Any] = [""] * n
+    dire_state: list[Any] = [""] * n
+
+    for i, ev in enumerate(events):
+        tick[i] = ev.tick
+        entity_index[i] = ev.entity_index
+        entity_serial[i] = ev.entity_serial
+        class_name[i] = ev.class_name
+        npc_name[i] = ev.npc_name
+        team[i] = ev.team
+        active[i] = ev.active
+        rs = ev.radiant_state
+        ds = ev.dire_state
+        radiant_state[i] = state_get(rs, rs.value if isinstance(rs, Enum) else rs)
+        dire_state[i] = state_get(ds, ds.value if isinstance(ds, Enum) else ds)
+
+    return {
+        "tick": tick,
+        "entity_index": entity_index,
+        "entity_serial": entity_serial,
+        "class_name": class_name,
+        "npc_name": npc_name,
+        "team": team,
+        "active": active,
+        "radiant_state": radiant_state,
+        "dire_state": dire_state,
+    }
+
+
+def _courier_snapshot_columns(snapshots: Sequence[CourierSnapshot]) -> _ColumnData:
+    n = len(snapshots)
+    tick = [0] * n
+    team = [0] * n
+    state = [0] * n
+    flying = [False] * n
+    x: list[float | None] = [None] * n
+    y: list[float | None] = [None] * n
+    for i, cs in enumerate(snapshots):
+        tick[i] = cs.tick
+        team[i] = cs.team
+        state[i] = cs.state
+        flying[i] = cs.flying
+        x[i] = cs.x
+        y[i] = cs.y
+    return {"tick": tick, "team": team, "state": state, "flying": flying, "x": x, "y": y}
+
+
+def _player_summary_columns(match: ParsedMatch) -> tuple[_ColumnData, int]:
+    players = match.players
+    cols: _ColumnData = {
+        name: [getattr(pp, name) for pp in players] for name in _PLAYER_SUMMARY_FIELDS
+    }
     for kind in ("physical", "magical", "pure"):
-        row[f"damage_{kind}"] = pp.damage_by_type.get(kind, 0)
-        row[f"damage_taken_{kind}"] = pp.damage_taken_by_type.get(kind, 0)
-    hit = pp.max_hero_hit or {}
-    row["max_hero_hit_value"] = hit.get("value")
-    row["max_hero_hit_inflictor"] = hit.get("inflictor")
-    row["max_hero_hit_target"] = hit.get("key")
-    row["max_hero_hit_time"] = hit.get("time")
-    return row
+        cols[f"damage_{kind}"] = [pp.damage_by_type.get(kind, 0) for pp in players]
+        cols[f"damage_taken_{kind}"] = [pp.damage_taken_by_type.get(kind, 0) for pp in players]
+    hits = [pp.max_hero_hit or {} for pp in players]
+    cols["max_hero_hit_value"] = [hit.get("value") for hit in hits]
+    cols["max_hero_hit_inflictor"] = [hit.get("inflictor") for hit in hits]
+    cols["max_hero_hit_target"] = [hit.get("key") for hit in hits]
+    cols["max_hero_hit_time"] = [hit.get("time") for hit in hits]
+    return cols, len(players)
 
 
-def _player_breakdown_rows(pp: ParsedPlayer) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    for stat in _PLAYER_BREAKDOWN_FIELDS:
-        for key, value in getattr(pp, stat).items():
-            if isinstance(value, dict):
-                for subkey, inner in value.items():
-                    rows.append(
-                        {
-                            "player_id": pp.player_id,
-                            "stat": stat,
-                            "key": str(key),
-                            "subkey": str(subkey),
-                            "value": inner,
-                        }
-                    )
-            else:
-                rows.append(
-                    {
-                        "player_id": pp.player_id,
-                        "stat": stat,
-                        "key": str(key),
-                        "subkey": None,
-                        "value": value,
-                    }
-                )
-    return rows
+def _player_timeseries_columns(match: ParsedMatch) -> tuple[_ColumnData, int]:
+    player_id: list[int] = []
+    player_name: list[str] = []
+    hero_name: list[str] = []
+    team: list[int] = []
+    tick: list[int] = []
+    gold: list[int] = []
+    total_earned_gold: list[int] = []
+    total_earned_xp: list[int] = []
+    net_worth: list[int] = []
+    lh: list[int] = []
+    dn: list[int] = []
+    xp: list[int] = []
+    hp: list[int | None] = []
+    max_hp: list[int | None] = []
+    mana: list[float | None] = []
+    max_mana: list[float | None] = []
+
+    for pp in match.players:
+        n = len(pp.times)
+        if n == 0:
+            continue
+        player_id.extend([pp.player_id] * n)
+        player_name.extend([pp.player_name] * n)
+        hero_name.extend([pp.hero_name] * n)
+        team.extend([pp.team] * n)
+        tick.extend(pp.times)
+        _extend_series(gold, pp.gold_t, n, 0)
+        _extend_series(total_earned_gold, pp.total_earned_gold_t, n, 0)
+        _extend_series(total_earned_xp, pp.total_earned_xp_t, n, 0)
+        _extend_series(net_worth, pp.net_worth_t, n, 0)
+        _extend_series(lh, pp.lh_t, n, 0)
+        _extend_series(dn, pp.dn_t, n, 0)
+        _extend_series(xp, pp.xp_t, n, 0)
+        # Missing, not 0, when the match has no hero state (JSON written before
+        # these fields): 0 HP would read as dead.
+        _extend_series(hp, pp.hp_t, n, None)
+        _extend_series(max_hp, pp.max_hp_t, n, None)
+        _extend_series(mana, pp.mana_t, n, None)
+        _extend_series(max_mana, pp.max_mana_t, n, None)
+
+    return {
+        "player_id": player_id,
+        "player_name": player_name,
+        "hero_name": hero_name,
+        "team": team,
+        "tick": tick,
+        "gold": gold,
+        "total_earned_gold": total_earned_gold,
+        "total_earned_xp": total_earned_xp,
+        "net_worth": net_worth,
+        "lh": lh,
+        "dn": dn,
+        "xp": xp,
+        "hp": hp,
+        "max_hp": max_hp,
+        "mana": mana,
+        "max_mana": max_mana,
+    }, len(tick)
 
 
-def _build_core_tables(match: ParsedMatch) -> dict[str, pd.DataFrame]:
+def _players_minute_columns(match: ParsedMatch) -> tuple[_ColumnData, int]:
+    player_id: list[int] = []
+    player_name: list[str] = []
+    hero_name: list[str] = []
+    team: list[int] = []
+    tick: list[int] = []
+    game_time_s: list[int | None] = []
+    gold: list[int] = []
+    total_earned_gold: list[int] = []
+    total_earned_xp: list[int] = []
+    net_worth: list[int] = []
+    lh: list[int] = []
+    dn: list[int] = []
+    xp: list[int] = []
+    tower_damage: list[int | None] = []
+    hero_damage: list[int | None] = []
+    camps_stacked: list[int | None] = []
+
+    for pp in match.players:
+        m = len(pp.times_min)
+        if m == 0:
+            continue
+        player_id.extend([pp.player_id] * m)
+        player_name.extend([pp.player_name] * m)
+        hero_name.extend([pp.hero_name] * m)
+        team.extend([pp.team] * m)
+        tick.extend(pp.times_min)
+        _extend_series(game_time_s, pp.game_times_min, m, None)
+        _extend_series(gold, pp.gold_t_min, m, 0)
+        _extend_series(total_earned_gold, pp.total_earned_gold_t_min, m, 0)
+        _extend_series(total_earned_xp, pp.total_earned_xp_t_min, m, 0)
+        _extend_series(net_worth, pp.net_worth_t_min, m, 0)
+        _extend_series(lh, pp.lh_t_min, m, 0)
+        _extend_series(dn, pp.dn_t_min, m, 0)
+        _extend_series(xp, pp.xp_t_min, m, 0)
+        _extend_series(tower_damage, pp.tower_damage_t_min, m, None)
+        _extend_series(hero_damage, pp.total_hero_damage_t_min, m, None)
+        _extend_series(camps_stacked, pp.camps_stacked_t_min, m, None)
+
+    minute = [gt // 60 if gt is not None else None for gt in game_time_s]
+    return {
+        "player_id": player_id,
+        "player_name": player_name,
+        "hero_name": hero_name,
+        "team": team,
+        "tick": tick,
+        "game_time_s": game_time_s,
+        "minute": minute,
+        "gold": gold,
+        "total_earned_gold": total_earned_gold,
+        "total_earned_xp": total_earned_xp,
+        "net_worth": net_worth,
+        "lh": lh,
+        "dn": dn,
+        "xp": xp,
+        "tower_damage": tower_damage,
+        "hero_damage": hero_damage,
+        "camps_stacked": camps_stacked,
+    }, len(tick)
+
+
+def _player_breakdowns_columns(match: ParsedMatch) -> tuple[_ColumnData, int]:
+    player_id: list[int] = []
+    stat_col: list[str] = []
+    key_col: list[str] = []
+    subkey_col: list[str | None] = []
+    value_col: list[Any] = []
+
+    for pp in match.players:
+        pid = pp.player_id
+        for stat in _PLAYER_BREAKDOWN_FIELDS:
+            for key, value in getattr(pp, stat).items():
+                key_s = str(key)
+                if isinstance(value, dict):
+                    for subkey, inner in value.items():
+                        player_id.append(pid)
+                        stat_col.append(stat)
+                        key_col.append(key_s)
+                        subkey_col.append(str(subkey))
+                        value_col.append(inner)
+                else:
+                    player_id.append(pid)
+                    stat_col.append(stat)
+                    key_col.append(key_s)
+                    subkey_col.append(None)
+                    value_col.append(value)
+
+    return {
+        "player_id": player_id,
+        "stat": stat_col,
+        "key": key_col,
+        "subkey": subkey_col,
+        "value": value_col,
+    }, len(player_id)
+
+
+def _positions_columns(match: ParsedMatch) -> tuple[_ColumnData, int]:
+    player_id: list[int] = []
+    hero_name: list[str] = []
+    team: list[int] = []
+    tick: list[int] = []
+    x_col: list[float] = []
+    y_col: list[float] = []
+
+    for pp in match.players:
+        plog = pp.position_log
+        n = len(plog)
+        if n == 0:
+            continue
+        player_id.extend([pp.player_id] * n)
+        hero_name.extend([pp.hero_name] * n)
+        team.extend([pp.team] * n)
+        for sample_tick, sx, sy in plog:
+            tick.append(sample_tick)
+            x_col.append(sx)
+            y_col.append(sy)
+
+    return {
+        "player_id": player_id,
+        "hero_name": hero_name,
+        "team": team,
+        "tick": tick,
+        "x": x_col,
+        "y": y_col,
+    }, len(tick)
+
+
+def _radiant_advantage_columns(match: ParsedMatch) -> tuple[_ColumnData, int]:
+    adv_len = max(len(match.radiant_gold_adv), len(match.radiant_xp_adv))
+    gt_src = match.game_times_min
+    gt_len = len(gt_src)
+    game_time_s = [gt_src[i] if i < gt_len else i * 60 for i in range(adv_len)]
+    minute = [gt_src[i] // 60 if i < gt_len else i for i in range(adv_len)]
+    gold_adv: list[int] = []
+    xp_adv: list[int] = []
+    _extend_series(gold_adv, match.radiant_gold_adv, adv_len, 0)
+    _extend_series(xp_adv, match.radiant_xp_adv, adv_len, 0)
+    return {
+        "game_time_s": game_time_s,
+        "minute": minute,
+        "radiant_gold_adv": gold_adv,
+        "radiant_xp_adv": xp_adv,
+    }, adv_len
+
+
+def _objectives_columns(match: ParsedMatch) -> tuple[_ColumnData, int]:
+    obj_type: list[str] = []
+    tick: list[int] = []
+    team: list[int] = []
+    name: list[str] = []
+    killer: list[str] = []
+    killer_source: list[str | None] = []
+    killer_team: list[int | None] = []
+    kill_number: list[int | None] = []
+    drops: list[str | None] = []
+    killer_player_id: list[int | None] = []
+    player_id: list[int | None] = []
+    event_type: list[str | None] = []
+    x_col: list[float | None] = []
+    y_col: list[float | None] = []
+
+    def _append(
+        *,
+        kind: str,
+        t: int,
+        tm: int,
+        nm: str,
+        klr: str,
+        ksrc: str | None = None,
+        ktm: int | None = None,
+        knum: int | None = None,
+        drp: str | None = None,
+        kpid: int | None = None,
+        pid: int | None = None,
+        etype: str | None = None,
+        x: float | None = None,
+        y: float | None = None,
+    ) -> None:
+        obj_type.append(kind)
+        tick.append(t)
+        team.append(tm)
+        name.append(nm)
+        killer.append(klr)
+        killer_source.append(ksrc)
+        killer_team.append(ktm)
+        kill_number.append(knum)
+        drops.append(drp)
+        killer_player_id.append(kpid)
+        player_id.append(pid)
+        event_type.append(etype)
+        x_col.append(x)
+        y_col.append(y)
+
+    for t in match.towers:
+        _append(
+            kind="tower",
+            t=t.tick,
+            tm=t.team,
+            nm=t.tower_name,
+            klr=t.killer,
+            ksrc=t.killer_source,
+            ktm=t.killer_team,
+        )
+    for b in match.barracks:
+        _append(
+            kind="barracks",
+            t=b.tick,
+            tm=b.team,
+            nm=b.barracks_name,
+            klr=b.killer,
+            ksrc=b.killer_source,
+            ktm=b.killer_team,
+        )
+    for r in match.roshans:
+        _append(
+            kind="roshan",
+            t=r.tick,
+            tm=0,
+            nm="roshan",
+            klr=r.killer,
+            ksrc=r.killer_source,
+            ktm=r.killer_team,
+            knum=r.kill_number,
+            # Comma-joined raw drop tokens (e.g. "aegis,cheese,banner").
+            drp=",".join(r.drops),
+        )
+    for tm in match.tormentors:
+        _append(
+            kind="tormentor",
+            t=tm.tick,
+            tm=0,
+            nm="npc_dota_miniboss",
+            klr=tm.killer,
+            ktm=tm.killer_team,
+            knum=tm.kill_number,
+            drp=",".join(tm.drops),
+            kpid=tm.killer_player_id,
+        )
+    for s in match.shrines:
+        _append(kind="shrine", t=s.tick, tm=s.team, nm="shrine_of_wisdom", klr="")
+    for a in match.aegis_events:
+        _append(
+            kind="aegis",
+            t=a.tick,
+            tm=0,
+            nm=a.event_type,
+            klr="",
+            pid=a.player_id,
+            etype=a.event_type,
+        )
+    for cd in match.courier_deaths:
+        _append(kind="courier_death", t=cd.tick, tm=0, nm="npc_dota_courier", klr=cd.killer)
+    for bp in match.banner_plants:
+        _append(
+            kind="banner_plant",
+            t=bp.tick,
+            tm=bp.team,
+            nm="roshans_banner",
+            klr="",
+            pid=bp.player_id,
+            x=bp.x,
+            y=bp.y,
+        )
+
+    return {
+        "type": obj_type,
+        "tick": tick,
+        "team": team,
+        "name": name,
+        "killer": killer,
+        "killer_source": killer_source,
+        "killer_team": killer_team,
+        "kill_number": kill_number,
+        "drops": drops,
+        "killer_player_id": killer_player_id,
+        "player_id": player_id,
+        "event_type": event_type,
+        "x": x_col,
+        "y": y_col,
+    }, len(tick)
+
+
+def _iter_core_table_columns(match: ParsedMatch) -> Iterator[_TableColumns]:
     from gem.combat.log import CombatLogEntry
     from gem.extractors.courier import CourierSnapshot
     from gem.extractors.draft import DraftEvent
@@ -395,129 +1502,22 @@ def _build_core_tables(match: ParsedMatch) -> dict[str, pd.DataFrame]:
         VisionModifierPairingIssue,
     )
 
+    match_id = match.match_id
     player_identity = _field_dtypes(ParsedPlayer, ("player_id", "player_name", "hero_name", "team"))
     player_series = dict.fromkeys(
         ("gold", "total_earned_gold", "total_earned_xp", "net_worth", "lh", "dn", "xp"), _INT
     )
     combat_log_schema = _field_dtypes(CombatLogEntry)
 
-    # --- players: one summary row, per-tick samples, long-form breakdowns ---
-    summary_rows: list[dict] = []
-    breakdown_rows: list[dict] = []
-    player_rows: list[dict] = []
-    player_min_rows: list[dict] = []
-    player_kills_rows: list[dict] = []
-    player_assists_rows: list[dict] = []
-    player_purchase_rows: list[dict] = []
-    player_runes_rows: list[dict] = []
-    player_buyback_rows: list[dict] = []
+    # 1. match
+    match_schema = _field_dtypes(ParsedMatch, _MATCH_FIELDS)
+    yield (
+        "match",
+        {name: [getattr(match, name)] for name in match_schema},
+        match_schema,
+    )
 
-    for pp in match.players:
-        summary_rows.append(_player_summary_row(pp))
-        breakdown_rows.extend(_player_breakdown_rows(pp))
-
-        n = len(pp.times)
-        for i in range(n):
-            player_rows.append(
-                {
-                    "player_id": pp.player_id,
-                    "player_name": pp.player_name,
-                    "hero_name": pp.hero_name,
-                    "team": pp.team,
-                    "tick": pp.times[i],
-                    "gold": pp.gold_t[i] if i < len(pp.gold_t) else 0,
-                    "total_earned_gold": (
-                        pp.total_earned_gold_t[i] if i < len(pp.total_earned_gold_t) else 0
-                    ),
-                    "total_earned_xp": (
-                        pp.total_earned_xp_t[i] if i < len(pp.total_earned_xp_t) else 0
-                    ),
-                    "net_worth": pp.net_worth_t[i] if i < len(pp.net_worth_t) else 0,
-                    "lh": pp.lh_t[i] if i < len(pp.lh_t) else 0,
-                    "dn": pp.dn_t[i] if i < len(pp.dn_t) else 0,
-                    "xp": pp.xp_t[i] if i < len(pp.xp_t) else 0,
-                    # Missing, not 0, when the match has no hero state (JSON
-                    # written before these fields): 0 HP would read as dead.
-                    "hp": pp.hp_t[i] if i < len(pp.hp_t) else None,
-                    "max_hp": pp.max_hp_t[i] if i < len(pp.max_hp_t) else None,
-                    "mana": pp.mana_t[i] if i < len(pp.mana_t) else None,
-                    "max_mana": pp.max_mana_t[i] if i < len(pp.max_mana_t) else None,
-                }
-            )
-
-        m = len(pp.times_min)
-        for i in range(m):
-            game_time_s = pp.game_times_min[i] if i < len(pp.game_times_min) else None
-            player_min_rows.append(
-                {
-                    "player_id": pp.player_id,
-                    "player_name": pp.player_name,
-                    "hero_name": pp.hero_name,
-                    "team": pp.team,
-                    "tick": pp.times_min[i],
-                    "game_time_s": game_time_s,
-                    "minute": game_time_s // 60 if game_time_s is not None else None,
-                    "gold": pp.gold_t_min[i] if i < len(pp.gold_t_min) else 0,
-                    "total_earned_gold": (
-                        pp.total_earned_gold_t_min[i] if i < len(pp.total_earned_gold_t_min) else 0
-                    ),
-                    "total_earned_xp": (
-                        pp.total_earned_xp_t_min[i] if i < len(pp.total_earned_xp_t_min) else 0
-                    ),
-                    "net_worth": pp.net_worth_t_min[i] if i < len(pp.net_worth_t_min) else 0,
-                    "lh": pp.lh_t_min[i] if i < len(pp.lh_t_min) else 0,
-                    "dn": pp.dn_t_min[i] if i < len(pp.dn_t_min) else 0,
-                    "xp": pp.xp_t_min[i] if i < len(pp.xp_t_min) else 0,
-                    "tower_damage": (
-                        pp.tower_damage_t_min[i] if i < len(pp.tower_damage_t_min) else None
-                    ),
-                    "hero_damage": (
-                        pp.total_hero_damage_t_min[i]
-                        if i < len(pp.total_hero_damage_t_min)
-                        else None
-                    ),
-                    "camps_stacked": (
-                        pp.camps_stacked_t_min[i] if i < len(pp.camps_stacked_t_min) else None
-                    ),
-                }
-            )
-
-        for entry in pp.kills_log:
-            row = _plain_row(entry)
-            row["player_id"] = pp.player_id
-            player_kills_rows.append(row)
-
-        for assist in pp.assists_log:
-            row = asdict(assist)
-            row["player_id"] = pp.player_id
-            player_assists_rows.append(row)
-
-        for entry in pp.purchase_log:
-            row = _plain_row(entry)
-            row["player_id"] = pp.player_id
-            player_purchase_rows.append(row)
-
-        for entry in pp.runes_log:
-            row = _plain_row(entry)
-            row["player_id"] = pp.player_id
-            player_runes_rows.append(row)
-
-        # Buyback rows carry the estimated cost / net worth from the structured
-        # BuybackEvent (built 1:1 with buyback_log) so the DataFrame surfaces cost
-        # too. Iterate buyback_log (the source of truth that a buyback happened)
-        # and pull cost from the aligned BuybackEvent when present, so a row is
-        # never dropped if buybacks is unset.
-        for i, entry in enumerate(pp.buyback_log):
-            row = _plain_row(entry)
-            row["player_id"] = pp.player_id
-            bb = pp.buybacks[i] if i < len(pp.buybacks) else None
-            row["cost"] = bb.cost if bb is not None else None
-            row["net_worth"] = bb.net_worth if bb is not None else None
-            row["cost_exact"] = bb.cost_exact if bb is not None else None
-            row["reliable_gold"] = bb.reliable_gold if bb is not None else None
-            row["unreliable_gold"] = bb.unreliable_gold if bb is not None else None
-            player_buyback_rows.append(row)
-
+    # 2. player_summary
     summary_schema = {
         **_field_dtypes(ParsedPlayer, _PLAYER_SUMMARY_FIELDS),
         **{f"damage_{kind}": _INT for kind in ("physical", "magical", "pure")},
@@ -528,784 +1528,653 @@ def _build_core_tables(match: ParsedMatch) -> dict[str, pd.DataFrame]:
         # Game seconds, or the float combat-log timestamp when that is missing.
         "max_hero_hit_time": _FLOAT,
     }
-    player_summary_df = _typed_frame(summary_rows, summary_schema)
-    player_timeseries_df = _typed_frame(
-        player_rows,
-        {**player_identity, "tick": _INT, **player_series, **_HERO_STATE_SERIES},
-    )
-    player_breakdowns_df = _typed_frame(
-        breakdown_rows,
-        {"player_id": _INT, "stat": _STR, "key": _STR, "subkey": _STR, "value": _INT},
-    )
-    players_min_df = _typed_frame(
-        player_min_rows,
-        {
-            **player_identity,
-            "tick": _INT,
-            "game_time_s": _INT,
-            "minute": _INT,
-            **player_series,
-            "tower_damage": _INT,
-            "hero_damage": _INT,
-            "camps_stacked": _INT,
-        },
-    )
+    cols, nrows = _player_summary_columns(match)
+    yield _with_match_id("player_summary", cols, summary_schema, match_id, nrows)
 
-    # --- combat_log ---
-    combat_df = _typed_frame(_plain_rows(match.combat_log), combat_log_schema)
+    # 3. player_timeseries
+    ts_schema = {**player_identity, "tick": _INT, **player_series, **_HERO_STATE_SERIES}
+    cols, nrows = _player_timeseries_columns(match)
+    yield _with_match_id("player_timeseries", cols, ts_schema, match_id, nrows)
 
-    # --- wards ---
-    wards_df = _typed_frame([asdict(w) for w in match.wards], _field_dtypes(WardEvent))
-
-    # --- objectives ---
-    obj_rows: list[dict] = []
-    for t in match.towers:
-        obj_rows.append(
-            {
-                "type": "tower",
-                "tick": t.tick,
-                "team": t.team,
-                "name": t.tower_name,
-                "killer": t.killer,
-                "killer_source": t.killer_source,
-                "killer_team": t.killer_team,
-            }
-        )
-    for b in match.barracks:
-        obj_rows.append(
-            {
-                "type": "barracks",
-                "tick": b.tick,
-                "team": b.team,
-                "name": b.barracks_name,
-                "killer": b.killer,
-                "killer_source": b.killer_source,
-                "killer_team": b.killer_team,
-            }
-        )
-    for r in match.roshans:
-        obj_rows.append(
-            {
-                "type": "roshan",
-                "tick": r.tick,
-                "team": 0,
-                "name": "roshan",
-                "killer": r.killer,
-                "killer_source": r.killer_source,
-                "killer_team": r.killer_team,
-                "kill_number": r.kill_number,
-                # Comma-joined raw drop tokens (e.g. "aegis,cheese,banner"). A
-                # string keeps the cell filterable (df.drops.str.contains(...))
-                # and round-trips cleanly to Parquet/CSV/JSON, unlike a list cell.
-                "drops": ",".join(r.drops),
-            }
-        )
-    for tm in match.tormentors:
-        obj_rows.append(
-            {
-                "type": "tormentor",
-                "tick": tm.tick,
-                "team": 0,
-                "name": "npc_dota_miniboss",
-                "killer": tm.killer,
-                "killer_team": tm.killer_team,
-                "killer_player_id": tm.killer_player_id,
-                "kill_number": tm.kill_number,
-                "drops": ",".join(tm.drops),
-            }
-        )
-    for s in match.shrines:
-        obj_rows.append(
-            {
-                "type": "shrine",
-                "tick": s.tick,
-                "team": s.team,
-                "name": "shrine_of_wisdom",
-                "killer": "",
-            }
-        )
-    for a in match.aegis_events:
-        obj_rows.append(
-            {
-                "type": "aegis",
-                "tick": a.tick,
-                "team": 0,
-                "name": a.event_type,
-                "killer": "",
-                "player_id": a.player_id,
-                "event_type": a.event_type,
-            }
-        )
-    for cd in match.courier_deaths:
-        obj_rows.append(
-            {
-                "type": "courier_death",
-                "tick": cd.tick,
-                "team": 0,
-                "name": "npc_dota_courier",
-                "killer": cd.killer,
-            }
-        )
-    for bp in match.banner_plants:
-        obj_rows.append(
-            {
-                "type": "banner_plant",
-                "tick": bp.tick,
-                "team": bp.team,
-                "name": "roshans_banner",
-                "killer": "",
-                "player_id": bp.player_id,
-                # World plant position (None when the banner unit carried no
-                # readable coordinates); enables spatial filtering downstream.
-                "x": bp.x,
-                "y": bp.y,
-            }
-        )
-    # Union of every objective row's columns; each row type fills a subset.
-    objectives_df = _typed_frame(
-        obj_rows,
-        {
-            "type": _STR,
-            "tick": _INT,
-            "team": _INT,
-            "name": _STR,
-            "killer": _STR,
-            "killer_source": _STR,
-            "killer_team": _INT,
-            "kill_number": _INT,
-            "drops": _STR,
-            "killer_player_id": _INT,
-            "player_id": _INT,
-            "event_type": _STR,
-            "x": _FLOAT,
-            "y": _FLOAT,
-        },
-    )
-
-    # --- positions ---
-    pos_rows: list[dict] = []
-    for pp in match.players:
-        for tick, x, y in pp.position_log:
-            pos_rows.append(
-                {
-                    "player_id": pp.player_id,
-                    "hero_name": pp.hero_name,
-                    "team": pp.team,
-                    "tick": tick,
-                    "x": x,
-                    "y": y,
-                }
-            )
-    positions_df = _typed_frame(
-        pos_rows,
-        {
-            **_field_dtypes(ParsedPlayer, ("player_id", "hero_name", "team")),
-            "tick": _INT,
-            "x": _FLOAT,
-            "y": _FLOAT,
-        },
-    )
-
-    # --- chat ---
-    chat_df = _typed_frame([asdict(c) for c in match.chat], _field_dtypes(ChatEntry))
-
-    # --- match metadata ---
-    match_schema = _field_dtypes(
-        ParsedMatch,
-        (
-            "match_id",
-            "game_mode",
-            "leagueid",
-            "radiant_win",
-            "game_start_tick",
-            "game_end_tick",
-            "post_game_tick",
-            "tower_status_radiant",
-            "tower_status_dire",
-            "barracks_status_radiant",
-            "barracks_status_dire",
-        ),
-    )
-    match_df = _typed_frame([{name: getattr(match, name) for name in match_schema}], match_schema)
-
-    # --- radiant advantages ---
-    adv_len = max(len(match.radiant_gold_adv), len(match.radiant_xp_adv))
-    advantage_rows = [
-        {
-            "game_time_s": (match.game_times_min[i] if i < len(match.game_times_min) else i * 60),
-            "minute": (match.game_times_min[i] // 60 if i < len(match.game_times_min) else i),
-            "radiant_gold_adv": match.radiant_gold_adv[i] if i < len(match.radiant_gold_adv) else 0,
-            "radiant_xp_adv": match.radiant_xp_adv[i] if i < len(match.radiant_xp_adv) else 0,
-        }
-        for i in range(adv_len)
-    ]
-    advantage_df = _typed_frame(
-        advantage_rows,
-        {"game_time_s": _INT, "minute": _INT, "radiant_gold_adv": _INT, "radiant_xp_adv": _INT},
-    )
-
-    # --- list-based domains ---
-    draft_df = _typed_frame([asdict(d) for d in match.draft], _field_dtypes(DraftEvent))
-    # Fights: one row per fight, with the per-player breakdown in its own
-    # long table. The per-player ability/item use dicts stay in the JSON output.
-    fight_schema = {"fight_index": _INT, **_field_dtypes(Fight, exclude=("players",))}
-    fight_player_schema = {
-        "fight_index": _INT,
-        **_field_dtypes(FightPlayer, exclude=_FIGHT_PLAYER_DICTS),
+    # 4. players_minute
+    min_schema = {
+        **player_identity,
+        "tick": _INT,
+        "game_time_s": _INT,
+        "minute": _INT,
+        **player_series,
+        "tower_damage": _INT,
+        "hero_damage": _INT,
+        "camps_stacked": _INT,
     }
-    fight_rows: list[dict[str, Any]] = []
-    fight_player_rows: list[dict[str, Any]] = []
-    for fight_index, fight in enumerate(match.fights):
-        fight_rows.append(
-            {"fight_index": fight_index}
-            | {name: getattr(fight, name) for name in list(fight_schema)[1:]}
-        )
-        for fight_player in fight.players:
-            fight_player_rows.append(
-                {"fight_index": fight_index}
-                | {name: getattr(fight_player, name) for name in list(fight_player_schema)[1:]}
-            )
-    fights_df = _typed_frame(fight_rows, fight_schema)
-    fight_players_df = _typed_frame(fight_player_rows, fight_player_schema)
+    cols, nrows = _players_minute_columns(match)
+    yield _with_match_id("players_minute", cols, min_schema, match_id, nrows)
 
-    # Smoke events: participants are exported in ``smoke_members``.
-    smoke_schema = _field_dtypes(SmokeEvent, exclude=("participants",))
-    smoke_df = _typed_frame(
-        [
-            {name: getattr(smoke, name) for name in smoke_schema} | {"smoked": _join(smoke.smoked)}
-            for smoke in match.smoke_events
-        ],
-        smoke_schema,
+    # 5. player_breakdowns
+    bd_schema = {"player_id": _INT, "stat": _STR, "key": _STR, "subkey": _STR, "value": _INT}
+    cols, nrows = _player_breakdowns_columns(match)
+    yield _with_match_id("player_breakdowns", cols, bd_schema, match_id, nrows)
+
+    # 6. positions
+    pos_schema = {
+        **_field_dtypes(ParsedPlayer, ("player_id", "hero_name", "team")),
+        "tick": _INT,
+        "x": _FLOAT,
+        "y": _FLOAT,
+    }
+    cols, nrows = _positions_columns(match)
+    yield _with_match_id("positions", cols, pos_schema, match_id, nrows)
+
+    # 7. radiant_advantage
+    adv_schema = {
+        "game_time_s": _INT,
+        "minute": _INT,
+        "radiant_gold_adv": _INT,
+        "radiant_xp_adv": _INT,
+    }
+    cols, nrows = _radiant_advantage_columns(match)
+    yield _with_match_id("radiant_advantage", cols, adv_schema, match_id, nrows)
+
+    # 8. combat_log
+    yield _with_match_id(
+        "combat_log",
+        _combat_log_columns(match.combat_log),
+        combat_log_schema,
+        match_id,
+        len(match.combat_log),
     )
+
+    # 9. wards
+    wards_schema = _field_dtypes(WardEvent)
+    yield _with_match_id(
+        "wards",
+        _extract_dataclass_columns(match.wards, WardEvent, tuple(wards_schema)),
+        wards_schema,
+        match_id,
+        len(match.wards),
+    )
+
+    # 10. objectives
+    cols, nrows = _objectives_columns(match)
+    yield _with_match_id("objectives", cols, _OBJECTIVES_SCHEMA, match_id, nrows)
+
+    # 11. chat
+    chat_schema = _field_dtypes(ChatEntry)
+    yield _with_match_id(
+        "chat",
+        _extract_dataclass_columns(match.chat, ChatEntry, tuple(chat_schema)),
+        chat_schema,
+        match_id,
+        len(match.chat),
+    )
+
+    # 12. draft
+    draft_schema = _field_dtypes(DraftEvent)
+    yield _with_match_id(
+        "draft",
+        _extract_dataclass_columns(match.draft, DraftEvent, tuple(draft_schema)),
+        draft_schema,
+        match_id,
+        len(match.draft),
+    )
+
+    # 13 & 14. fights, fight_players
+    fight_field_dtypes = _field_dtypes(Fight, exclude=("players",))
+    fight_schema = {"fight_index": _INT, **fight_field_dtypes}
+    fight_cols = {
+        "fight_index": list(range(len(match.fights))),
+        **_extract_dataclass_columns(match.fights, Fight, tuple(fight_field_dtypes)),
+    }
+    yield _with_match_id("fights", fight_cols, fight_schema, match_id, len(match.fights))
+
+    fp_field_dtypes = _field_dtypes(FightPlayer, exclude=_FIGHT_PLAYER_DICTS)
+    fight_player_schema = {"fight_index": _INT, **fp_field_dtypes}
+    fp_indices: list[int] = []
+    fp_items: list[FightPlayer] = []
+    for fight_index, fight in enumerate(match.fights):
+        fp_items.extend(fight.players)
+        fp_indices.extend([fight_index] * len(fight.players))
+    fp_cols = {
+        "fight_index": fp_indices,
+        **_extract_dataclass_columns(fp_items, FightPlayer, tuple(fp_field_dtypes)),
+    }
+    yield _with_match_id("fight_players", fp_cols, fight_player_schema, match_id, len(fp_items))
+
+    # 15 & 16. smoke_events, smoke_members
+    smoke_schema = _field_dtypes(SmokeEvent, exclude=("participants",))
+    yield _with_match_id(
+        "smoke_events",
+        _extract_dataclass_columns(match.smoke_events, SmokeEvent, tuple(smoke_schema)),
+        smoke_schema,
+        match_id,
+        len(match.smoke_events),
+    )
+
     smoke_event_dtypes = _field_dtypes(
         SmokeEvent, ("tick", "activation_game_time_s", "activator", "team")
     )
+    participant_dtypes = _field_dtypes(SmokeParticipant)
     smoke_member_schema = {
         "smoke_event_index": _INT,
         "activation_tick": smoke_event_dtypes["tick"],
         "activation_game_time_s": smoke_event_dtypes["activation_game_time_s"],
         "activator": smoke_event_dtypes["activator"],
         "team": smoke_event_dtypes["team"],
-        **_field_dtypes(SmokeParticipant),
+        **participant_dtypes,
     }
-    smoke_member_rows = [
-        {
-            "smoke_event_index": event_index,
-            "activation_tick": smoke.tick,
-            "activation_game_time_s": smoke.activation_game_time_s,
-            "activator": smoke.activator,
-            "team": smoke.team,
-            **asdict(participant),
-        }
-        for event_index, smoke in enumerate(match.smoke_events)
-        for participant in smoke.participants
-    ]
-    smoke_members_df = _typed_frame(smoke_member_rows, smoke_member_schema)
-    courier_df = _typed_frame(
-        [asdict(cs) for cs in match.courier_snapshots], _field_dtypes(CourierSnapshot)
+    sm_index: list[int] = []
+    sm_tick: list[int] = []
+    sm_gt: list[int | None] = []
+    sm_act: list[str] = []
+    sm_team: list[int] = []
+    sm_participants: list[SmokeParticipant] = []
+    for event_index, smoke in enumerate(match.smoke_events):
+        k = len(smoke.participants)
+        if k == 0:
+            continue
+        sm_index.extend([event_index] * k)
+        sm_tick.extend([smoke.tick] * k)
+        sm_gt.extend([smoke.activation_game_time_s] * k)
+        sm_act.extend([smoke.activator] * k)
+        sm_team.extend([smoke.team] * k)
+        sm_participants.extend(smoke.participants)
+    sm_cols = {
+        "smoke_event_index": sm_index,
+        "activation_tick": sm_tick,
+        "activation_game_time_s": sm_gt,
+        "activator": sm_act,
+        "team": sm_team,
+        **_extract_dataclass_columns(sm_participants, SmokeParticipant, tuple(participant_dtypes)),
+    }
+    yield _with_match_id(
+        "smoke_members", sm_cols, smoke_member_schema, match_id, len(sm_participants)
     )
-    neutral_item_finds_df = _typed_frame(
-        [asdict(event) for event in match.neutral_item_finds],
-        _field_dtypes(NeutralItemFoundEvent),
+
+    # 17. courier_snapshots
+    courier_schema = _field_dtypes(CourierSnapshot)
+    yield _with_match_id(
+        "courier_snapshots",
+        _courier_snapshot_columns(match.courier_snapshots),
+        courier_schema,
+        match_id,
+        len(match.courier_snapshots),
     )
-    hero_visibility_df = _typed_frame(
-        _plain_rows(match.hero_visibility_events), _field_dtypes(HeroVisibilityEvent)
+
+    # 18. neutral_item_finds
+    neutral_schema = _field_dtypes(NeutralItemFoundEvent)
+    yield _with_match_id(
+        "neutral_item_finds",
+        _extract_dataclass_columns(
+            match.neutral_item_finds, NeutralItemFoundEvent, tuple(neutral_schema)
+        ),
+        neutral_schema,
+        match_id,
+        len(match.neutral_item_finds),
     )
-    entity_visibility_df = _typed_frame(
-        _plain_rows(match.entity_visibility_events), _field_dtypes(EntityVisibilityEvent)
+
+    # 19. hero_visibility_events
+    yield _with_match_id(
+        "hero_visibility_events",
+        _hero_visibility_columns(match.hero_visibility_events),
+        _field_dtypes(HeroVisibilityEvent),
+        match_id,
+        len(match.hero_visibility_events),
     )
-    vision_modifiers_df = _typed_frame(
-        _plain_rows(match.vision_modifiers),
-        _field_dtypes(VisionModifierEvent),
+
+    # 20. entity_visibility
+    yield _with_match_id(
+        "entity_visibility",
+        _entity_visibility_columns(match.entity_visibility_events),
+        _field_dtypes(EntityVisibilityEvent),
+        match_id,
+        len(match.entity_visibility_events),
     )
-    vision_modifier_pairing_issues_df = _typed_frame(
-        _plain_rows(match.vision_modifier_pairing_issues),
-        _field_dtypes(VisionModifierPairingIssue),
+
+    # 21. vision_modifiers
+    vm_schema = _field_dtypes(VisionModifierEvent)
+    yield _with_match_id(
+        "vision_modifiers",
+        _extract_dataclass_columns(match.vision_modifiers, VisionModifierEvent, tuple(vm_schema)),
+        vm_schema,
+        match_id,
+        len(match.vision_modifiers),
     )
+
+    # 22. vision_modifier_pairing_issues
+    vmi_schema = _field_dtypes(VisionModifierPairingIssue)
+    yield _with_match_id(
+        "vision_modifier_pairing_issues",
+        _extract_dataclass_columns(
+            match.vision_modifier_pairing_issues,
+            VisionModifierPairingIssue,
+            tuple(vmi_schema),
+        ),
+        vmi_schema,
+        match_id,
+        len(match.vision_modifier_pairing_issues),
+    )
+
+    # 23–27. Per-player event logs
     player_log_schema = {**combat_log_schema, "player_id": _INT}
-    player_assists_schema = {"player_id": _INT, **_field_dtypes(AssistLogEntry)}
+
+    kills_entries: list[CombatLogEntry] = []
+    kills_pids: list[int] = []
+    for pp in match.players:
+        if pp.kills_log:
+            kills_entries.extend(pp.kills_log)
+            kills_pids.extend([pp.player_id] * len(pp.kills_log))
+    yield _with_match_id(
+        "player_kills_log",
+        _combat_log_columns(kills_entries, player_ids=kills_pids),
+        player_log_schema,
+        match_id,
+        len(kills_entries),
+    )
+
+    assist_field_dtypes = _field_dtypes(AssistLogEntry)
+    player_assists_schema = {"player_id": _INT, **assist_field_dtypes}
+    assist_items: list[AssistLogEntry] = []
+    assist_pids: list[int] = []
+    for pp in match.players:
+        if pp.assists_log:
+            assist_items.extend(pp.assists_log)
+            assist_pids.extend([pp.player_id] * len(pp.assists_log))
+    yield _with_match_id(
+        "player_assists_log",
+        {
+            "player_id": assist_pids,
+            **_extract_dataclass_columns(assist_items, AssistLogEntry, tuple(assist_field_dtypes)),
+        },
+        player_assists_schema,
+        match_id,
+        len(assist_items),
+    )
+
+    purchase_entries: list[CombatLogEntry] = []
+    purchase_pids: list[int] = []
+    for pp in match.players:
+        if pp.purchase_log:
+            purchase_entries.extend(pp.purchase_log)
+            purchase_pids.extend([pp.player_id] * len(pp.purchase_log))
+    yield _with_match_id(
+        "player_purchase_log",
+        _combat_log_columns(purchase_entries, player_ids=purchase_pids),
+        player_log_schema,
+        match_id,
+        len(purchase_entries),
+    )
+
+    rune_entries: list[CombatLogEntry] = []
+    rune_pids: list[int] = []
+    for pp in match.players:
+        if pp.runes_log:
+            rune_entries.extend(pp.runes_log)
+            rune_pids.extend([pp.player_id] * len(pp.runes_log))
+    yield _with_match_id(
+        "player_runes_log",
+        _combat_log_columns(rune_entries, player_ids=rune_pids),
+        player_log_schema,
+        match_id,
+        len(rune_entries),
+    )
+
+    # Buyback rows carry the estimated cost / net worth from the structured
+    # BuybackEvent (built 1:1 with buyback_log) so the DataFrame surfaces cost
+    # too. Iterate buyback_log (the source of truth that a buyback happened)
+    # and pull cost from the aligned BuybackEvent when present, so a row is
+    # never dropped if buybacks is unset.
     buyback_dtypes = _field_dtypes(
         BuybackEvent, ("cost", "net_worth", "cost_exact", "reliable_gold", "unreliable_gold")
     )
-
-    return {
-        "match": match_df,
-        "player_summary": player_summary_df,
-        "player_timeseries": player_timeseries_df,
-        "players_minute": players_min_df,
-        "player_breakdowns": player_breakdowns_df,
-        "positions": positions_df,
-        "radiant_advantage": advantage_df,
-        "combat_log": combat_df,
-        "wards": wards_df,
-        "objectives": objectives_df,
-        "chat": chat_df,
-        "draft": draft_df,
-        "fights": fights_df,
-        "fight_players": fight_players_df,
-        "smoke_events": smoke_df,
-        "smoke_members": smoke_members_df,
-        "courier_snapshots": courier_df,
-        "neutral_item_finds": neutral_item_finds_df,
-        "hero_visibility_events": hero_visibility_df,
-        "entity_visibility": entity_visibility_df,
-        "vision_modifiers": vision_modifiers_df,
-        "vision_modifier_pairing_issues": vision_modifier_pairing_issues_df,
-        "player_kills_log": _typed_frame(player_kills_rows, player_log_schema),
-        "player_assists_log": _typed_frame(player_assists_rows, player_assists_schema),
-        "player_purchase_log": _typed_frame(player_purchase_rows, player_log_schema),
-        "player_runes_log": _typed_frame(player_runes_rows, player_log_schema),
-        "player_buyback_log": _typed_frame(
-            player_buyback_rows, {**player_log_schema, **buyback_dtypes}
-        ),
-    }
+    bb_entries: list[CombatLogEntry] = []
+    bb_pids: list[int] = []
+    bb_events: list[BuybackEvent | None] = []
+    for pp in match.players:
+        for i, entry in enumerate(pp.buyback_log):
+            bb_entries.append(entry)
+            bb_pids.append(pp.player_id)
+            bb_events.append(pp.buybacks[i] if i < len(pp.buybacks) else None)
+    yield _with_match_id(
+        "player_buyback_log",
+        _combat_log_columns(bb_entries, player_ids=bb_pids, buybacks=bb_events),
+        {**player_log_schema, **buyback_dtypes},
+        match_id,
+        len(bb_entries),
+    )
 
 
-def _build_gold_ledger_tables(match: ParsedMatch) -> dict[str, pd.DataFrame]:
+def _iter_gold_ledger_table_columns(match: ParsedMatch) -> Iterator[_TableColumns]:
     from gem.results.models import GoldLedgerSnapshot
 
-    # One row per player for the game-end ledger, and one per player-minute.
-    schema = {"player_id": _INT, **_field_dtypes(GoldLedgerSnapshot)}
-    final_rows: list[dict[str, Any]] = []
-    minute_rows: list[dict[str, Any]] = []
+    snap_dtypes = _field_dtypes(GoldLedgerSnapshot)
+    schema = {"player_id": _INT, **snap_dtypes}
+    field_names = tuple(snap_dtypes)
+
+    final_pids: list[int] = []
+    final_snaps: list[GoldLedgerSnapshot] = []
+    min_pids: list[int] = []
+    min_snaps: list[GoldLedgerSnapshot] = []
     for pp in match.players:
         ledger = pp.gold_ledger
         if ledger is None:
             continue
         if ledger.final is not None:
-            final_rows.append({"player_id": pp.player_id, **asdict(ledger.final)})
-        minute_rows.extend(
-            {"player_id": pp.player_id, **asdict(snap)} for snap in ledger.per_minute
-        )
-    return {
-        "player_gold_ledger": _typed_frame(final_rows, schema),
-        "player_gold_ledger_minutes": _typed_frame(minute_rows, schema),
-    }
+            final_pids.append(pp.player_id)
+            final_snaps.append(ledger.final)
+        if ledger.per_minute:
+            min_pids.extend([pp.player_id] * len(ledger.per_minute))
+            min_snaps.extend(ledger.per_minute)
+
+    yield _with_match_id(
+        "player_gold_ledger",
+        {
+            "player_id": final_pids,
+            **_extract_dataclass_columns(final_snaps, GoldLedgerSnapshot, field_names),
+        },
+        schema,
+        match.match_id,
+        len(final_snaps),
+    )
+    yield _with_match_id(
+        "player_gold_ledger_minutes",
+        {
+            "player_id": min_pids,
+            **_extract_dataclass_columns(min_snaps, GoldLedgerSnapshot, field_names),
+        },
+        schema,
+        match.match_id,
+        len(min_snaps),
+    )
 
 
-def _build_opendota_tables(match: ParsedMatch) -> dict[str, pd.DataFrame]:
+def _iter_opendota_table_columns(match: ParsedMatch) -> Iterator[_TableColumns]:
     from gem.extractors.fights import OpenDotaTeamfight
 
     # OpenDota-shaped views for OpenDota-compatible consumers. Objective rows
     # carry type-specific keys, so the table holds the union of them.
-    objectives_df = _typed_frame(
-        match.objectives,
-        {
-            "time": _INT,
-            "type": _STR,
-            "key": _STR,
-            "unit": _STR,
-            "slot": _INT,
-            "player_slot": _INT,
-            "team": _INT,
-            "killer": _INT,
-            "value": _INT,
-            "victim_player_slot": _INT,
-        },
+    objs = match.objectives
+    obj_cols: _ColumnData = {
+        col: [row.get(col) for row in objs] for col in _OPENDOTA_OBJECTIVES_SCHEMA
+    }
+    yield _with_match_id(
+        "opendota_objectives", obj_cols, _OPENDOTA_OBJECTIVES_SCHEMA, match.match_id, len(objs)
     )
+
     # The nested per-player breakdown is keyed by hero/ability/item names, so it
     # is JSON-encoded to keep one string column rather than a match-specific
     # struct type.
-    teamfight_rows = [asdict(tf) for tf in match.opendota_teamfights]
-    for row in teamfight_rows:
-        row["players"] = json.dumps(row["players"])
-    teamfights_df = _typed_frame(teamfight_rows, _field_dtypes(OpenDotaTeamfight))
-    return {"opendota_objectives": objectives_df, "opendota_teamfights": teamfights_df}
+    tfs = match.opendota_teamfights
+    tf_schema = _field_dtypes(OpenDotaTeamfight)
+    tf_cols: _ColumnData = {
+        "start": [tf.start for tf in tfs],
+        "end": [tf.end for tf in tfs],
+        "last_death": [tf.last_death for tf in tfs],
+        "deaths": [tf.deaths for tf in tfs],
+        "players": [json.dumps([asdict(p) for p in tf.players]) for tf in tfs],
+    }
+    yield _with_match_id("opendota_teamfights", tf_cols, tf_schema, match.match_id, len(tfs))
 
 
-def _build_analysis_tables(match: ParsedMatch) -> dict[str, pd.DataFrame]:
+def _iter_analysis_table_columns(match: ParsedMatch) -> Iterator[_TableColumns]:
     from gem.analysis.farming import build_farming_routes
     from gem.analysis.fight_positioning import build_fight_positioning
     from gem.analysis.roshan import build_rosh_conversions
 
-    positioning_schema = {
-        "fight_index": _INT,
-        "fight_start_tick": _INT,
-        "engagement_start_tick": _INT,
-        "first_death_tick": _INT,
-        "fight_end_tick": _INT,
-        "engagement_start_source": _STR,
-        "snapshot_kind": _STR,
-        "snapshot_tick": _INT,
-        "player_id": _INT,
-        "player_name": _STR,
-        "hero_name": _STR,
-        "team": _INT,
-        "active_participant": _BOOL,
-        "near_fight": _BOOL,
-        "x": _FLOAT,
-        "y": _FLOAT,
-        "sample_tick": _INT,
-        "sample_age_ticks": _INT,
-        "visibility": _STR,
-        "distance_to_team_centroid": _FLOAT,
-        "nearest_ally_distance": _FLOAT,
-        "nearest_enemy_distance": _FLOAT,
-        "active_smoke_activation_tick": _INT,
-        "active_reveal_modifiers": _STR,
-        "evidence_gaps": _STR,
-        "radiant_expected_count": _INT,
-        "radiant_positioned_count": _INT,
-        "radiant_unpositioned_count": _INT,
-        "radiant_completeness": _STR,
-        "radiant_centroid_x": _FLOAT,
-        "radiant_centroid_y": _FLOAT,
-        "radiant_rms_spread": _FLOAT,
-        "dire_expected_count": _INT,
-        "dire_positioned_count": _INT,
-        "dire_unpositioned_count": _INT,
-        "dire_completeness": _STR,
-        "dire_centroid_x": _FLOAT,
-        "dire_centroid_y": _FLOAT,
-        "dire_rms_spread": _FLOAT,
-        "centroid_distance": _FLOAT,
-        "active_participant_centroid_x": _FLOAT,
-        "active_participant_centroid_y": _FLOAT,
-    }
-    positioning_rows: list[dict[str, Any]] = []
+    match_id = match.match_id
+
+    # --- fight_positioning ---
+    pos_cols: dict[str, list[Any]] = {col: [] for col in _POSITIONING_SCHEMA}
     for fight in build_fight_positioning(match):
+        eng_src = fight.engagement_start_source.value
         for snapshot in fight.snapshots:
+            kind_val = snapshot.kind.value
+            rad = snapshot.radiant
+            dire = snapshot.dire
+            rad_comp = rad.completeness.value
+            dire_comp = dire.completeness.value
             for hero in snapshot.heroes:
-                positioning_rows.append(
-                    {
-                        "fight_index": fight.fight_index,
-                        "fight_start_tick": fight.start_tick,
-                        "engagement_start_tick": fight.engagement_start_tick,
-                        "first_death_tick": fight.first_death_tick,
-                        "fight_end_tick": fight.end_tick,
-                        "engagement_start_source": fight.engagement_start_source.value,
-                        "snapshot_kind": snapshot.kind.value,
-                        "snapshot_tick": snapshot.tick,
-                        "player_id": hero.player_id,
-                        "player_name": hero.player_name,
-                        "hero_name": hero.hero_name,
-                        "team": hero.team,
-                        "active_participant": hero.active_participant,
-                        "near_fight": hero.near_fight,
-                        "x": hero.x,
-                        "y": hero.y,
-                        "sample_tick": hero.sample_tick,
-                        "sample_age_ticks": hero.sample_age_ticks,
-                        "visibility": hero.visibility.value,
-                        "distance_to_team_centroid": hero.distance_to_team_centroid,
-                        "nearest_ally_distance": hero.nearest_ally_distance,
-                        "nearest_enemy_distance": hero.nearest_enemy_distance,
-                        "active_smoke_activation_tick": hero.active_smoke_activation_tick,
-                        "active_reveal_modifiers": _join(hero.active_reveal_modifiers),
-                        "evidence_gaps": _join(hero.evidence_gaps),
-                        "radiant_expected_count": snapshot.radiant.expected_count,
-                        "radiant_positioned_count": snapshot.radiant.positioned_count,
-                        "radiant_unpositioned_count": snapshot.radiant.unpositioned_count,
-                        "radiant_completeness": snapshot.radiant.completeness.value,
-                        "radiant_centroid_x": snapshot.radiant.centroid_x,
-                        "radiant_centroid_y": snapshot.radiant.centroid_y,
-                        "radiant_rms_spread": snapshot.radiant.rms_spread,
-                        "dire_expected_count": snapshot.dire.expected_count,
-                        "dire_positioned_count": snapshot.dire.positioned_count,
-                        "dire_unpositioned_count": snapshot.dire.unpositioned_count,
-                        "dire_completeness": snapshot.dire.completeness.value,
-                        "dire_centroid_x": snapshot.dire.centroid_x,
-                        "dire_centroid_y": snapshot.dire.centroid_y,
-                        "dire_rms_spread": snapshot.dire.rms_spread,
-                        "centroid_distance": snapshot.centroid_distance,
-                        "active_participant_centroid_x": (snapshot.active_participant_centroid_x),
-                        "active_participant_centroid_y": (snapshot.active_participant_centroid_y),
-                    }
+                pos_cols["fight_index"].append(fight.fight_index)
+                pos_cols["fight_start_tick"].append(fight.start_tick)
+                pos_cols["engagement_start_tick"].append(fight.engagement_start_tick)
+                pos_cols["first_death_tick"].append(fight.first_death_tick)
+                pos_cols["fight_end_tick"].append(fight.end_tick)
+                pos_cols["engagement_start_source"].append(eng_src)
+                pos_cols["snapshot_kind"].append(kind_val)
+                pos_cols["snapshot_tick"].append(snapshot.tick)
+                pos_cols["player_id"].append(hero.player_id)
+                pos_cols["player_name"].append(hero.player_name)
+                pos_cols["hero_name"].append(hero.hero_name)
+                pos_cols["team"].append(hero.team)
+                pos_cols["active_participant"].append(hero.active_participant)
+                pos_cols["near_fight"].append(hero.near_fight)
+                pos_cols["x"].append(hero.x)
+                pos_cols["y"].append(hero.y)
+                pos_cols["sample_tick"].append(hero.sample_tick)
+                pos_cols["sample_age_ticks"].append(hero.sample_age_ticks)
+                pos_cols["visibility"].append(hero.visibility.value)
+                pos_cols["distance_to_team_centroid"].append(hero.distance_to_team_centroid)
+                pos_cols["nearest_ally_distance"].append(hero.nearest_ally_distance)
+                pos_cols["nearest_enemy_distance"].append(hero.nearest_enemy_distance)
+                pos_cols["active_smoke_activation_tick"].append(hero.active_smoke_activation_tick)
+                pos_cols["active_reveal_modifiers"].append(_join(hero.active_reveal_modifiers))
+                pos_cols["evidence_gaps"].append(_join(hero.evidence_gaps))
+                pos_cols["radiant_expected_count"].append(rad.expected_count)
+                pos_cols["radiant_positioned_count"].append(rad.positioned_count)
+                pos_cols["radiant_unpositioned_count"].append(rad.unpositioned_count)
+                pos_cols["radiant_completeness"].append(rad_comp)
+                pos_cols["radiant_centroid_x"].append(rad.centroid_x)
+                pos_cols["radiant_centroid_y"].append(rad.centroid_y)
+                pos_cols["radiant_rms_spread"].append(rad.rms_spread)
+                pos_cols["dire_expected_count"].append(dire.expected_count)
+                pos_cols["dire_positioned_count"].append(dire.positioned_count)
+                pos_cols["dire_unpositioned_count"].append(dire.unpositioned_count)
+                pos_cols["dire_completeness"].append(dire_comp)
+                pos_cols["dire_centroid_x"].append(dire.centroid_x)
+                pos_cols["dire_centroid_y"].append(dire.centroid_y)
+                pos_cols["dire_rms_spread"].append(dire.rms_spread)
+                pos_cols["centroid_distance"].append(snapshot.centroid_distance)
+                pos_cols["active_participant_centroid_x"].append(
+                    snapshot.active_participant_centroid_x
                 )
-    fight_positioning_df = _typed_frame(positioning_rows, positioning_schema)
+                pos_cols["active_participant_centroid_y"].append(
+                    snapshot.active_participant_centroid_y
+                )
+    yield _with_match_id(
+        "fight_positioning",
+        pos_cols,
+        _POSITIONING_SCHEMA,
+        match_id,
+        len(pos_cols["fight_index"]),
+    )
 
     # --- evidence-first Roshan conversions ---
-    roshan_conversion_schema = {
-        "rosh_number": _INT,
-        "rosh_tick": _INT,
-        "killer_name": _STR,
-        "roshan_team": _INT,
-        "roshan_team_source": _STR,
-        "conversion_team": _INT,
-        "conversion_team_source": _STR,
-        "holder_player_id": _INT,
-        "holder_name": _STR,
-        "aegis_pickup_tick": _INT,
-        "aegis_end_tick": _INT,
-        "aegis_eval_end_tick": _INT,
-        "aegis_fate": _STR,
-        "aegis_fate_source": _STR,
-        "aegis_fate_inferred": _BOOL,
-        "first_engagement_tick": _INT,
-        "first_fight_tick": _INT,
-        "first_objective_tick": _INT,
-        "fight_count": _INT,
-        "fight_differential": _INT,
-        "conversion_towers": _INT,
-        "opponent_towers": _INT,
-        "unattributed_towers": _INT,
-        "conversion_barracks": _INT,
-        "opponent_barracks": _INT,
-        "unattributed_barracks": _INT,
-        "conversion_structure_value": _INT,
-        "opponent_structure_value": _INT,
-        "structure_delta": _INT,
-        "net_worth_advantage_start": _INT,
-        "net_worth_advantage_end": _INT,
-        "net_worth_swing": _INT,
-        "net_worth_swing_per_minute": _FLOAT,
-        "xp_advantage_start": _INT,
-        "xp_advantage_end": _INT,
-        "xp_swing": _INT,
-        "xp_swing_per_minute": _FLOAT,
-        "conversion_forward_wards": _INT,
-        "opponent_forward_wards": _INT,
-        "forward_ward_delta": _INT,
-        "conversion_tormentors": _INT,
-        "opponent_tormentors": _INT,
-        "unattributed_tormentors": _INT,
-        "tormentor_delta": _INT,
-        "analysis_status": _STR,
-        "analysis_status_reasons": _STR,
-        "drops": _STR,
-    }
-    roshan_fight_schema = {
-        "rosh_number": _INT,
-        "fight_index": _INT,
-        "relation": _STR,
-        "engagement_start_tick": _INT,
-        "engagement_start_source": _STR,
-        "first_death_tick": _INT,
-        "fight_end_tick": _INT,
-        "winner": _STR,
-        "deaths": _INT,
-        "conversion_participant_ids": _STR,
-        "opponent_participant_ids": _STR,
-        "unknown_participant_ids": _STR,
-    }
-    roshan_conversion_rows: list[dict[str, Any]] = []
-    roshan_fight_rows: list[dict[str, Any]] = []
+    rc_cols: dict[str, list[Any]] = {col: [] for col in _ROSHAN_CONVERSION_SCHEMA}
+    rf_cols: dict[str, list[Any]] = {col: [] for col in _ROSHAN_FIGHT_SCHEMA}
     for conversion in build_rosh_conversions(match):
         profile = conversion.differential_profile
-        roshan_conversion_rows.append(
-            {
-                "rosh_number": conversion.rosh_number,
-                "rosh_tick": conversion.rosh_tick,
-                "killer_name": conversion.killer_name,
-                "roshan_team": conversion.roshan_team,
-                "roshan_team_source": conversion.roshan_team_source.value,
-                "conversion_team": conversion.conversion_team,
-                "conversion_team_source": conversion.conversion_team_source.value,
-                "holder_player_id": conversion.holder_player_id,
-                "holder_name": conversion.holder_name,
-                "aegis_pickup_tick": conversion.aegis_pickup_tick,
-                "aegis_end_tick": conversion.aegis_end_tick,
-                "aegis_eval_end_tick": conversion.aegis_eval_end_tick,
-                "aegis_fate": conversion.aegis_fate,
-                "aegis_fate_source": conversion.aegis_fate_source.value,
-                "aegis_fate_inferred": conversion.aegis_fate_inferred,
-                "first_engagement_tick": conversion.first_engagement_tick,
-                "first_fight_tick": conversion.first_fight_tick,
-                "first_objective_tick": conversion.first_objective_tick,
-                "fight_count": conversion.fight_count,
-                "fight_differential": profile.fight_differential,
-                "conversion_towers": profile.conversion_towers,
-                "opponent_towers": profile.opponent_towers,
-                "unattributed_towers": profile.unattributed_towers,
-                "conversion_barracks": profile.conversion_barracks,
-                "opponent_barracks": profile.opponent_barracks,
-                "unattributed_barracks": profile.unattributed_barracks,
-                "conversion_structure_value": profile.conversion_structure_value,
-                "opponent_structure_value": profile.opponent_structure_value,
-                "structure_delta": profile.structure_delta,
-                "net_worth_advantage_start": profile.net_worth_advantage_start,
-                "net_worth_advantage_end": profile.net_worth_advantage_end,
-                "net_worth_swing": profile.net_worth_swing,
-                "net_worth_swing_per_minute": profile.net_worth_swing_per_minute,
-                "xp_advantage_start": profile.xp_advantage_start,
-                "xp_advantage_end": profile.xp_advantage_end,
-                "xp_swing": profile.xp_swing,
-                "xp_swing_per_minute": profile.xp_swing_per_minute,
-                "conversion_forward_wards": profile.conversion_forward_wards,
-                "opponent_forward_wards": profile.opponent_forward_wards,
-                "forward_ward_delta": profile.forward_ward_delta,
-                "conversion_tormentors": profile.conversion_tormentors,
-                "opponent_tormentors": profile.opponent_tormentors,
-                "unattributed_tormentors": profile.unattributed_tormentors,
-                "tormentor_delta": profile.tormentor_delta,
-                "analysis_status": conversion.analysis_status,
-                "analysis_status_reasons": ";".join(conversion.analysis_status_reasons),
-                "drops": ",".join(conversion.drops),
-            }
-        )
+        rc_cols["rosh_number"].append(conversion.rosh_number)
+        rc_cols["rosh_tick"].append(conversion.rosh_tick)
+        rc_cols["killer_name"].append(conversion.killer_name)
+        rc_cols["roshan_team"].append(conversion.roshan_team)
+        rc_cols["roshan_team_source"].append(conversion.roshan_team_source.value)
+        rc_cols["conversion_team"].append(conversion.conversion_team)
+        rc_cols["conversion_team_source"].append(conversion.conversion_team_source.value)
+        rc_cols["holder_player_id"].append(conversion.holder_player_id)
+        rc_cols["holder_name"].append(conversion.holder_name)
+        rc_cols["aegis_pickup_tick"].append(conversion.aegis_pickup_tick)
+        rc_cols["aegis_end_tick"].append(conversion.aegis_end_tick)
+        rc_cols["aegis_eval_end_tick"].append(conversion.aegis_eval_end_tick)
+        rc_cols["aegis_fate"].append(conversion.aegis_fate)
+        rc_cols["aegis_fate_source"].append(conversion.aegis_fate_source.value)
+        rc_cols["aegis_fate_inferred"].append(conversion.aegis_fate_inferred)
+        rc_cols["first_engagement_tick"].append(conversion.first_engagement_tick)
+        rc_cols["first_fight_tick"].append(conversion.first_fight_tick)
+        rc_cols["first_objective_tick"].append(conversion.first_objective_tick)
+        rc_cols["fight_count"].append(conversion.fight_count)
+        rc_cols["fight_differential"].append(profile.fight_differential)
+        rc_cols["conversion_towers"].append(profile.conversion_towers)
+        rc_cols["opponent_towers"].append(profile.opponent_towers)
+        rc_cols["unattributed_towers"].append(profile.unattributed_towers)
+        rc_cols["conversion_barracks"].append(profile.conversion_barracks)
+        rc_cols["opponent_barracks"].append(profile.opponent_barracks)
+        rc_cols["unattributed_barracks"].append(profile.unattributed_barracks)
+        rc_cols["conversion_structure_value"].append(profile.conversion_structure_value)
+        rc_cols["opponent_structure_value"].append(profile.opponent_structure_value)
+        rc_cols["structure_delta"].append(profile.structure_delta)
+        rc_cols["net_worth_advantage_start"].append(profile.net_worth_advantage_start)
+        rc_cols["net_worth_advantage_end"].append(profile.net_worth_advantage_end)
+        rc_cols["net_worth_swing"].append(profile.net_worth_swing)
+        rc_cols["net_worth_swing_per_minute"].append(profile.net_worth_swing_per_minute)
+        rc_cols["xp_advantage_start"].append(profile.xp_advantage_start)
+        rc_cols["xp_advantage_end"].append(profile.xp_advantage_end)
+        rc_cols["xp_swing"].append(profile.xp_swing)
+        rc_cols["xp_swing_per_minute"].append(profile.xp_swing_per_minute)
+        rc_cols["conversion_forward_wards"].append(profile.conversion_forward_wards)
+        rc_cols["opponent_forward_wards"].append(profile.opponent_forward_wards)
+        rc_cols["forward_ward_delta"].append(profile.forward_ward_delta)
+        rc_cols["conversion_tormentors"].append(profile.conversion_tormentors)
+        rc_cols["opponent_tormentors"].append(profile.opponent_tormentors)
+        rc_cols["unattributed_tormentors"].append(profile.unattributed_tormentors)
+        rc_cols["tormentor_delta"].append(profile.tormentor_delta)
+        rc_cols["analysis_status"].append(conversion.analysis_status)
+        rc_cols["analysis_status_reasons"].append(";".join(conversion.analysis_status_reasons))
+        rc_cols["drops"].append(",".join(conversion.drops))
+
         for evidence in conversion.fight_evidence:
-            roshan_fight_rows.append(
-                {
-                    "rosh_number": conversion.rosh_number,
-                    "fight_index": evidence.fight_index,
-                    "relation": evidence.relation.value,
-                    "engagement_start_tick": evidence.engagement_start_tick,
-                    "engagement_start_source": evidence.engagement_start_source.value,
-                    "first_death_tick": evidence.first_death_tick,
-                    "fight_end_tick": evidence.end_tick,
-                    "winner": evidence.winner,
-                    "deaths": evidence.deaths,
-                    "conversion_participant_ids": ",".join(
-                        str(player_id) for player_id in evidence.conversion_participant_ids
-                    ),
-                    "opponent_participant_ids": ",".join(
-                        str(player_id) for player_id in evidence.opponent_participant_ids
-                    ),
-                    "unknown_participant_ids": ",".join(
-                        str(player_id) for player_id in evidence.unknown_participant_ids
-                    ),
-                }
+            rf_cols["rosh_number"].append(conversion.rosh_number)
+            rf_cols["fight_index"].append(evidence.fight_index)
+            rf_cols["relation"].append(evidence.relation.value)
+            rf_cols["engagement_start_tick"].append(evidence.engagement_start_tick)
+            rf_cols["engagement_start_source"].append(evidence.engagement_start_source.value)
+            rf_cols["first_death_tick"].append(evidence.first_death_tick)
+            rf_cols["fight_end_tick"].append(evidence.end_tick)
+            rf_cols["winner"].append(evidence.winner)
+            rf_cols["deaths"].append(evidence.deaths)
+            rf_cols["conversion_participant_ids"].append(
+                ",".join(str(pid) for pid in evidence.conversion_participant_ids)
             )
-    roshan_conversions_df = _typed_frame(roshan_conversion_rows, roshan_conversion_schema)
-    roshan_conversion_fights_df = _typed_frame(roshan_fight_rows, roshan_fight_schema)
+            rf_cols["opponent_participant_ids"].append(
+                ",".join(str(pid) for pid in evidence.opponent_participant_ids)
+            )
+            rf_cols["unknown_participant_ids"].append(
+                ",".join(str(pid) for pid in evidence.unknown_participant_ids)
+            )
+
+    yield _with_match_id(
+        "roshan_conversions",
+        rc_cols,
+        _ROSHAN_CONVERSION_SCHEMA,
+        match_id,
+        len(rc_cols["rosh_number"]),
+    )
+    yield _with_match_id(
+        "roshan_conversion_fights",
+        rf_cols,
+        _ROSHAN_FIGHT_SCHEMA,
+        match_id,
+        len(rf_cols["rosh_number"]),
+    )
 
     # --- evidence-first farming routes ---
-    farming_route_schema = {
-        "player_id": _INT,
-        "hero_name": _STR,
-        "team": _INT,
-        "camp_catalog_version": _INT,
-        "camp_map_patch": _STR,
-        "camp_topology_patch": _STR,
-        "status": _STR,
-        "status_reasons": _STR,
-        "segment_count": _INT,
-        "point_count": _INT,
-    }
-    farming_segment_schema = {
-        "player_id": _INT,
-        "hero_name": _STR,
-        "team": _INT,
-        "segment_index": _INT,
-        "camp_id": _INT,
-        "camp_type": _STR,
-        "start_tick": _INT,
-        "end_tick": _INT,
-        "duration_seconds": _FLOAT,
-        "start_reason": _STR,
-        "end_reason": _STR,
-        "sample_count": _INT,
-        "in_zone_sample_count": _INT,
-        "position_coverage": _FLOAT,
-        "max_sample_gap_ticks": _INT,
-        "micro_exit_merged": _BOOL,
-        "neutral_kills": _INT,
-        "neutral_damage": _INT,
-        "window_xp_delta": _INT,
-        "window_total_earned_gold_delta": _INT,
-        "resource_start_sample_tick": _INT,
-        "resource_end_sample_tick": _INT,
-        "evidence_strength": _STR,
-        "evidence_reasons": _STR,
-        "evidence_gaps": _STR,
-        "distance_travelled": _FLOAT,
-        "camp_owner_team": _INT,
-        "camp_lane": _STR,
-        "camp_area": _STR,
-        "camp_catalog_version": _INT,
-        "camp_map_patch": _STR,
-        "camp_topology_patch": _STR,
-    }
-    farming_point_schema = {
-        "player_id": _INT,
-        "hero_name": _STR,
-        "team": _INT,
-        "segment_index": _INT,
-        "tick": _INT,
-        "x": _FLOAT,
-        "y": _FLOAT,
-        "camp_id": _INT,
-        "camp_type": _STR,
-        "inside_base_zone": _BOOL,
-        "boundary_before": _STR,
-    }
-    farming_route_rows: list[dict[str, Any]] = []
-    farming_segment_rows: list[dict[str, Any]] = []
-    farming_point_rows: list[dict[str, Any]] = []
+    fr_cols: dict[str, list[Any]] = {col: [] for col in _FARMING_ROUTE_SCHEMA}
+    fs_cols: dict[str, list[Any]] = {col: [] for col in _FARMING_SEGMENT_SCHEMA}
+    fp_cols: dict[str, list[Any]] = {col: [] for col in _FARMING_POINT_SCHEMA}
     for route in build_farming_routes(match):
-        farming_route_rows.append(
-            {
-                "player_id": route.player_id,
-                "hero_name": route.hero_name,
-                "team": route.team,
-                "camp_catalog_version": route.camp_catalog_version,
-                "camp_map_patch": route.camp_map_patch,
-                "camp_topology_patch": route.camp_topology_patch,
-                "status": route.status,
-                "status_reasons": ";".join(route.status_reasons),
-                "segment_count": len(route.segments),
-                "point_count": len(route.points),
-            }
-        )
+        fr_cols["player_id"].append(route.player_id)
+        fr_cols["hero_name"].append(route.hero_name)
+        fr_cols["team"].append(route.team)
+        fr_cols["camp_catalog_version"].append(route.camp_catalog_version)
+        fr_cols["camp_map_patch"].append(route.camp_map_patch)
+        fr_cols["camp_topology_patch"].append(route.camp_topology_patch)
+        fr_cols["status"].append(route.status)
+        fr_cols["status_reasons"].append(";".join(route.status_reasons))
+        fr_cols["segment_count"].append(len(route.segments))
+        fr_cols["point_count"].append(len(route.points))
+
         segment_by_point = {
             id(point): segment.segment_index
             for segment in route.segments
             for point in segment.points
         }
         for segment in route.segments:
-            farming_segment_rows.append(
-                {
-                    "player_id": segment.player_id,
-                    "hero_name": segment.hero_name,
-                    "team": segment.team,
-                    "segment_index": segment.segment_index,
-                    "camp_id": segment.camp_id,
-                    "camp_type": segment.camp_type,
-                    "start_tick": segment.start_tick,
-                    "end_tick": segment.end_tick,
-                    "duration_seconds": segment.duration_seconds,
-                    "start_reason": segment.start_reason.value,
-                    "end_reason": segment.end_reason.value,
-                    "sample_count": segment.sample_count,
-                    "in_zone_sample_count": segment.in_zone_sample_count,
-                    "position_coverage": segment.position_coverage,
-                    "max_sample_gap_ticks": segment.max_sample_gap_ticks,
-                    "micro_exit_merged": segment.micro_exit_merged,
-                    "neutral_kills": segment.neutral_kills,
-                    "neutral_damage": segment.neutral_damage,
-                    "window_xp_delta": segment.window_xp_delta,
-                    "window_total_earned_gold_delta": (segment.window_total_earned_gold_delta),
-                    "resource_start_sample_tick": segment.resource_start_sample_tick,
-                    "resource_end_sample_tick": segment.resource_end_sample_tick,
-                    "evidence_strength": segment.evidence_strength.value,
-                    "evidence_reasons": ";".join(segment.evidence_reasons),
-                    "evidence_gaps": ";".join(segment.evidence_gaps),
-                    "distance_travelled": segment.distance_travelled,
-                    "camp_owner_team": segment.camp_owner_team,
-                    "camp_lane": segment.camp_lane,
-                    "camp_area": segment.camp_area,
-                    "camp_catalog_version": segment.camp_catalog_version,
-                    "camp_map_patch": segment.camp_map_patch,
-                    "camp_topology_patch": segment.camp_topology_patch,
-                }
-            )
-        for point in route.points:
-            farming_point_rows.append(
-                {
-                    "player_id": route.player_id,
-                    "hero_name": route.hero_name,
-                    "team": route.team,
-                    "segment_index": segment_by_point.get(id(point)),
-                    "tick": point.tick,
-                    "x": point.x,
-                    "y": point.y,
-                    "camp_id": point.camp_id,
-                    "camp_type": point.camp_type,
-                    "inside_base_zone": point.inside_base_zone,
-                    "boundary_before": (
-                        point.boundary_before.value if point.boundary_before else None
-                    ),
-                }
-            )
-    farming_routes_df = _typed_frame(farming_route_rows, farming_route_schema)
-    farming_route_segments_df = _typed_frame(farming_segment_rows, farming_segment_schema)
-    farming_route_points_df = _typed_frame(farming_point_rows, farming_point_schema)
+            fs_cols["player_id"].append(segment.player_id)
+            fs_cols["hero_name"].append(segment.hero_name)
+            fs_cols["team"].append(segment.team)
+            fs_cols["segment_index"].append(segment.segment_index)
+            fs_cols["camp_id"].append(segment.camp_id)
+            fs_cols["camp_type"].append(segment.camp_type)
+            fs_cols["start_tick"].append(segment.start_tick)
+            fs_cols["end_tick"].append(segment.end_tick)
+            fs_cols["duration_seconds"].append(segment.duration_seconds)
+            fs_cols["start_reason"].append(segment.start_reason.value)
+            fs_cols["end_reason"].append(segment.end_reason.value)
+            fs_cols["sample_count"].append(segment.sample_count)
+            fs_cols["in_zone_sample_count"].append(segment.in_zone_sample_count)
+            fs_cols["position_coverage"].append(segment.position_coverage)
+            fs_cols["max_sample_gap_ticks"].append(segment.max_sample_gap_ticks)
+            fs_cols["micro_exit_merged"].append(segment.micro_exit_merged)
+            fs_cols["neutral_kills"].append(segment.neutral_kills)
+            fs_cols["neutral_damage"].append(segment.neutral_damage)
+            fs_cols["window_xp_delta"].append(segment.window_xp_delta)
+            fs_cols["window_total_earned_gold_delta"].append(segment.window_total_earned_gold_delta)
+            fs_cols["resource_start_sample_tick"].append(segment.resource_start_sample_tick)
+            fs_cols["resource_end_sample_tick"].append(segment.resource_end_sample_tick)
+            fs_cols["evidence_strength"].append(segment.evidence_strength.value)
+            fs_cols["evidence_reasons"].append(";".join(segment.evidence_reasons))
+            fs_cols["evidence_gaps"].append(";".join(segment.evidence_gaps))
+            fs_cols["distance_travelled"].append(segment.distance_travelled)
+            fs_cols["camp_owner_team"].append(segment.camp_owner_team)
+            fs_cols["camp_lane"].append(segment.camp_lane)
+            fs_cols["camp_area"].append(segment.camp_area)
+            fs_cols["camp_catalog_version"].append(segment.camp_catalog_version)
+            fs_cols["camp_map_patch"].append(segment.camp_map_patch)
+            fs_cols["camp_topology_patch"].append(segment.camp_topology_patch)
 
-    return {
-        "fight_positioning": fight_positioning_df,
-        "roshan_conversions": roshan_conversions_df,
-        "roshan_conversion_fights": roshan_conversion_fights_df,
-        "farming_routes": farming_routes_df,
-        "farming_route_segments": farming_route_segments_df,
-        "farming_route_points": farming_route_points_df,
-    }
+        n_pts = len(route.points)
+        if n_pts:
+            fp_cols["player_id"].extend([route.player_id] * n_pts)
+            fp_cols["hero_name"].extend([route.hero_name] * n_pts)
+            fp_cols["team"].extend([route.team] * n_pts)
+            for point in route.points:
+                fp_cols["segment_index"].append(segment_by_point.get(id(point)))
+                fp_cols["tick"].append(point.tick)
+                fp_cols["x"].append(point.x)
+                fp_cols["y"].append(point.y)
+                fp_cols["camp_id"].append(point.camp_id)
+                fp_cols["camp_type"].append(point.camp_type)
+                fp_cols["inside_base_zone"].append(point.inside_base_zone)
+                fp_cols["boundary_before"].append(
+                    point.boundary_before.value if point.boundary_before else None
+                )
+
+    yield _with_match_id(
+        "farming_routes", fr_cols, _FARMING_ROUTE_SCHEMA, match_id, len(fr_cols["player_id"])
+    )
+    yield _with_match_id(
+        "farming_route_segments",
+        fs_cols,
+        _FARMING_SEGMENT_SCHEMA,
+        match_id,
+        len(fs_cols["player_id"]),
+    )
+    yield _with_match_id(
+        "farming_route_points",
+        fp_cols,
+        _FARMING_POINT_SCHEMA,
+        match_id,
+        len(fp_cols["player_id"]),
+    )
+
+
+def _iter_table_columns(
+    match: ParsedMatch, *, include: Iterable[str] = ()
+) -> Iterator[_TableColumns]:
+    """Stream ``(table_name, columns, schema)`` one table at a time in canonical order."""
+    groups = _resolve_include(include)
+    yield from _iter_core_table_columns(match)
+    if "analysis" in groups:
+        yield from _iter_analysis_table_columns(match)
+    if "opendota" in groups:
+        yield from _iter_opendota_table_columns(match)
+    if "gold_ledger" in groups:
+        yield from _iter_gold_ledger_table_columns(match)
