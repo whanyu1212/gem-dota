@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use super::{Entity, EntityOp};
 use crate::schema::{FieldPath, FieldShape, MAX_FIELD_PATH_DEPTH, SendTableSchema, SerializerId};
 
@@ -63,7 +61,7 @@ fn array_index(name: &str) -> Option<i32> {
 /// A schema-specific event filter compiled once and reused across packet entries.
 #[derive(Debug)]
 pub struct EntityFieldFilter {
-    changed: HashMap<SerializerId, Vec<FieldPath>>,
+    changed: Vec<Option<Vec<FieldPath>>>,
     require_schema: bool,
     gate_updates: bool,
 }
@@ -75,14 +73,13 @@ impl EntityFieldFilter {
     /// operation on a matching class. Use this filter with entities from this schema.
     #[must_use]
     pub fn compile(schema: &SendTableSchema, required: &[&str], changed: &[&str]) -> Self {
-        let mut paths = HashMap::new();
+        let mut paths = vec![None; schema.serializers().len()];
         for &root in schema.roots() {
             if required
                 .iter()
                 .all(|name| resolve_field(schema, root, name).is_some())
             {
-                paths.insert(
-                    root,
+                paths[root.index()] = Some(
                     changed
                         .iter()
                         .filter_map(|name| resolve_field(schema, root, name))
@@ -97,6 +94,14 @@ impl EntityFieldFilter {
         }
     }
 
+    /// Return whether a serializer matches the required-field filter.
+    #[must_use]
+    pub fn matches_serializer(&self, serializer: SerializerId) -> bool {
+        self.changed
+            .get(serializer.index())
+            .is_some_and(Option::is_some)
+    }
+
     /// Admit plain updates only when a watched path was written in full.
     ///
     /// Lifecycle transitions and entities with no decoded update-path signal bypass the
@@ -104,8 +109,8 @@ impl EntityFieldFilter {
     #[must_use]
     pub fn accepts(&self, entity: &Entity, op: EntityOp) -> bool {
         let watched = match entity.serializer {
-            Some(root) => match self.changed.get(&root) {
-                Some(paths) => paths.as_slice(),
+            Some(root) => match self.changed.get(root.index()).and_then(Option::as_deref) {
+                Some(paths) => paths,
                 None => return false,
             },
             None if self.require_schema => return false,

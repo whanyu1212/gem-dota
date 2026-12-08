@@ -1,11 +1,10 @@
 //! Team visibility is a 16,384-bit slot-indexed mask. Each team may omit individual words.
 
 use super::{Entity, EntityOp, FieldPath, Identity, SendTableSchema, VisibilityState};
-use crate::schema::{FieldValue, SerializerId};
+use crate::schema::FieldValue;
 use crate::state::entities::resolve_field;
-use std::collections::HashMap;
 
-const WORD_COUNT: usize = 256;
+pub(super) const WORD_COUNT: usize = 256;
 
 struct WordPaths {
     root: i32,
@@ -24,20 +23,20 @@ impl WordPaths {
 }
 
 pub(super) struct TeamWords {
-    paths: HashMap<SerializerId, WordPaths>,
+    paths: Vec<Option<WordPaths>>,
     teams: [Option<Identity>; 2],
     values: [Vec<Option<u64>>; 2],
-    sampled: HashMap<u32, [Option<u64>; 2]>,
+    sampled: [Option<[Option<u64>; 2]>; WORD_COUNT],
     pub dirty: bool,
 }
 
 impl Default for TeamWords {
     fn default() -> Self {
         Self {
-            paths: HashMap::new(),
+            paths: Vec::new(),
             teams: [None; 2],
             values: std::array::from_fn(|_| vec![None; WORD_COUNT]),
-            sampled: HashMap::new(),
+            sampled: [None; WORD_COUNT],
             dirty: false,
         }
     }
@@ -46,6 +45,7 @@ impl Default for TeamWords {
 impl TeamWords {
     pub fn on_schema(&mut self, schema: &SendTableSchema) {
         self.paths.clear();
+        self.paths.resize_with(schema.serializers().len(), || None);
         for &serializer in schema.roots() {
             let Some(first) = resolve_field(schema, serializer, "m_bNPCVisibleState.0000") else {
                 continue;
@@ -58,12 +58,15 @@ impl TeamWords {
                     FieldPath::try_from(&[root, word][..]).expect("two components fit a field path")
                 })
                 .collect();
-            self.paths.insert(serializer, WordPaths { root, paths });
+            self.paths[serializer.index()] = Some(WordPaths { root, paths });
         }
     }
 
     pub fn observe(&mut self, side: usize, entity: &Entity, op: EntityOp) -> bool {
-        let Some(fields) = entity.serializer.and_then(|id| self.paths.get(&id)) else {
+        let Some(fields) = entity
+            .serializer
+            .and_then(|id| self.paths.get(id.index()).and_then(Option::as_ref))
+        else {
             return false;
         };
         let updated = entity.state.updated_paths();
@@ -108,22 +111,40 @@ impl TeamWords {
         admitted
     }
 
+    #[inline]
     pub fn sampled(&self, word: u32) -> bool {
-        self.sampled.contains_key(&word)
+        self.sampled.get(word as usize).is_some_and(Option::is_some)
     }
 
-    pub fn sample(&mut self, word: u32) -> bool {
+    /// Sample one 64-entity word and return a bitmask of slots whose visibility state changed.
+    #[inline]
+    pub fn sample(&mut self, word: u32) -> u64 {
+        let idx = word as usize;
         let value = self
             .values
             .each_ref()
-            .map(|words| words.get(word as usize).copied().flatten());
-        self.sampled.insert(word, value) != Some(value)
+            .map(|words| words.get(idx).copied().flatten());
+        let Some(slot) = self.sampled.get_mut(idx) else {
+            return 0;
+        };
+        let Some(prev) = slot.replace(value) else {
+            return u64::MAX;
+        };
+        let side_diff = |a: Option<u64>, b: Option<u64>| match (a, b) {
+            (Some(x), Some(y)) => x ^ y,
+            (None, None) => 0,
+            _ => u64::MAX,
+        };
+        side_diff(prev[0], value[0]) | side_diff(prev[1], value[1])
     }
 
+    #[inline]
     pub fn states(&self, index: u32) -> [VisibilityState; 2] {
+        let word_idx = (index >> 6) as usize;
         self.sampled
-            .get(&(index >> 6))
+            .get(word_idx)
             .copied()
+            .flatten()
             .unwrap_or_default()
             .map(|word| match word {
                 None => VisibilityState::Unknown,

@@ -113,6 +113,16 @@ impl NeutralCampCollector {
         self.counter_paths.clear();
     }
 
+    pub(super) fn matches_serializer(&self, serializer: SerializerId) -> bool {
+        self.creep_filter
+            .as_ref()
+            .is_some_and(|filter| filter.matches_serializer(serializer))
+            || self
+                .counter_filter
+                .as_ref()
+                .is_some_and(|filter| filter.matches_serializer(serializer))
+    }
+
     pub(super) fn on_entity(
         &mut self,
         tick: u32,

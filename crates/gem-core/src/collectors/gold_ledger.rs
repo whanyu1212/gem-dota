@@ -185,7 +185,7 @@ pub(super) struct GoldLedgerCollector {
     pub(super) final_ledgers: Vec<LedgerSample>,
     resource: Option<ResourceIdentity>,
     player_paths: HashMap<SerializerId, [ResourcePaths; RESOURCE_ROWS]>,
-    team_paths: HashMap<SerializerId, [SlotPaths; SLOTS]>,
+    team_paths: HashMap<SerializerId, (Option<i32>, [SlotPaths; SLOTS])>,
     players: Vec<PlayerSlot>,
     teams: [TeamData; 2],
     zero_candidates: HashMap<i64, Vec<IntervalSnapshot>>,
@@ -204,6 +204,24 @@ impl GoldLedgerCollector {
         self.resource = None;
         self.player_paths.clear();
         self.team_paths.clear();
+        for team in &mut self.teams {
+            team.invalidate_entity();
+        }
+    }
+
+    pub(super) fn matches_buyback_serializer(&self, serializer: SerializerId) -> bool {
+        self.buybacks.matches_serializer(serializer)
+    }
+
+    #[inline]
+    pub(super) fn clear_resource_if_at(&mut self, index: u32) {
+        if self
+            .resource
+            .as_ref()
+            .is_some_and(|resource| resource.index == index)
+        {
+            self.resource = None;
+        }
     }
 
     pub(super) fn on_entity(
@@ -239,20 +257,40 @@ impl GoldLedgerCollector {
         let tracked = &mut self.teams[team_index(team)];
         if op.has(EntityOp::DELETED) {
             tracked.present = false;
+            tracked.invalidate_entity();
             return;
         }
-        let values = entity
-            .serializer
-            .map_or_else(FrameValues::default, |serializer| {
-                let paths = self.team_paths.entry(serializer).or_insert_with(|| {
-                    std::array::from_fn(|slot| SlotPaths::for_slot(slot, schema, entity))
-                });
-                std::array::from_fn(|slot| {
-                    paths[slot].update_counters(entity, &mut tracked.counters[slot]);
-                    paths[slot].read(entity)
-                })
+        let identity = (entity.index, entity.serial);
+        if let Some(serializer) = entity.serializer {
+            let (data_team_root, paths) = self.team_paths.entry(serializer).or_insert_with(|| {
+                let root = resolve(entity, schema, "m_vecDataTeam")
+                    .and_then(|path| path.indices().first().copied());
+                let slots = std::array::from_fn(|slot| SlotPaths::for_slot(slot, schema, entity));
+                (root, slots)
             });
-        tracked.observe(tick, values, self.last_emitted_s.is_none());
+            if op == EntityOp::UPDATED && tracked.present {
+                if let (Some(root), Some(updated)) = (*data_team_root, entity.state.updated_paths())
+                {
+                    if !updated.iter().any(|p| p.indices().first() == Some(&root))
+                        && tracked.touch(identity, tick, self.last_emitted_s.is_none())
+                    {
+                        return;
+                    }
+                }
+            }
+            let values = std::array::from_fn(|slot| {
+                paths[slot].update_counters(entity, &mut tracked.counters[slot]);
+                paths[slot].read(entity)
+            });
+            tracked.observe(Some(identity), tick, values, self.last_emitted_s.is_none());
+        } else {
+            tracked.observe(
+                None,
+                tick,
+                FrameValues::default(),
+                self.last_emitted_s.is_none(),
+            );
+        }
     }
 
     fn scan_player_slots(&mut self, schema: &SendTableSchema, entity: &Entity) {

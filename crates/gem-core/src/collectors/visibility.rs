@@ -17,7 +17,7 @@ use crate::state::string_table::StringTable;
 pub(super) use players::{CanonicalHeroes, HERO_PREFIX, PLAYERS};
 pub use timeline::{EntityVisibilityEvent, HeroVisibilityEvent, VisibilityRecords};
 use timeline::{HeroSample, Metadata, NpcSample, Timeline};
-use words::TeamWords;
+use words::{TeamWords, WORD_COUNT};
 
 type Identity = (u32, u32);
 const METADATA_FIELDS: [&str; 3] = [
@@ -70,12 +70,14 @@ impl ClassFields {
         }
     }
 
+    #[inline]
     fn watches_update(&self, entity: &Entity) -> bool {
-        entity.state.updated_paths().is_none_or(|updated| {
-            self.paths
-                .iter()
-                .flatten()
-                .any(|path| updated.contains(path))
+        let Some(updated) = entity.state.updated_paths() else {
+            return true;
+        };
+        let [p0, p1, p2] = &self.paths;
+        updated.iter().any(|path| {
+            p0.as_ref() == Some(path) || p1.as_ref() == Some(path) || p2.as_ref() == Some(path)
         })
     }
 }
@@ -97,9 +99,8 @@ fn entity_name(table: Option<&StringTable>, indices: [Option<i64>; 2]) -> Option
         .find(|s| !s.is_empty())
 }
 
-#[derive(Default)]
 pub(super) struct VisibilityCollector {
-    fields: HashMap<SerializerId, ClassFields>,
+    fields: Vec<Option<ClassFields>>,
     players: CanonicalHeroes,
     words: TeamWords,
     // Only read metadata when a watched field changes. Hold its indices until
@@ -107,6 +108,8 @@ pub(super) struct VisibilityCollector {
     pending_metadata: Vec<(Identity, RawMetadata)>,
     metadata: HashMap<Identity, Metadata>,
     active: BTreeMap<u32, Identity>,
+    active_word_counts: [u16; WORD_COUNT],
+    active_words: [u64; 4],
     lifecycle: BTreeSet<Identity>,
     names: HashSet<Arc<str>>,
     hero_aliases: HashMap<Arc<str>, Arc<str>>,
@@ -114,19 +117,80 @@ pub(super) struct VisibilityCollector {
     timeline: Timeline,
 }
 
+impl Default for VisibilityCollector {
+    fn default() -> Self {
+        Self {
+            fields: Vec::new(),
+            players: CanonicalHeroes::default(),
+            words: TeamWords::default(),
+            pending_metadata: Vec::new(),
+            metadata: HashMap::new(),
+            active: BTreeMap::new(),
+            active_word_counts: [0; WORD_COUNT],
+            active_words: [0; 4],
+            lifecycle: BTreeSet::new(),
+            names: HashSet::new(),
+            hero_aliases: HashMap::new(),
+            dirty: false,
+            timeline: Timeline::default(),
+        }
+    }
+}
+
+#[inline]
+fn set_word_bit(bits: &mut [u64; 4], word: u32) {
+    let w = word as usize;
+    if w < WORD_COUNT {
+        bits[w >> 6] |= 1u64 << (w & 63);
+    }
+}
+
+#[inline]
+fn has_word_bit(bits: &[u64; 4], word: u32) -> bool {
+    let w = word as usize;
+    w < WORD_COUNT && (bits[w >> 6] & (1u64 << (w & 63))) != 0
+}
+
+#[inline]
+fn inc_active_word(counts: &mut [u16; WORD_COUNT], words: &mut [u64; 4], index: u32) {
+    let word = (index >> 6) as usize;
+    if let Some(count) = counts.get_mut(word) {
+        if *count == 0 {
+            words[word >> 6] |= 1u64 << (word & 63);
+        }
+        *count += 1;
+    }
+}
+
+#[inline]
+fn dec_active_word(counts: &mut [u16; WORD_COUNT], words: &mut [u64; 4], index: u32) {
+    let word = (index >> 6) as usize;
+    if let Some(count) = counts.get_mut(word) {
+        *count = count.saturating_sub(1);
+        if *count == 0 {
+            words[word >> 6] &= !(1u64 << (word & 63));
+        }
+    }
+}
+
 impl VisibilityCollector {
     pub(super) fn on_schema(&mut self, schema: &SendTableSchema) {
         self.players.on_schema(schema);
         self.words.on_schema(schema);
-        self.fields = schema
-            .roots()
-            .iter()
-            .map(|&root| {
-                let npc = resolve_field(schema, root, "m_iDayTimeVisionRange").is_some();
-                let paths = METADATA_FIELDS.map(|name| resolve_field(schema, root, name));
-                (root, ClassFields { npc, paths })
-            })
-            .collect();
+        self.fields.clear();
+        self.fields.resize_with(schema.serializers().len(), || None);
+        for &root in schema.roots() {
+            let npc = resolve_field(schema, root, "m_iDayTimeVisionRange").is_some();
+            let paths = METADATA_FIELDS.map(|name| resolve_field(schema, root, name));
+            self.fields[root.index()] = Some(ClassFields { npc, paths });
+        }
+    }
+
+    pub(super) fn is_npc_serializer(&self, serializer: SerializerId) -> bool {
+        self.fields
+            .get(serializer.index())
+            .and_then(Option::as_ref)
+            .is_some_and(|f| f.npc)
     }
 
     pub(super) fn on_entity(
@@ -138,9 +202,10 @@ impl VisibilityCollector {
     ) {
         match entity.class_name.as_ref() {
             "CDOTAPlayerController" => {
-                self.players
+                let (_, changed) = self
+                    .players
                     .observe_controller(manager.schema(), entity, op);
-                self.dirty = true;
+                self.dirty |= changed;
             }
             "CDOTA_PlayerResource" => {
                 self.players.observe_resource(entity, op);
@@ -155,7 +220,7 @@ impl VisibilityCollector {
 
         let Some(fields) = entity
             .serializer
-            .and_then(|id| self.fields.get(&id))
+            .and_then(|id| self.fields.get(id.index()).and_then(Option::as_ref))
             .filter(|f| f.npc)
         else {
             return;
@@ -167,11 +232,23 @@ impl VisibilityCollector {
         if op.has(EntityOp::LEFT) || op.has(EntityOp::DELETED) {
             if self.active.get(&entity.index) == Some(&identity) {
                 self.active.remove(&entity.index);
+                dec_active_word(
+                    &mut self.active_word_counts,
+                    &mut self.active_words,
+                    entity.index,
+                );
             }
             self.lifecycle.insert(identity);
             self.dirty = true;
         } else if entity.active {
             let previous = self.active.insert(entity.index, identity);
+            if previous.is_none() {
+                inc_active_word(
+                    &mut self.active_word_counts,
+                    &mut self.active_words,
+                    entity.index,
+                );
+            }
             if previous != Some(identity) || op.has(EntityOp::CREATED) || op.has(EntityOp::ENTERED)
             {
                 if let Some(old) = previous.filter(|&old| old != identity) {
@@ -245,7 +322,7 @@ impl VisibilityCollector {
             let hero = hero?;
             let indices = hero
                 .serializer
-                .and_then(|id| self.fields.get(&id))
+                .and_then(|id| self.fields.get(id.index()).and_then(Option::as_ref))
                 .map(|fields| {
                     [
                         read_integer(hero, &fields.paths[0]),
@@ -282,28 +359,45 @@ impl VisibilityCollector {
         affected: &mut BTreeSet<Identity>,
     ) {
         let team_update = std::mem::take(&mut self.words.dirty);
-        let mut shared: BTreeSet<_> = heroes
-            .iter()
-            .flatten()
-            .map(|hero| hero.index >> 6)
-            .filter(|&word| team_update || !self.words.sampled(word))
-            .collect();
+        let mut shared = [0u64; 4];
+        for hero in heroes.iter().flatten() {
+            let word = hero.index >> 6;
+            if team_update || !self.words.sampled(word) {
+                set_word_bit(&mut shared, word);
+            }
+        }
         if team_update {
-            shared.extend(self.active.keys().map(|index| index >> 6));
+            for (dst, src) in shared.iter_mut().zip(self.active_words) {
+                *dst |= src;
+            }
         }
         // Metadata and lifecycle reads refresh their own word. Only a team
         // update or a newly occupied hero word resamples its other active NPCs.
-        let mut words = shared.clone();
-        words.extend(
-            affected
-                .iter()
-                .filter(|id| self.active.get(&id.0) == Some(id))
-                .map(|id| id.0 >> 6),
-        );
-        for word in words {
-            if self.words.sample(word) && shared.contains(&word) {
-                let first = word * 64;
-                affected.extend(self.active.range(first..first + 64).map(|(_, id)| *id));
+        let mut words = shared;
+        for id in affected.iter() {
+            if self.active.get(&id.0) == Some(id) {
+                set_word_bit(&mut words, id.0 >> 6);
+            }
+        }
+        for (chunk_idx, mut bits) in words.into_iter().enumerate() {
+            while bits != 0 {
+                let tz = bits.trailing_zeros();
+                bits &= bits - 1;
+                let word = (chunk_idx as u32) * 64 + tz;
+                let diff = self.words.sample(word);
+                if diff != 0 && has_word_bit(&shared, word) {
+                    let first = word * 64;
+                    if diff == u64::MAX {
+                        affected.extend(self.active.range(first..first + 64).map(|(_, id)| *id));
+                    } else {
+                        affected.extend(
+                            self.active
+                                .range(first..first + 64)
+                                .filter(|&(&idx, _)| (diff & (1u64 << (idx & 63))) != 0)
+                                .map(|(_, id)| *id),
+                        );
+                    }
+                }
             }
         }
     }

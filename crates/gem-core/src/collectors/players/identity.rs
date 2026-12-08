@@ -95,7 +95,7 @@ impl PlayerIdentity {
         match entity.class_name.as_ref() {
             "CDOTAGamerulesProxy" => {}
             "CDOTAPlayerController" => {
-                let slot = self
+                let (slot, _) = self
                     .canonical
                     .observe_controller(manager.schema(), entity, op);
                 return slot.is_some() && !deleted;

@@ -12,10 +12,39 @@ const MAX_UPDATED_FIELDS: usize = 0x3fff;
 ///
 /// An empty path is allowed for direct state lookups and writes, where it is a
 /// miss or no-op. Decoded entity paths always contain at least one component.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, Eq)]
 pub struct FieldPath {
     indices: [i32; MAX_FIELD_PATH_DEPTH],
     len: u8,
+}
+
+impl std::hash::Hash for FieldPath {
+    #[inline]
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.indices().hash(state);
+    }
+}
+
+impl PartialEq for FieldPath {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        if self.len != other.len {
+            return false;
+        }
+        let n = usize::from(self.len);
+        // Check first component immediately to reject ~98% of mismatches without memcmp.
+        if n > 0 && self.indices[0] != other.indices[0] {
+            return false;
+        }
+        let mut i = 1;
+        while i < n {
+            if self.indices[i] != other.indices[i] {
+                return false;
+            }
+            i += 1;
+        }
+        true
+    }
 }
 
 impl FieldPath {
@@ -442,5 +471,25 @@ mod tests {
             read_field_paths(&mut reader),
             Err(FieldPathError::TooManyPaths)
         );
+    }
+
+    #[test]
+    fn eq_and_hash_match_active_components() {
+        use std::collections::HashSet;
+
+        let a = super::FieldPath::try_from(&[1, 2][..]).unwrap();
+        let b = super::FieldPath::try_from(&[1, 2][..]).unwrap();
+        let c = super::FieldPath::try_from(&[1, 3][..]).unwrap();
+        let d = super::FieldPath::try_from(&[1][..]).unwrap();
+        let e = super::FieldPath::try_from(&[][..]).unwrap();
+
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+        assert_ne!(a, d);
+        assert_ne!(a, e);
+
+        let set: HashSet<_> = [a, b, c, d, e].into_iter().collect();
+        assert_eq!(set.len(), 4);
+        assert!(set.contains(&b));
     }
 }

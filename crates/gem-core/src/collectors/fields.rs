@@ -1,6 +1,6 @@
 //! Numeric and position reads for collector outputs.
 
-use crate::schema::{FieldPath, FieldValue, SendTableSchema};
+use crate::schema::{FieldPath, FieldValue, SendTableSchema, SerializerId};
 use crate::state::entities::{Entity, resolve_field};
 
 pub(super) fn as_integer(value: &FieldValue) -> Option<i64> {
@@ -51,6 +51,47 @@ pub(super) fn world_position(entity: &Entity, schema: &SendTableSchema) -> Optio
         f64::from(x) * 128.0 + offset_x,
         f64::from(y) * 128.0 + offset_y,
     ))
+}
+
+/// Pre-resolved `FieldPath`s for reading a Source 2 entity's world position.
+#[derive(Debug)]
+pub(super) struct PositionPaths {
+    cell_x: Option<FieldPath>,
+    cell_y: Option<FieldPath>,
+    vec_x: Option<FieldPath>,
+    vec_y: Option<FieldPath>,
+}
+
+impl PositionPaths {
+    pub(super) fn resolve(schema: &SendTableSchema, serializer: SerializerId) -> Self {
+        let field = |name: &str| resolve_field(schema, serializer, name);
+        Self {
+            cell_x: field("CBodyComponent.m_cellX"),
+            cell_y: field("CBodyComponent.m_cellY"),
+            vec_x: field("CBodyComponent.m_vecX"),
+            vec_y: field("CBodyComponent.m_vecY"),
+        }
+    }
+
+    pub(super) fn read(&self, entity: &Entity) -> Option<(f64, f64)> {
+        let cx = entity
+            .state
+            .get(self.cell_x.as_ref()?)
+            .and_then(as_unsigned32)?;
+        let cy = entity
+            .state
+            .get(self.cell_y.as_ref()?)
+            .and_then(as_unsigned32)?;
+        let vx = entity
+            .state
+            .get(self.vec_x.as_ref()?)
+            .and_then(as_coordinate)?;
+        let vy = entity
+            .state
+            .get(self.vec_y.as_ref()?)
+            .and_then(as_coordinate)?;
+        Some((f64::from(cx) * 128.0 + vx, f64::from(cy) * 128.0 + vy))
+    }
 }
 
 #[cfg(test)]

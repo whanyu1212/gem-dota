@@ -153,6 +153,7 @@ struct TeamFrame {
 pub(super) struct TeamData {
     pub(super) counters: [[i64; 6]; SLOTS],
     pub(super) present: bool,
+    last_entity: Option<(u32, u32)>,
     current: Option<TeamFrame>,
     previous: Option<TeamFrame>,
 }
@@ -161,8 +162,32 @@ impl TeamData {
     pub(super) fn discard_previous(&mut self) {
         self.previous = None;
     }
-    pub(super) fn observe(&mut self, tick: u32, values: FrameValues, retain_previous: bool) {
+
+    pub(super) fn invalidate_entity(&mut self) {
+        self.last_entity = None;
+    }
+
+    pub(super) fn touch(&mut self, entity: (u32, u32), tick: u32, retain_previous: bool) -> bool {
+        if self.last_entity != Some(entity) {
+            return false;
+        }
+        let Some(current) = self.current.as_ref() else {
+            return false;
+        };
+        let values = current.values;
+        self.observe(Some(entity), tick, values, retain_previous);
+        true
+    }
+
+    pub(super) fn observe(
+        &mut self,
+        entity: Option<(u32, u32)>,
+        tick: u32,
+        values: FrameValues,
+        retain_previous: bool,
+    ) {
         self.present = true;
+        self.last_entity = entity;
         let old = self.current.replace(TeamFrame { tick, values });
         if retain_previous {
             if let Some(old) = old.filter(|frame| frame.tick != tick) {

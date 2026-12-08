@@ -4,7 +4,6 @@ use std::collections::btree_map::Entry;
 use std::ops::Range;
 use std::sync::Arc;
 
-use crate::collectors::fields::integer;
 use crate::replay::EntityReplayState;
 
 use super::{ENTITY_NAMES, PlayerIdentity, PlayerRecords, SnapshotReader};
@@ -95,7 +94,7 @@ impl TickStart {
         let names = state.string_tables.by_name(ENTITY_NAMES);
         for (player, hero) in identity.selected(manager) {
             let position = reader.position(schema, hero);
-            let team = integer(hero, schema, "m_iTeamNum");
+            let team = reader.team(schema, hero);
             let total_earned_xp = identity
                 .team_data(manager, team)
                 .and_then(|data| reader.total_earned_xp(schema, data, identity.team_slot(player)));

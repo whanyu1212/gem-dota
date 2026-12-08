@@ -1,8 +1,9 @@
 //! Courier state sampled in the order each live courier was first seen.
 
-use crate::state::entities::{Entity, EntityManager, EntityOp};
+use crate::schema::{FieldPath, SendTableSchema, SerializerId};
+use crate::state::entities::{Entity, EntityManager, EntityOp, resolve_field};
 
-use super::fields::{integer, world_position};
+use super::fields::{PositionPaths, read_integer};
 
 /// One courier's state at a sampling tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -15,11 +16,36 @@ pub struct CourierSnapshot {
     pub y: Option<f64>,
 }
 
+#[derive(Debug)]
+struct CourierPaths {
+    team: Option<FieldPath>,
+    state: Option<FieldPath>,
+    flying: Option<FieldPath>,
+    position: PositionPaths,
+}
+
+impl CourierPaths {
+    fn resolve(schema: &SendTableSchema, serializer: SerializerId) -> Self {
+        let field = |name: &str| resolve_field(schema, serializer, name);
+        Self {
+            team: field("m_iTeamNum"),
+            state: field("m_iCourierState"),
+            flying: field("m_bFlyingCourier"),
+            position: PositionPaths::resolve(schema, serializer),
+        }
+    }
+
+    fn position(&self, entity: &Entity) -> Option<(f64, f64)> {
+        self.position.read(entity)
+    }
+}
+
 /// Samples tracked couriers when a non-deletion courier callback reaches the interval.
 #[derive(Debug)]
 pub struct CourierCollector {
     interval: u32,
     last_sample: Option<u32>,
+    cached_paths: Option<(SerializerId, CourierPaths)>,
     // At most a handful of couriers. Replacing in place preserves insertion order,
     // and retaining their last state preserves inactive or silently displaced couriers.
     live: Vec<(u32, CourierSnapshot)>,
@@ -33,9 +59,15 @@ impl CourierCollector {
         Self {
             interval: sample_interval,
             last_sample: None,
+            cached_paths: None,
             live: Vec::new(),
             snapshots: Vec::new(),
         }
+    }
+
+    /// Clear cached field paths whenever a new send-table schema is installed.
+    pub fn on_schema(&mut self) {
+        self.cached_paths = None;
     }
 
     /// Observe one entity at the point its packet entry was applied.
@@ -55,14 +87,37 @@ impl CourierCollector {
         }
 
         let schema = manager.schema();
-        let (x, y) = world_position(entity, schema).unzip();
-        let snapshot = CourierSnapshot {
-            tick,
-            team: integer(entity, schema, "m_iTeamNum").unwrap_or(0),
-            state: integer(entity, schema, "m_iCourierState").unwrap_or(0),
-            flying: integer(entity, schema, "m_bFlyingCourier").unwrap_or(0) != 0,
-            x,
-            y,
+        let snapshot = if let Some(serializer) = entity.serializer {
+            let paths = match &self.cached_paths {
+                Some((id, paths)) if *id == serializer => paths,
+                _ => {
+                    self.cached_paths =
+                        Some((serializer, CourierPaths::resolve(schema, serializer)));
+                    &self
+                        .cached_paths
+                        .as_ref()
+                        .expect("just populated courier paths")
+                        .1
+                }
+            };
+            let (x, y) = paths.position(entity).unzip();
+            CourierSnapshot {
+                tick,
+                team: read_integer(entity, &paths.team).unwrap_or(0),
+                state: read_integer(entity, &paths.state).unwrap_or(0),
+                flying: read_integer(entity, &paths.flying).unwrap_or(0) != 0,
+                x,
+                y,
+            }
+        } else {
+            CourierSnapshot {
+                tick,
+                team: 0,
+                state: 0,
+                flying: false,
+                x: None,
+                y: None,
+            }
         };
         if let Some(slot) = slot {
             self.live[slot].1 = snapshot;

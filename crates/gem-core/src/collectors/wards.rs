@@ -5,13 +5,14 @@ mod identity;
 
 use std::collections::{HashMap, VecDeque};
 
+use crate::schema::{FieldPath, SendTableSchema, SerializerId};
 use crate::state::{
     combat_log::{CombatLogEntry, CombatLogType},
-    entities::{Entity, EntityManager, EntityOp},
+    entities::{Entity, EntityManager, EntityOp, resolve_field},
     string_table::StringTables,
 };
 
-use super::fields::{as_unsigned32, integer, world_position};
+use super::fields::{PositionPaths, as_unsigned32, read_integer};
 use super::visibility::HERO_PREFIX;
 use identity::WardOwners;
 
@@ -121,12 +122,37 @@ impl WardEvent {
     }
 }
 
+#[derive(Debug)]
+struct WardPaths {
+    life_state: Option<FieldPath>,
+    owner_handle: Option<FieldPath>,
+    team: Option<FieldPath>,
+    position: PositionPaths,
+}
+
+impl WardPaths {
+    fn resolve(schema: &SendTableSchema, serializer: SerializerId) -> Self {
+        let field = |name: &str| resolve_field(schema, serializer, name);
+        Self {
+            life_state: field("m_lifeState"),
+            owner_handle: field("m_hOwnerEntity"),
+            team: field("m_iTeamNum"),
+            position: PositionPaths::resolve(schema, serializer),
+        }
+    }
+
+    fn position(&self, entity: &Entity) -> Option<(f64, f64)> {
+        self.position.read(entity)
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct WardCollector {
     observations: Vec<WardObservation>,
     events: Vec<WardEvent>,
     /// The placement record for each slot whose previous life state was alive.
     active: HashMap<u32, usize>,
+    ward_paths: HashMap<SerializerId, WardPaths>,
     owners: WardOwners,
     pending: Vec<Departure>,
     deaths: [VecDeque<WardDeath>; 2],
@@ -134,6 +160,7 @@ pub(super) struct WardCollector {
 
 impl WardCollector {
     pub(super) fn on_schema(&mut self) {
+        self.ward_paths.clear();
         self.owners.on_schema();
     }
 
@@ -160,9 +187,20 @@ impl WardCollector {
             self.active.remove(&entity.index);
             return;
         }
-        let life_state = integer(entity, schema, "m_lifeState")
+        let paths = entity.serializer.map(|serializer| {
+            self.ward_paths
+                .entry(serializer)
+                .or_insert_with(|| WardPaths::resolve(schema, serializer))
+        });
+        let life_state = paths
+            .as_ref()
+            .and_then(|p| read_integer(entity, &p.life_state))
             .unwrap_or_else(|| if op.has(EntityOp::CREATED) { 0 } else { 2 });
-        let owner_handle = entity.get(schema, "m_hOwnerEntity").and_then(as_unsigned32);
+        let owner_handle = paths
+            .as_ref()
+            .and_then(|p| p.owner_handle.as_ref())
+            .and_then(|path| entity.state.get(path))
+            .and_then(as_unsigned32);
         if life_state == 0 {
             let observation = WardObservation {
                 tick,
@@ -170,8 +208,8 @@ impl WardCollector {
                 serial: entity.serial,
                 op,
                 ward_type,
-                team: integer(entity, schema, "m_iTeamNum"),
-                position: world_position(entity, schema),
+                team: paths.as_ref().and_then(|p| read_integer(entity, &p.team)),
+                position: paths.as_ref().and_then(|p| p.position(entity)),
                 owner_handle,
             };
             if !self.active.contains_key(&entity.index) {
