@@ -4,6 +4,84 @@ Runtime builds, dependencies, replay duration, patch, entity volume, and enabled
 extractors all affect parse time. This page records measured results and their
 limits; historical optimization measurements are preserved below.
 
+## v0.17.0 GCE cross-parser & throughput benchmark
+
+Measured on an ephemeral GCE `c3-standard-8` VM (`us-central1-a`, 8 vCPUs,
+Intel Xeon Platinum 8481C @ 2.70 GHz, 32 GiB RAM,
+`Linux-7.0.0-1021-gcp-x86_64-with-glibc2.39`) on `2026-12-08T15:32:06Z` using the
+reproducible [cross-parser suite](https://github.com/whanyu1212/gem-dota/tree/main/benchmarks/cross_parser)
+(`Python 3.12.16`, `rustc 1.100.1`, `go 1.26.11`, `OpenJDK 21.0.13.1`).
+
+The comparison contrasts the pre-optimization `0.16.x` baseline (`802ba5d4`)
+against the `0.17.0` release tree (`f29cb650`, combining optimized `gem-core`
+collector dispatch, Rust `gem-core::post_parse` + direct PyO3 entry
+materialization, subprocess worker pools for `parse_many_to_parquet()`, and
+columnar DataFrame builders with streaming PyArrow Parquet export).
+
+### 63-match corpus progression (`5.86 GiB`, `6,288,175,942` bytes)
+
+| Workload | `802ba5d4` (0.16.x) | `f29cb650` (0.17.0) | Speedup (Δ Wall) | Throughput | Peak RSS (MiB) |
+|---|---:|---:|---:|---:|---:|
+| `gem-parse-1w` | 297.66 s | **139.53 s** | **2.13×** (−53.1%) | 20.1 → **43.0 MiB/s** | 940.2 → **433.4** (−53.9%) |
+| `gem-core-full-1w` | 195.26 s | **118.14 s** | **1.65×** (−39.5%) | 30.7 → **50.8 MiB/s** | 178.8 → **179.0** |
+| `gem-parse-many-4w` | 109.56 s | **47.47 s** | **2.31×** (−56.7%) | 54.7 → **126.3 MiB/s** | 10,216.4 → **6,560.3** (−35.8%) |
+| `gem-parse-many-8w` | 108.01 s | **44.27 s** | **2.44×** (−59.0%) | 55.5 → **135.5 MiB/s** | 10,219.1 → **6,670.2** (−34.7%) |
+| `gem-parquet-1w` | — | **169.26 s** | — | **35.4 MiB/s** (22.3 m/m) | **744.0** |
+| `gem-parquet-4w` | 228.80 s | **44.95 s** | **5.09×** (−80.4%) | 26.2 → **133.4 MiB/s** | 2,109.1 → **1,746.2** (−17.2%) |
+| `gem-parquet-8w` | — | **38.83 s** | **4.36×** vs `1w` | **154.4 MiB/s** (97.3 m/m) | **3,150.9** |
+
+Note: `gem-parse-many-*` RSS is the parent process holding all 63 retained
+`ParsedMatch` objects; `gem-parquet-*` RSS is the aggregate worker-tree high-water
+mark (workers keep at most one replay active at a time).
+
+### Cross-parser corpus sweep (`f29cb650`, 63 matches / `5.86 GiB`)
+
+Workloads differ across engines by design: Track B engines (`gem-core-minimal`,
+`source2-demo 0.6.1`, `manta d4e46471`, `clarity 5.0.1`) decode full entity state,
+sample hero coordinates every 30 ticks, and count combat-log entries, whereas
+Track A (`gem.parse()`, `odota/parser 3ed84066`) performs full match
+extraction and `gem-parquet-*` additionally writes all Parquet tables to disk.
+(`gem-core` uses `gem`'s shipping profile `lto = "thin"`; `source2-demo` uses
+`lto = "fat"` and `codegen-units = 1`.)
+
+| Engine | Total Wall | Throughput | Matches/min | p50 | p95 | Max | Peak RSS (MiB) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `gem-core-minimal-1w` | 78.39 s | 76.5 MiB/s | 48.2 | 1.284 s | 2.127 s | 3.558 s | 129.7 |
+| `source2-demo-1w` | 43.01 s | 139.4 MiB/s | 87.9 | 0.716 s | 1.170 s | 1.878 s | 66.6 |
+| `manta-1w` | 59.34 s | 101.1 MiB/s | 63.7 | 0.987 s | 1.579 s | 2.618 s | 58.0 |
+| `clarity-warm-1w` | 80.88 s | 74.1 MiB/s | 46.7 | 1.336 s | 2.280 s | 3.572 s | 1,385.7 |
+| `gem-core-full-1w` | 118.14 s | 50.8 MiB/s | 32.0 | 1.879 s | 3.371 s | 5.252 s | 179.0 |
+| `gem-parse-1w` | 139.53 s | 43.0 MiB/s | 27.1 | 2.214 s | 3.948 s | 6.474 s | 433.4 |
+| `odota-cli-warm-1w` | 123.63 s | 48.5 MiB/s | 30.6 | 2.107 s | 3.249 s | 5.047 s | 2,872.1 |
+| `odota-http-1w+json` | 131.20 s | 45.7 MiB/s | 28.8 | 2.087 s | 3.363 s | 5.755 s | 3,584.2 |
+| `gem-parse-many-4w` | 47.47 s | 126.3 MiB/s | 79.6 | — | — | — | 6,560.3 |
+| `gem-parquet-4w` | 44.95 s | 133.4 MiB/s | 84.1 | — | — | — | 1,746.2 |
+| `odota-http-4w+json` | 40.22 s | 149.1 MiB/s | 94.0 | 2.428 s | 4.234 s | 6.920 s | 8,780.6 |
+| `gem-parse-many-8w` | 44.27 s | 135.5 MiB/s | 85.4 | — | — | — | 6,670.2 |
+| `gem-parquet-8w` | 38.83 s | 154.4 MiB/s | 97.3 | — | — | — | 3,150.9 |
+| `odota-http-8w+json` | 35.93 s | 166.9 MiB/s | 105.2 | 3.995 s | 7.321 s | 12.069 s | 12,462.2 |
+
+### Micro benchmark (5 replays, medians of 3 runs)
+
+| Engine (`f29cb650`) | `9104688846` (22.5 MiB) | `9104685080` (47.4 MiB) | `9103661042` (95.7 MiB) | `9104677065` (130.1 MiB) | `9102844753` (284.8 MiB) | Peak RSS (MiB) |
+|---|---:|---:|---:|---:|---:|---:|
+| `gem-parse-cold` | 0.626 s | 1.326 s | 2.633 s | 3.558 s | 6.420 s | 410.5 |
+| `gem-parse-warm` | 0.595 s | 1.288 s | 2.583 s | 3.481 s | 6.360 s | 420.7 |
+| `gem-core-full` | 0.531 s | 1.089 s | 2.147 s | 2.976 s | 5.171 s | 163.0 |
+| `gem-core-minimal` | 0.357 s | 0.740 s | 1.466 s | 2.002 s | 3.483 s | 97.0 |
+| `source2-demo` | 0.197 s | 0.389 s | 0.778 s | 1.078 s | 1.873 s | 52.6 |
+| `manta` | 0.273 s | 0.563 s | 1.114 s | 1.485 s | 2.626 s | 53.3 |
+| `clarity-cold` | 1.138 s | 1.523 s | 2.287 s | 2.917 s | 4.552 s | 756.8 |
+| `clarity-warm` | 0.386 s | 0.740 s | 1.496 s | 2.079 s | 3.636 s | 1,115.3 |
+| `odota-cli-cold` | 1.775 s | 2.488 s | 3.696 s | 4.653 s | 7.253 s | 1,482.2 |
+| `odota-cli-warm` | 0.626 s | 1.113 s | 2.315 s | 3.083 s | 5.510 s | 2,244.7 |
+| `odota-http-warm+json` | 0.637 s | 1.120 s | 2.183 s | 3.136 s | 5.459 s | 2,760.1 |
+
+Compared against the `802ba5d4` micro baseline, summed 5-replay medians dropped
+from `29.637 s` to `14.564 s` for `gem-parse-cold` (**−50.9%**, **2.03×**, peak
+RSS `656.4 → 410.5 MiB`) and from `30.860 s` to `14.308 s` for `gem-parse-warm`
+(**−53.6%**, **2.16×**, peak RSS `915.9 → 420.7 MiB`).
+
 ## Rust cutover
 
 The [full benchmark report](../benchmarks/2026-12-06-rust-cutover/index.md)

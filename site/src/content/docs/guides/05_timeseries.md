@@ -65,7 +65,7 @@ Core tables (always returned):
 | `match` | Single-row match metadata and final status bitmasks |
 | `player_summary` | One row per player: identity, K/D/A, final net worth/LH/DN, GPM/XPM, damage/healing totals, lane stats, damage-type split, largest hero hit, consumed Aghanim's/Moon Shard flags |
 | `player_timeseries` | Per-player sampled state: `tick`, `gold`, `total_earned_gold`, `total_earned_xp`, `net_worth`, `lh`, `dn`, `xp`, and the hero's `hp`, `max_hp`, `mana`, `max_mana` |
-| `players_minute` | Per-player series resampled to one row per game minute, with `game_time_s` / `minute` join keys |
+| `players_minute` | Per-player series resampled to one row per game minute, with `game_time_s` / `minute` join keys and counter-backed `hero_damage`, `tower_damage`, and `camps_stacked` |
 | `player_breakdowns` | Long-form per-player dict stats: `(player_id, stat, key, subkey, value)` |
 | `positions` | Per-player world `(x, y)` positions over time |
 | `radiant_advantage` | Radiant gold/XP advantage per minute, with `game_time_s` / `minute` join keys |
@@ -85,6 +85,7 @@ Core tables (always returned):
 | `vision_modifiers` | Vision-granting modifier lifecycles; `evidence_gaps` is `";"`-joined |
 | `vision_modifier_pairing_issues` | Modifier add/remove pairing diagnostics |
 | `player_kills_log` | Per-player kill log rows |
+| `player_assists_log` | Per-player assist log rows (tick-paired from `m_iAssists` + `m_iDeaths`) |
 | `player_purchase_log` | Per-player purchase log rows |
 | `player_runes_log` | Per-player rune pickup log rows |
 | `player_buyback_log` | Per-player buyback log rows |

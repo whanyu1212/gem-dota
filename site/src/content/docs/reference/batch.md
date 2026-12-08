@@ -1,11 +1,11 @@
 # Batch Processing
 
 `parse_many()` runs the Rust engine on worker threads and releases the GIL
-during replay ingestion. `parse_many_to_parquet()` runs each replay's parse and
-Parquet export inside dedicated worker subprocesses when `workers > 1`
-(breaking the Python GIL wall across assembly and DataFrame construction), and
-executes in-process when `workers == 1`. Both work from stdin and from scripts
-without a `__main__` guard.
+during replay ingestion and post-parse assembly. `parse_many_to_parquet()` runs
+each replay's parse and Parquet export inside dedicated worker subprocesses when
+`workers > 1` (breaking the Python GIL wall across PyO3 model materialization
+and DataFrame/Parquet construction), and executes in-process when `workers == 1`.
+Both work from stdin and from scripts without a `__main__` guard.
 
 ::: info Memory
 `parse_many_to_parquet` writes and discards each replay immediately, keeping memory

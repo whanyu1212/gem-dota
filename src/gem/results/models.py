@@ -946,8 +946,6 @@ class ParsedPlayer:
     lh_t_min: list[int] = field(default_factory=list)
     dn_t_min: list[int] = field(default_factory=list)
     xp_t_min: list[int] = field(default_factory=list)
-    tower_damage_t_min: list[int] = field(default_factory=list)
-    camps_stacked_t_min: list[int] = field(default_factory=list)
     total_hero_damage_t_min: list[int] = field(default_factory=list)
     total_hero_healing_t_min: list[int] = field(default_factory=list)
     total_deaths_t_min: list[int] = field(default_factory=list)
@@ -1061,6 +1059,8 @@ class ParsedPlayer:
     mana_t: list[float] = field(default_factory=list)
     max_mana_t: list[float] = field(default_factory=list)
     assists_log: list[AssistLogEntry] = field(default_factory=list)
+    tower_damage_t_min: list[int] = field(default_factory=list)
+    camps_stacked_t_min: list[int] = field(default_factory=list)
     # Internal provenance for values copied from CMsgDOTAMatch. The serializer
     # omits this implementation detail from the public ParsedPlayer shape.
     _match_details_fields: set[str] = field(

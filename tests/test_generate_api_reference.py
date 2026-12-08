@@ -44,3 +44,16 @@ def test_main_writes_to_the_given_folder(tmp_path: Path, capsys) -> None:
     assert gen.main(["--reference-dir", str(tmp_path)]) == 0
     assert "## Generated API" in (tmp_path / "dataframes.md").read_text(encoding="utf-8")
     assert "Generated 1 reference pages" in capsys.readouterr().out
+
+
+def test_includes_inherited_snapshot_methods_for_player_extractor(tmp_path: Path) -> None:
+    extractors_dir = tmp_path / "extractors"
+    extractors_dir.mkdir()
+    players_page = extractors_dir / "players.md"
+    players_page.write_text("# Players Extractor\n", encoding="utf-8")
+    gen.generate(tmp_path)
+    text = players_page.read_text(encoding="utf-8")
+    assert "class PlayerExtractor\n" in text
+    assert "##### `time_series`" in text
+    assert "##### `minute_time_series`" in text
+    assert "src/gem/extractors/_snapshots.py#" in text
