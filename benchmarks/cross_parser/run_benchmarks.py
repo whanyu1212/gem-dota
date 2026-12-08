@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import gc
+import hashlib
 import http.client
 import json
 import os
@@ -977,6 +978,33 @@ def upload_results(out_dir: Path, bucket: str, gem_sha: str) -> str:
     return dest_uri
 
 
+def _provenance_matches(
+    out_dir: Path,
+    env_info: dict[str, Any],
+    manifest_bytes: bytes,
+) -> bool:
+    """Return True only when prior results in out_dir share the exact build and corpus."""
+    prev_env_path = out_dir / "env.json"
+    prev_manifest_path = out_dir / "staged_manifest.json"
+    if not (prev_env_path.exists() and prev_manifest_path.exists()):
+        return False
+    try:
+        prev_env = json.loads(prev_env_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    prev_build = prev_env.get("build_manifest")
+    curr_build = env_info.get("build_manifest")
+    if not prev_build or prev_build != curr_build:
+        return False
+    if prev_env.get("hostname") != env_info.get("hostname") or prev_env.get(
+        "platform"
+    ) != env_info.get("platform"):
+        return False
+    prev_hash = hashlib.sha256(prev_manifest_path.read_bytes()).hexdigest()
+    curr_hash = hashlib.sha256(manifest_bytes).hexdigest()
+    return prev_hash == curr_hash
+
+
 def main() -> int:
     if len(sys.argv) > 1 and sys.argv[1] == "--gem-worker":
         return _gem_worker_main(sys.argv[2:])
@@ -1004,25 +1032,44 @@ def main() -> int:
     if not (args.smoke or args.micro or args.corpus):
         parser.error("Specify at least one of --smoke, --micro, or --corpus")
 
-    manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+    manifest_bytes = args.manifest.read_bytes()
+    manifest = json.loads(manifest_bytes.decode("utf-8"))
     matches: list[dict[str, Any]] = manifest["matches"]
     if not matches:
         raise RuntimeError(f"No matches found in {args.manifest}")
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     env_info = collect_env_info(args.work_dir)
-    (args.out_dir / "env.json").write_text(json.dumps(env_info, indent=2) + "\n", encoding="utf-8")
-    shutil.copy2(args.manifest, args.out_dir / "staged_manifest.json")
+    reuse_prior = _provenance_matches(args.out_dir, env_info, manifest_bytes)
 
     smoke_path = args.out_dir / "smoke.json"
     micro_path = args.out_dir / "micro_runs.json"
     corpus_path = args.out_dir / "corpus_runs.json"
 
-    smoke_res = json.loads(smoke_path.read_text(encoding="utf-8")) if smoke_path.exists() else None
-    micro_res = json.loads(micro_path.read_text(encoding="utf-8")) if micro_path.exists() else None
-    corpus_res = (
-        json.loads(corpus_path.read_text(encoding="utf-8")) if corpus_path.exists() else None
-    )
+    if reuse_prior:
+        smoke_res = (
+            json.loads(smoke_path.read_text(encoding="utf-8")) if smoke_path.exists() else None
+        )
+        micro_res = (
+            json.loads(micro_path.read_text(encoding="utf-8")) if micro_path.exists() else None
+        )
+        corpus_res = (
+            json.loads(corpus_path.read_text(encoding="utf-8")) if corpus_path.exists() else None
+        )
+    else:
+        for stale in (smoke_path, micro_path, corpus_path):
+            if stale.exists():
+                print(
+                    f"Clearing stale {stale.name} (build or corpus provenance changed)",
+                    flush=True,
+                )
+                stale.unlink()
+        smoke_res = None
+        micro_res = None
+        corpus_res = None
+
+    (args.out_dir / "env.json").write_text(json.dumps(env_info, indent=2) + "\n", encoding="utf-8")
+    (args.out_dir / "staged_manifest.json").write_bytes(manifest_bytes)
 
     if args.smoke:
         smallest = min(matches, key=lambda m: m["dem_size_bytes"])
