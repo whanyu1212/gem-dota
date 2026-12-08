@@ -1,0 +1,17 @@
+[workspace]
+
+[package]
+name = "source2-demo-bench"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+source2-demo = { version = "0.6", features = ["dota"] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "symbols"

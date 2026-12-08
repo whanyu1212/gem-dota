@@ -1,0 +1,14 @@
+[workspace]
+
+[package]
+name = "gem-core-bench"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+gem-core = { path = "../../../../crates/gem-core" }
+
+[profile.release]
+strip = "symbols"
+lto = "thin"
