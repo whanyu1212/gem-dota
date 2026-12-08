@@ -92,6 +92,21 @@ impl PlayerCollector {
         self.scoreboard.on_schema(schema);
     }
 
+    #[inline]
+    pub(super) fn observe_start_or_displace(
+        &mut self,
+        state: EntityReplayState<'_>,
+        entity: &Entity,
+        displaced: Option<Box<Entity>>,
+    ) {
+        if let Some(displaced) = displaced {
+            self.identity.displace(entity, displaced);
+        }
+        if self.sampling.observe_start(state) {
+            self.sample(state, SampleKind::Minute);
+        }
+    }
+
     pub(super) fn on_entity(
         &mut self,
         state: EntityReplayState<'_>,

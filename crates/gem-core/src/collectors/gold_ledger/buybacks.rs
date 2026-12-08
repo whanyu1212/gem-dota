@@ -47,6 +47,12 @@ impl BuybackTracker {
         self.filter = Some(EntityFieldFilter::compile(schema, &watched[..1], &watched));
     }
 
+    pub(super) fn matches_serializer(&self, serializer: SerializerId) -> bool {
+        self.filter
+            .as_ref()
+            .is_some_and(|filter| filter.matches_serializer(serializer))
+    }
+
     pub(super) fn on_entity(
         &mut self,
         tick: u32,

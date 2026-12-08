@@ -7,7 +7,7 @@ fn team_frame(collector: &mut GoldLedgerCollector, tick: u32, gold: i64) {
         required: [gold; 19],
         optional: [None; 4],
     });
-    collector.teams[0].observe(tick, values, collector.last_emitted_s.is_none());
+    collector.teams[0].observe(None, tick, values, collector.last_emitted_s.is_none());
 }
 
 #[test]
@@ -306,7 +306,7 @@ fn waits_for_mapped_teams() {
     replay.clock.game_time_s = Some(0);
     collector.on_tick_start(&replay, 101);
     assert!(collector.intervals.is_empty());
-    collector.teams[1].observe(12, FrameValues::default(), true);
+    collector.teams[1].observe(None, 12, FrameValues::default(), true);
     replay.tick = 13;
     replay.clock.game_time_s = Some(1);
     collector.on_tick_start(&replay, 102);
@@ -525,4 +525,67 @@ fn samples_minute_counter_series_and_rounds_half_up() {
         ),
         (Some(3), None, None)
     );
+}
+
+#[test]
+fn team_touch_gating_respects_entity_identity() {
+    use crate::binary::BitReader;
+    use crate::schema::FieldReader;
+    use crate::schema::FieldValue::Signed;
+
+    let manager = EntityManager::new(schema());
+    let schema = manager.schema();
+    let mut collector = GoldLedgerCollector::default();
+    let mut team = entity(schema, RADIANT);
+    set(&mut team, &[0, 0, 4], Signed(100));
+    collector.on_entity(1, &manager, &team, EntityOp::CREATED);
+    assert_eq!(collector.teams[0].values(false).unwrap()[0].gold, 100);
+
+    // Same entity with an empty delta touches cached values and shifts `previous` pre-horn.
+    set(&mut team, &[0, 0, 4], Signed(200));
+    let mut reader = BitReader::new(&[0x01]); // Finish immediately -> empty updated_paths
+    FieldReader::new()
+        .read_fields(
+            &mut reader,
+            schema,
+            team.serializer.unwrap(),
+            &mut team.state,
+        )
+        .unwrap();
+    assert_eq!(team.state.updated_paths(), Some(&[][..]));
+    collector.on_entity(2, &manager, &team, EntityOp::UPDATED);
+    assert_eq!(collector.teams[0].values(false).unwrap()[0].gold, 100);
+    assert_eq!(collector.teams[0].values(true).unwrap()[0].gold, 100);
+
+    // A different entity identity must bypass `touch` and re-read state.
+    let mut replacement = entity(schema, RADIANT);
+    replacement.serial += 1;
+    set(&mut replacement, &[0, 0, 4], Signed(250));
+    let mut reader = BitReader::new(&[0x01]);
+    FieldReader::new()
+        .read_fields(
+            &mut reader,
+            schema,
+            replacement.serializer.unwrap(),
+            &mut replacement.state,
+        )
+        .unwrap();
+    collector.on_entity(3, &manager, &replacement, EntityOp::UPDATED);
+    assert_eq!(collector.teams[0].values(false).unwrap()[0].gold, 250);
+    assert_eq!(collector.teams[0].values(true).unwrap()[0].gold, 100);
+
+    // Schema reset invalidates `last_entity` so a subsequent empty delta re-reads.
+    collector.on_schema(schema);
+    set(&mut replacement, &[0, 0, 4], Signed(325));
+    let mut reader = BitReader::new(&[0x01]);
+    FieldReader::new()
+        .read_fields(
+            &mut reader,
+            schema,
+            replacement.serializer.unwrap(),
+            &mut replacement.state,
+        )
+        .unwrap();
+    collector.on_entity(4, &manager, &replacement, EntityOp::UPDATED);
+    assert_eq!(collector.teams[0].values(false).unwrap()[0].gold, 325);
 }

@@ -442,3 +442,101 @@ fn preserves_partial_resource_slots() {
     assert_eq!((players.resource_index(0), players.team_slot(0)), (1, 2));
     assert_eq!((players.resource_index(9), players.team_slot(9)), (10, 0));
 }
+
+#[test]
+fn word_diff_only_emits_flipped_slots() {
+    let mut r = replay();
+    let mut c = VisibilityCollector::default();
+    c.on_schema(r.entity_manager.as_ref().unwrap().schema());
+
+    let mut npc_a = entity(&r, "OddNpc", 1, 1);
+    set(&mut npc_a, &[1], 2);
+    let mut npc_b = entity(&r, "OddNpc", 2, 1);
+    set(&mut npc_b, &[1], 3);
+    let mut radiant = entity(&r, "CDOTA_DataRadiant", 200, 1);
+    set(&mut radiant, &[0, 0], 1 << 1);
+
+    r.tick = 10;
+    send(&mut c, &r, &npc_a, EntityOp::CREATED_ENTERED);
+    send(&mut c, &r, &npc_b, EntityOp::CREATED_ENTERED);
+    send(&mut c, &r, &radiant, EntityOp::CREATED_ENTERED);
+    c.on_packet_end(&r);
+
+    // Flip only bit 2 (npc_b); bit 1 (npc_a) stays visible.
+    r.tick = 20;
+    set(&mut radiant, &[0, 0], (1 << 1) | (1 << 2));
+    send(&mut c, &r, &radiant, EntityOp::UPDATED);
+    c.on_packet_end(&r);
+
+    let events: Vec<_> = c
+        .finish()
+        .entity_events
+        .into_iter()
+        .map(|e| (e.tick, e.entity_index, e.radiant_state))
+        .collect();
+    assert_eq!(
+        events,
+        [
+            (10, 1, VisibilityState::Visible),
+            (10, 2, VisibilityState::Hidden),
+            (20, 2, VisibilityState::Visible),
+        ]
+    );
+}
+
+#[test]
+fn controller_unrelated_update_reports_unchanged() {
+    let r = replay();
+    let schema = r.entity_manager.as_ref().unwrap().schema();
+    let mut players = CanonicalHeroes::default();
+    players.on_schema(schema);
+
+    let mut ctrl = entity(&r, "CDOTAPlayerController", 5, 1);
+    set(&mut ctrl, &[0], 3);
+    set(&mut ctrl, &[2], (1 << 14) | 42);
+    let (slot, changed) = players.observe_controller(schema, &ctrl, EntityOp::CREATED_ENTERED);
+    assert_eq!((slot, changed), (Some(3), true));
+
+    // Same values on a plain update should report unchanged while preserving the cached slot.
+    let (slot, changed) = players.observe_controller(schema, &ctrl, EntityOp::UPDATED);
+    assert_eq!((slot, changed), (Some(3), false));
+
+    // Updating m_hAssignedHero marks the binding changed.
+    set(&mut ctrl, &[2], (1 << 14) | 99);
+    let (slot, changed) = players.observe_controller(schema, &ctrl, EntityOp::UPDATED);
+    assert_eq!((slot, changed), (Some(3), true));
+    assert_eq!(players.handle(3), Some((1 << 14) | 99));
+
+    // Another controller taking over slot 3 must allow the original controller to reclaim it.
+    let mut other = entity(&r, "CDOTAPlayerController", 6, 1);
+    set(&mut other, &[0], 3);
+    set(&mut other, &[2], (1 << 14) | 77);
+    assert_eq!(
+        players.observe_controller(schema, &other, EntityOp::CREATED_ENTERED),
+        (Some(3), true)
+    );
+    assert_eq!(players.handle(3), Some((1 << 14) | 77));
+
+    // Even an unrelated update (empty updated_paths) reclaims slot 3 because `other` owns it.
+    let mut reader = BitReader::new(&[0x01]); // Finish immediately -> empty updated_paths
+    FieldReader::new()
+        .read_fields(
+            &mut reader,
+            schema,
+            ctrl.serializer.unwrap(),
+            &mut ctrl.state,
+        )
+        .unwrap();
+    assert_eq!(ctrl.state.updated_paths(), Some(&[][..]));
+    assert_eq!(
+        players.observe_controller(schema, &ctrl, EntityOp::UPDATED),
+        (Some(3), true)
+    );
+    assert_eq!(players.handle(3), Some((1 << 14) | 99));
+
+    // Now that `ctrl` owns slot 3 again, an empty updated_paths update hits the fast path.
+    assert_eq!(
+        players.observe_controller(schema, &ctrl, EntityOp::UPDATED),
+        (Some(3), false)
+    );
+}

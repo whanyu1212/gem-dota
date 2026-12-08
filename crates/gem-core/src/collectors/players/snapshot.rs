@@ -243,6 +243,10 @@ impl SnapshotReader {
         read_integer(hero, &self.hero_paths(schema, hero).life_state)
     }
 
+    pub(super) fn team(&mut self, schema: &SendTableSchema, hero: &Entity) -> Option<i64> {
+        read_integer(hero, &self.hero_paths(schema, hero).team)
+    }
+
     pub(super) fn hero_name(
         &mut self,
         schema: &SendTableSchema,

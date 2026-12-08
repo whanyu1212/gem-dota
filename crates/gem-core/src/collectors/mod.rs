@@ -90,6 +90,18 @@ pub struct MatchCollectorRecords {
     pub players: PlayerRecords,
 }
 
+const MASK_DRAFT: u16 = 1 << 0;
+const MASK_COURIER: u16 = 1 << 1;
+const MASK_RUNE: u16 = 1 << 2;
+const MASK_GOLD_LEDGER: u16 = 1 << 3;
+const MASK_OBJECTIVES: u16 = 1 << 4;
+const MASK_VISIBILITY: u16 = 1 << 5;
+const MASK_NEUTRAL_CAMPS: u16 = 1 << 6;
+const MASK_WARDS: u16 = 1 << 7;
+const MASK_HERO: u16 = 1 << 8;
+const MASK_PLAYERS: u16 = 1 << 9;
+const MASK_ALL: u16 = (1 << 10) - 1;
+
 /// Collects match records from entity, combat log, and chat callbacks in one replay.
 pub struct EntityCollectors {
     draft: DraftCollector,
@@ -101,6 +113,8 @@ pub struct EntityCollectors {
     objectives: ObjectiveCollector,
     visibility: VisibilityCollector,
     players: PlayerCollector,
+    /// Per-serializer bitmask built in `on_schema` to skip uninterested collectors.
+    dispatch: Vec<u16>,
 }
 
 impl EntityCollectors {
@@ -116,6 +130,7 @@ impl EntityCollectors {
             objectives: ObjectiveCollector::default(),
             visibility: VisibilityCollector::default(),
             players: PlayerCollector::default(),
+            dispatch: Vec::new(),
         }
     }
 
@@ -196,29 +211,106 @@ impl EntityCollectors {
         }
     }
 
+    #[inline]
+    fn entity_mask(&self, entity: &Entity) -> u16 {
+        entity
+            .serializer
+            .and_then(|id| self.dispatch.get(id.index()).copied())
+            .unwrap_or(MASK_ALL)
+    }
+
+    fn build_dispatch(&mut self, schema: &SendTableSchema) {
+        self.dispatch.clear();
+        self.dispatch.resize(schema.serializers().len(), 0);
+        for &id in schema.roots() {
+            let name = schema.serializers()[id.index()].name.as_ref();
+            let mut mask = 0u16;
+            match name {
+                "CDOTAGamerulesProxy" => mask |= MASK_DRAFT | MASK_PLAYERS,
+                "CDOTA_PlayerResource" => {
+                    mask |= MASK_DRAFT | MASK_GOLD_LEDGER | MASK_VISIBILITY | MASK_PLAYERS;
+                }
+                "CDOTAPlayerController" => mask |= MASK_VISIBILITY | MASK_PLAYERS,
+                "CDOTA_DataRadiant" | "CDOTADataRadiant" | "CDOTA_DataDire" | "CDOTADataDire" => {
+                    mask |= MASK_GOLD_LEDGER | MASK_VISIBILITY | MASK_PLAYERS;
+                }
+                "CDOTA_Item_Rune" => mask |= MASK_RUNE,
+                "CDOTA_Unit_Roshans_Banner"
+                | "CDOTA_Unit_Miniboss"
+                | "CDOTA_Item_Aegis"
+                | "CDOTA_Item_Cheese"
+                | "CDOTA_Item_RefresherOrb_Shard"
+                | "CDOTA_Item_Roshans_Banner" => mask |= MASK_OBJECTIVES,
+                "CDOTA_NPC_Observer_Ward" | "CDOTA_NPC_Observer_Ward_TrueSight" => {
+                    mask |= MASK_WARDS;
+                }
+                "CDOTA_NeutralSpawner" => mask |= MASK_NEUTRAL_CAMPS,
+                _ => {}
+            }
+            if name.starts_with("CDOTA_Unit_Courier") {
+                mask |= MASK_COURIER;
+            }
+            if name.starts_with(visibility::HERO_PREFIX) {
+                mask |= MASK_HERO | MASK_WARDS | MASK_PLAYERS;
+            }
+            if self.gold_ledger.matches_buyback_serializer(id) {
+                mask |= MASK_GOLD_LEDGER;
+            }
+            if self.visibility.is_npc_serializer(id) {
+                mask |= MASK_VISIBILITY;
+            }
+            if self
+                .neutral_camps
+                .as_ref()
+                .is_some_and(|nc| nc.matches_serializer(id))
+            {
+                mask |= MASK_NEUTRAL_CAMPS;
+            }
+            self.dispatch[id.index()] = mask;
+        }
+    }
+
     fn collect_entity(
         &mut self,
+        mask: u16,
         tick: u32,
         clock: &GameClockTracker,
         manager: &EntityManager,
         entity: &Entity,
         op: EntityOp,
     ) {
-        self.draft
-            .on_entity(tick, clock.clock.game_start_tick, manager, entity, op);
-        self.courier.on_entity(tick, manager, entity, op);
-        self.runes.on_entity(tick, manager, entity, op);
-        self.gold_ledger.on_entity(tick, manager, entity, op);
-        self.objectives.on_entity(tick, manager, entity, op);
-        self.visibility.on_entity(tick, manager, entity, op);
-        if let Some(neutral_camps) = &mut self.neutral_camps {
-            neutral_camps.on_entity(tick, manager.schema(), entity, op);
+        if mask & MASK_DRAFT != 0 {
+            self.draft
+                .on_entity(tick, clock.clock.game_start_tick, manager, entity, op);
+        }
+        if mask & MASK_COURIER != 0 {
+            self.courier.on_entity(tick, manager, entity, op);
+        }
+        if mask & MASK_RUNE != 0 {
+            self.runes.on_entity(tick, manager, entity, op);
+        }
+        if mask & MASK_GOLD_LEDGER != 0 {
+            self.gold_ledger.on_entity(tick, manager, entity, op);
+        } else if op.has(EntityOp::CREATED) {
+            self.gold_ledger.clear_resource_if_at(entity.index);
+        }
+        if mask & MASK_OBJECTIVES != 0 {
+            self.objectives.on_entity(tick, manager, entity, op);
+        }
+        if mask & MASK_VISIBILITY != 0 {
+            self.visibility.on_entity(tick, manager, entity, op);
+        }
+        if mask & MASK_NEUTRAL_CAMPS != 0 {
+            if let Some(neutral_camps) = &mut self.neutral_camps {
+                neutral_camps.on_entity(tick, manager.schema(), entity, op);
+            }
         }
     }
 }
 
 impl ReplayObserver for EntityCollectors {
     fn on_schema(&mut self, schema: &SendTableSchema) {
+        self.courier.on_schema();
         self.wards.on_schema();
         self.draft.on_schema(schema);
         self.gold_ledger.on_schema(schema);
@@ -228,6 +320,7 @@ impl ReplayObserver for EntityCollectors {
         if let Some(neutral_camps) = &mut self.neutral_camps {
             neutral_camps.on_schema(schema);
         }
+        self.build_dispatch(schema);
     }
 
     fn on_entity_in_replay(
@@ -237,15 +330,26 @@ impl ReplayObserver for EntityCollectors {
         op: EntityOp,
         displaced: Option<Box<Entity>>,
     ) {
-        self.collect_entity(state.tick, state.clock, state.manager, entity, op);
-        self.wards.on_entity(
-            state.tick,
-            state.manager,
-            Some(state.string_tables),
-            entity,
-            op,
-        );
-        if entity.class_name.starts_with(visibility::HERO_PREFIX) {
+        let mask = self.entity_mask(entity);
+        if mask == 0 {
+            if op.has(EntityOp::CREATED) {
+                self.gold_ledger.clear_resource_if_at(entity.index);
+            }
+            self.players
+                .observe_start_or_displace(state, entity, displaced);
+            return;
+        }
+        self.collect_entity(mask, state.tick, state.clock, state.manager, entity, op);
+        if mask & MASK_WARDS != 0 {
+            self.wards.on_entity(
+                state.tick,
+                state.manager,
+                Some(state.string_tables),
+                entity,
+                op,
+            );
+        }
+        if mask & MASK_HERO != 0 && entity.class_name.starts_with(visibility::HERO_PREFIX) {
             self.gold_ledger.on_hero_entity(
                 state.manager.schema(),
                 state.string_tables.by_name("EntityNames"),
@@ -253,7 +357,12 @@ impl ReplayObserver for EntityCollectors {
                 op,
             );
         }
-        self.players.on_entity(state, entity, op, displaced);
+        if mask & MASK_PLAYERS != 0 {
+            self.players.on_entity(state, entity, op, displaced);
+        } else {
+            self.players
+                .observe_start_or_displace(state, entity, displaced);
+        }
     }
 
     fn on_entity_with_state(
@@ -264,8 +373,17 @@ impl ReplayObserver for EntityCollectors {
         entity: &Entity,
         op: EntityOp,
     ) {
-        self.collect_entity(tick, clock, manager, entity, op);
-        self.wards.on_entity(tick, manager, None, entity, op);
+        let mask = self.entity_mask(entity);
+        if mask == 0 {
+            if op.has(EntityOp::CREATED) {
+                self.gold_ledger.clear_resource_if_at(entity.index);
+            }
+            return;
+        }
+        self.collect_entity(mask, tick, clock, manager, entity, op);
+        if mask & MASK_WARDS != 0 {
+            self.wards.on_entity(tick, manager, None, entity, op);
+        }
     }
 
     fn on_tick_start(&mut self, replay: &Replay, net_tick: u32) {

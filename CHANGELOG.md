@@ -40,6 +40,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Native collector dispatch and hot-path optimizations**: precompute
+  per-serializer collector dispatch masks and flat `Vec` lookup tables in
+  `gem-core`, cache resolved `FieldPath`s in the courier, ward, and visibility
+  controller collectors, replace heap-allocated visibility word sets with
+  stack bitsets and XOR bit-diff emission, gate `m_vecDataTeam` re-reads on
+  modified root paths, and inline `FieldPath` equality/hashing — cutting full
+  native collector overhead by ~76% and end-to-end `gem.parse()` wall time by
+  ~23–30% with byte-identical output.
+
 - **Landing page copy and favicon cache-busting**: tightened wording across the
   Astro docs home page (hero lede/facts rail, chapter intros, Figure 1–3
   captions and camp legend, recipe cards, and Chapter 04 start cards) and
