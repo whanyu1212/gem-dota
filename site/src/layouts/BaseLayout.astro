@@ -8,6 +8,7 @@ import "../styles/tokens.css";
 import "../styles/base.css";
 import "../styles/search.css";
 import TopBar from "../components/TopBar.astro";
+import { FAVICON_HASH } from "../lib/docs";
 import type { Section } from "../nav";
 
 /** A VitePress-style frontmatter `head` entry, e.g. ["meta", { "http-equiv": "refresh", content: "0; url=…" }]. */
@@ -47,7 +48,7 @@ const ogImageUrl = new URL(`${base}/gem-readme-banner-wordmark-subtitle-spaced.p
     <meta name="twitter:title" content={ogTitle} />
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={ogImageUrl} />
-    <link rel="icon" type="image/svg+xml" href={`${base}/favicon.svg`} />
+    <link rel="icon" type="image/svg+xml" href={`${base}/favicon.svg?v=${FAVICON_HASH}`} />
     {extraHead.map(([tag, attrs]) => (tag === "meta" ? <meta {...attrs} /> : <link {...attrs} />))}
     <script is:inline>
       // Apply a theme the reader chose before the page paints. With no choice,

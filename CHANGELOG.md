@@ -40,6 +40,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Landing page copy and favicon cache-busting**: tightened wording across the
+  Astro docs home page (hero lede/facts rail, chapter intros, Figure 1–3
+  captions and camp legend, recipe cards, and Chapter 04 start cards) and
+  appended a build-time SHA-256 query parameter (`FAVICON_HASH`) to the favicon
+  link in `site/src/layouts/BaseLayout.astro`.
+
 - **Logo and README banner**: replaced the glossy hexagonal logo (`site/public/logo.svg`
   and `site/public/favicon.svg`) with the flat-faceted Luminous River-Cut Prism mark,
   and regenerated the README banner (`site/public/gem-readme-banner-wordmark-subtitle-spaced.png`)

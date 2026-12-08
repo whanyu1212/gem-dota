@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { getCollection, type CollectionEntry } from "astro:content";
@@ -73,6 +74,12 @@ export function lastUpdated(entry: DocEntry): string | undefined {
 /** The package version from pyproject.toml. */
 export const VERSION =
   /^version\s*=\s*"([^"]+)"/m.exec(readFileSync(resolve(repoRoot, "pyproject.toml"), "utf8"))?.[1] ?? "";
+
+/** Short content hash of public/favicon.svg for cache-busting the tab icon. */
+export const FAVICON_HASH = createHash("sha256")
+  .update(readFileSync(resolve(siteRoot, "public/favicon.svg")))
+  .digest("hex")
+  .slice(0, 8);
 
 const PUBLIC_API_ORDER = [
   "reference/api",

@@ -25,7 +25,7 @@ export function damageStrip(): string {
     `<p class="strip-label">Damage per second` +
     `<span><i class="strip-key strip-key--radiant" aria-hidden="true"></i>Radiant above</span>` +
     `<span><i class="strip-key strip-key--dire" aria-hidden="true"></i>Dire below</span>` +
-    `<span class="strip-hint">Drag, or click a ✕ or ↺, to pick a stretch</span>` +
+    `<span class="strip-hint">Drag, or click a ✕ or ↺, to loop a stretch</span>` +
     `</p>` +
     `<svg viewBox="0 0 1000 64" preserveAspectRatio="none" aria-hidden="true"></svg>` +
     `<input type="range" min="0" step="0.1" aria-label="Fight time" data-scrub>` +

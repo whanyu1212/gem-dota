@@ -49,8 +49,9 @@ const gold = (n: number) => n.toLocaleString("en-US");
 const winner = fight.winner === "radiant" ? "Radiant" : fight.winner === "dire" ? "Dire" : null;
 const { radiant, dire } = fight.totals;
 const footer =
-  `${winner ? `${winner} had more kills.` : "Kills were even."} In the fight's window the heroes near it earned: ` +
-  `Radiant ${gold(radiant.gold)} gold and ${gold(radiant.xp)} XP, Dire ${gold(dire.gold)} gold and ${gold(dire.xp)} XP.`;
+  `${winner ? `${winner} had more kills.` : "Kills were even."} During the fight, nearby heroes earned ` +
+  `${gold(radiant.gold)} gold and ${gold(radiant.xp)} XP for Radiant, and ` +
+  `${gold(dire.gold)} gold and ${gold(dire.xp)} XP for Dire.`;
 const view = { box: fight.box, px, icons };
 ---
 
@@ -87,10 +88,10 @@ const view = { box: fight.box, px, icons };
     <Fragment set:html={damageStrip()} />
     <Fragment set:html={fightLegend()} />
     <figcaption id="fight-caption">
-      <b>Figure 3.</b> The match's biggest fight, {fight.start}–{fight.end}<span data-caption-static>: each hero,
-      ringed in its team's colour, where it was at the last death, and ✕ where each hero died.</span><span
-      data-caption-live hidden>, played back at 2×. Click a hero to follow it, or drag the timeline to loop a stretch;
-      positions, HP and mana are read on every replay packet (15 Hz), and casts, damage and deaths come from the combat
+      <b>Figure 3.</b> The match's biggest fight, {fight.start}–{fight.end}<span data-caption-static>: each hero
+      (ringed by team color) at the moment of the last death, with ✕ marking every death.</span><span
+      data-caption-live hidden>. Click a hero to follow it, or drag the timeline to loop a stretch.
+      Positions, HP, and mana come from every replay packet (15 Hz); casts, damage, and deaths come from the combat
       log to the tick.</span>
     </figcaption>
   </figure>
