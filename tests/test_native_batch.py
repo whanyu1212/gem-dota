@@ -159,3 +159,118 @@ def test_runs_without_main_guard(native_schema, tmp_path, mode):
     )
 
     assert result.returncode == 0, result.stderr
+
+
+def test_subprocess_duplicate_stems_roundtrip(native_batch, tmp_path):
+    pytest.importorskip("pyarrow")
+    dir_a = tmp_path / "a"
+    dir_b = tmp_path / "b"
+    dir_c = tmp_path / "c"
+    for d in (dir_a, dir_b, dir_c):
+        d.mkdir()
+    first = dir_a / "dup.dem"
+    second = dir_b / "dup.dem"
+    other = dir_c / "other.dem"
+    for target in (first, second, other):
+        target.write_bytes(_TRUNCATED.read_bytes())
+
+    expected = gem.to_parquet(gem.parse(_TRUNCATED), tmp_path / "expected")
+    written = gem.parse_many_to_parquet(
+        [first, second, other],
+        tmp_path / "out",
+        workers=2,
+        progress=False,
+    )
+    assert {p.parent.name for p in written} == {"dup", "other"}
+    assert len(written) == 3 * len(expected)
+    for stem in ("dup", "other"):
+        for ref in expected:
+            pd.testing.assert_frame_equal(
+                pd.read_parquet(tmp_path / "out" / stem / ref.name),
+                pd.read_parquet(ref),
+            )
+
+
+def test_subprocess_export_error_propagates(native_batch, tmp_path):
+    pytest.importorskip("pyarrow")
+    blocker = tmp_path / "not_a_dir"
+    blocker.write_text("file blocking output directory")
+    r1 = tmp_path / "one.dem"
+    r2 = tmp_path / "two.dem"
+    r1.write_bytes(b"bad replay")
+    r2.write_bytes(b"bad replay")
+
+    with pytest.raises(OSError):
+        gem.parse_many_to_parquet([r1, r2], blocker, workers=2, progress=False)
+
+
+def test_subprocess_worker_recycling_and_cleanup(native_batch, tmp_path):
+    pytest.importorskip("pyarrow")
+    from gem.replays.batch import _SubprocessParquetPool
+
+    replays = []
+    for name in ("one", "two", "three"):
+        p = tmp_path / f"{name}.dem"
+        p.write_bytes(b"bad replay")
+        replays.append(p)
+
+    pool = _SubprocessParquetPool(
+        2,
+        output_dir=tmp_path / "out",
+        include=(),
+        index=False,
+        max_tasks_per_child=1,
+    )
+    pids: set[int] = set()
+    procs = []
+    try:
+        pool.submit(replays[0])
+        pool.submit(replays[1])
+        for worker in pool._workers:
+            pids.add(worker.proc.pid)
+            procs.append(worker.proc)
+
+        done_paths: list[Path] = []
+        while len(done_paths) < 2:
+            for path, written in pool.wait_completed(timeout=30.0):
+                assert written
+                done_paths.append(path)
+
+        # Submitting a third replay must recycle one of the completed workers.
+        pool.submit(replays[2])
+        for worker in pool._workers:
+            pids.add(worker.proc.pid)
+            procs.append(worker.proc)
+        assert len(pids) == 3
+
+        while len(done_paths) < 3:
+            for path, written in pool.wait_completed(timeout=30.0):
+                assert written
+                done_paths.append(path)
+    finally:
+        pool.close(abort=False)
+
+    assert all(proc.poll() is not None for proc in procs)
+
+
+def test_subprocess_worker_crash_raises(native_batch, tmp_path):
+    from gem.replays.batch import _SubprocessParquetPool
+
+    replay = tmp_path / "crash.dem"
+    replay.write_bytes(_TRUNCATED.read_bytes())
+
+    pool = _SubprocessParquetPool(
+        2,
+        output_dir=tmp_path / "out",
+        include=(),
+        index=False,
+    )
+    try:
+        pool.submit(replay)
+        worker = pool._workers[0]
+        worker.proc.kill()
+        with pytest.raises(RuntimeError, match="exited unexpectedly"):
+            pool.wait_completed(timeout=10.0)
+    finally:
+        pool.close(abort=True)
+    assert worker.proc.poll() is not None

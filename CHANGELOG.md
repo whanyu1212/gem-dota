@@ -40,6 +40,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Multi-process worker pool for `parse_many_to_parquet`**: execute both
+  replay parsing and Parquet DataFrame export inside dedicated worker
+  subprocesses (`python -m gem.replays._worker`) when `workers > 1` (running
+  in-process for `workers == 1`), breaking the Python GIL bottleneck across
+  match assembly and `build_dataframes()` while staying safe from `<stdin>`,
+  unguarded scripts, and multithreaded parents across macOS, Linux, and
+  Windows. Workers cap BLAS/OpenMP/PyArrow threads to 1, release unused Arrow
+  buffers between replays, recycle after 32 replays to bound long-batch RSS,
+  and serialize duplicate replay stems without cross-process races.
+
 - **Native collector dispatch and hot-path optimizations**: precompute
   per-serializer collector dispatch masks and flat `Vec` lookup tables in
   `gem-core`, cache resolved `FieldPath`s in the courier, ward, and visibility

@@ -135,20 +135,24 @@ python -m gem batch replays/ --format parquet --output ./out
 #     ...
 ```
 
-Parquet batch export writes completed replays serially in the caller.
-At most one replay per worker is outstanding, including completed matches waiting
-for export. Rust ingests replays on threads and releases the GIL during
-ingestion. Memory includes in-flight matches and one replay's DataFrame
-collection. Input and returned path metadata grow with batch size. Lowering
-`--workers` reduces the in-flight match limit.
+When more than one worker is requested, Parquet batch export spawns dedicated
+worker subprocesses (`python -m gem.replays._worker`) so each worker parses the
+replay and writes its Parquet tables locally without sharing the Python GIL or
+re-importing the caller's `__main__` module. Single-worker runs execute
+in-process with no spawn overhead. At most one replay per worker is active at a
+time, so memory scales with `--workers` rather than batch size (lowering
+`--workers` reduces peak memory). Input and returned path metadata still grow
+with batch size.
 
-For the Python API, `parse_many_to_parquet(..., timeout=seconds)` uses one
-cooperative batch deadline after path collection, including parsing and writing.
-Running parses and synchronous writes are not forcibly interrupted, so shutdown
-can exceed the deadline. Parse failures are skipped; executor failures, export
-errors, and timeouts propagate. Files already written, including partial exports,
-remain on disk after failure. Duplicate replay stems retain the existing serial
-overwrite behavior.
+For the Python API, `parse_many_to_parquet(..., timeout=seconds)` enforces a
+batch deadline after path collection, covering both parsing and writing. On
+timeout or interruption, active worker subprocesses are terminated promptly
+after closing IPC channels; in-process single-worker calls finish the current
+synchronous step first. Parse failures are skipped; executor, worker-crash,
+export errors, and timeouts propagate. Files already written, including partial
+exports, remain on disk after failure. Duplicate replay stems are scheduled
+serially so two workers never write into the same output subdirectory
+concurrently.
 
 ### Loading one table across replays
 
