@@ -231,3 +231,149 @@ def test_parse_fifo_streams_frames(tmp_path):
     assert match.match_id == 4166767845
     assert match.truncated_at_tick == 2375
     _checked_output(match)
+
+
+def test_combat_log_entry_schema_matches_native_bridge():
+    """Verify the 40 CombatLogEntry fields populated directly by assembled_bridge.rs."""
+    import dataclasses
+
+    from gem.results._native_parse import (
+        _VISION_CLOSE_EVIDENCES,
+        _VISION_LIFECYCLES,
+        _VISION_PAIRING_STATUSES,
+        _VISION_SEMANTICS,
+        _VISION_TEAM_SOURCES,
+    )
+    from gem.results.models import (
+        VisionModifierCloseEvidence,
+        VisionModifierLifecycleStatus,
+        VisionModifierPairingStatus,
+        VisionModifierSemantic,
+        VisionModifierTeamSource,
+    )
+
+    expected_fields = (
+        "tick",
+        "log_type",
+        "attacker_name",
+        "damage_source_name",
+        "target_name",
+        "inflictor_name",
+        "value",
+        "attacker_is_hero",
+        "target_is_hero",
+        "attacker_is_illusion",
+        "target_is_illusion",
+        "ability_level",
+        "gold_reason",
+        "xp_reason",
+        "value_name",
+        "damage_type",
+        "stun_duration",
+        "neutral_camp_type",
+        "neutral_camp_team",
+        "location_x",
+        "location_y",
+        "timestamp_s",
+        "game_time_s",
+        "will_reincarnate",
+        "visible_radiant",
+        "visible_dire",
+        "modifier_duration_s",
+        "modifier_elapsed_duration_s",
+        "attacker_team",
+        "target_team",
+        "source",
+        "aura_modifier",
+        "modifier_purged",
+        "modifier_purged_duration_s",
+        "rune_type",
+        "attacker_is_hero_present",
+        "target_is_hero_present",
+        "attacker_is_illusion_present",
+        "target_is_illusion_present",
+        "assist_players",
+    )
+    actual_fields = tuple(f.name for f in dataclasses.fields(CombatLogEntry))
+    assert actual_fields == expected_fields
+
+    assert set(_VISION_SEMANTICS) == set(VisionModifierSemantic)
+    assert set(_VISION_LIFECYCLES) == set(VisionModifierLifecycleStatus)
+    assert set(_VISION_CLOSE_EVIDENCES) == set(VisionModifierCloseEvidence)
+    assert set(_VISION_PAIRING_STATUSES) == set(VisionModifierPairingStatus)
+    assert set(_VISION_TEAM_SOURCES) == set(VisionModifierTeamSource)
+
+
+def test_assembled_match_preserves_entry_identity_and_drains():
+    from _gem_native import parse_assembled_match
+
+    match = gem.parse(_TRUNCATED)
+    by_id = {id(entry): entry for entry in match.combat_log}
+    for pp in match.players:
+        for log in (pp.kills_log, pp.purchase_log, pp.runes_log, pp.buyback_log):
+            for entry in log:
+                assert id(entry) in by_id
+                assert by_id[id(entry)] is entry
+
+    ward_by_id = {id(ward): ward for ward in match.wards}
+    for pp in match.players:
+        for ward in (*pp.obs_log, *pp.sen_log):
+            assert id(ward) in ward_by_id
+            assert ward_by_id[id(ward)] is ward
+
+    native = parse_assembled_match(_TRUNCATED, [], [], [])
+    assert native.take_header() is not None
+    assert native.take_header() is None
+    with pytest.raises(ValueError, match="CombatLogType"):
+        native.take_combat_log(CombatLogEntry, _COMBAT_LOG_TYPES[:-1], _COMBAT_LOG_SOURCES)
+    with pytest.raises(ValueError, match="VisibilityState"):
+        native.take_visibility(object, EntityVisibilityEvent, _VISIBILITY_STATES[:-1])
+
+    # Per-instance __dict__ isolation: mutating one entry must not mutate another.
+    assert len(match.combat_log) >= 2
+    first_tick = match.combat_log[0].tick
+    second_tick = match.combat_log[1].tick
+    match.combat_log[0].tick = -999
+    assert match.combat_log[1].tick == second_tick
+    match.combat_log[0].tick = first_tick
+
+    # Draining body twice or draining combat/visibility after body raises RuntimeError.
+    from gem.results._native_parse import (
+        _VISION_CLOSE_EVIDENCES,
+        _VISION_LIFECYCLES,
+        _VISION_PAIRING_STATUSES,
+        _VISION_SEMANTICS,
+        _VISION_TEAM_SOURCES,
+    )
+
+    with pytest.raises(ValueError, match="VisionModifierSemantic"):
+        native.take_body(
+            _COMBAT_LOG_SOURCES,
+            _VISION_SEMANTICS[:-1],
+            _VISION_LIFECYCLES,
+            _VISION_CLOSE_EVIDENCES,
+            _VISION_PAIRING_STATUSES,
+            _VISION_TEAM_SOURCES,
+        )
+    body = native.take_body(
+        _COMBAT_LOG_SOURCES,
+        _VISION_SEMANTICS,
+        _VISION_LIFECYCLES,
+        _VISION_CLOSE_EVIDENCES,
+        _VISION_PAIRING_STATUSES,
+        _VISION_TEAM_SOURCES,
+    )
+    assert isinstance(body, dict)
+    with pytest.raises(RuntimeError, match="already drained"):
+        native.take_body(
+            _COMBAT_LOG_SOURCES,
+            _VISION_SEMANTICS,
+            _VISION_LIFECYCLES,
+            _VISION_CLOSE_EVIDENCES,
+            _VISION_PAIRING_STATUSES,
+            _VISION_TEAM_SOURCES,
+        )
+    with pytest.raises(RuntimeError, match="already drained"):
+        native.take_combat_log(CombatLogEntry, _COMBAT_LOG_TYPES, _COMBAT_LOG_SOURCES)
+    with pytest.raises(RuntimeError, match="already drained"):
+        native.take_visibility(object, EntityVisibilityEvent, _VISIBILITY_STATES)

@@ -40,6 +40,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Rust post-parse pipeline and direct PyO3 record materialization**: move the
+  post-parse replay pipeline (combat-log starting-item interleaving, pre-horn
+  backfill, rune retiming, `CombatAggregator`, kill categorization, non-hero
+  kill crediting, assist pairing, `SmokeExtractor` + `VisionModifierExtractor`
+  with binary-searched snapshot lookups, player dense/minute/interval series,
+  advantage curves, lane heatmap/assignment/advantage, buybacks, gold ledgers,
+  ward logs/maps, objectives + chat alignment, neutral camp killers/stacks,
+  sweep-line `detect_fights`, and `detect_opendota_teamfights`) into
+  `gem-core::post_parse` running inside `py.detach()`, eliminate ephemeral
+  `PlayerStateSnapshot` PyO3 transfer for `gem.parse()`, and construct
+  `CombatLogEntry`, `HeroVisibilityEvent`, and `EntityVisibilityEvent` directly
+  in `gem-py` while preserving object identity and byte-identical output. Cuts
+  Python/GIL post-parse overhead by ~74%, end-to-end `gem.parse()` time by
+  ~32–33%, and 4-worker `gem.parse_many()` wall time by ~53% (scaling from
+  1.74× to 2.55× on 4 cores).
+
 - **Multi-process worker pool for `parse_many_to_parquet`**: execute both
   replay parsing and Parquet DataFrame export inside dedicated worker
   subprocesses (`python -m gem.replays._worker`) when `workers > 1` (running

@@ -47,7 +47,7 @@ type ErrorDiag<'py> = (
     Option<&'static str>,
 );
 type Summaries<'py> = (Option<Bound<'py, PyBytes>>, Option<Bound<'py, PyBytes>>);
-type Header<'py> = (
+pub(crate) type Header<'py> = (
     Progress,
     Terminal,
     ClockState,
@@ -177,12 +177,12 @@ type MiscPayload<'py> = (
 );
 
 #[derive(Default)]
-struct StringInterner {
+pub(crate) struct StringInterner {
     by_str: HashMap<Arc<str>, Py<PyString>>,
 }
 
 impl StringInterner {
-    fn intern_arc(&mut self, py: Python<'_>, value: &Arc<str>) -> Py<PyString> {
+    pub(crate) fn intern_arc(&mut self, py: Python<'_>, value: &Arc<str>) -> Py<PyString> {
         if let Some(cached) = self.by_str.get(value.as_ref()) {
             return cached.clone_ref(py);
         }
@@ -191,7 +191,7 @@ impl StringInterner {
         py_str
     }
 
-    fn intern_str(&mut self, py: Python<'_>, value: &str) -> Py<PyString> {
+    pub(crate) fn intern_str(&mut self, py: Python<'_>, value: &str) -> Py<PyString> {
         if let Some(cached) = self.by_str.get(value) {
             return cached.clone_ref(py);
         }
@@ -201,7 +201,7 @@ impl StringInterner {
     }
 }
 
-fn validate_enum_tuple(
+pub(crate) fn validate_enum_tuple(
     tuple: &Bound<'_, PyTuple>,
     expected_len: usize,
     label: &str,
@@ -231,7 +231,7 @@ fn drain_queue<T>(queue: &mut VecDeque<T>, count: usize) -> Vec<T> {
     chunk
 }
 
-struct HeaderData {
+pub(crate) struct HeaderData {
     progress: Progress,
     terminal: Terminal,
     clock: ClockState,
@@ -242,6 +242,71 @@ struct HeaderData {
     match_details: Option<Vec<u8>>,
     match_metadata: Option<Vec<u8>>,
     roster: OwnedRoster,
+}
+
+impl HeaderData {
+    pub(crate) fn from_replay(replay: &mut Replay, roster: OwnedRoster) -> Self {
+        let pauses = replay
+            .clock
+            .clock
+            .pauses
+            .iter()
+            .map(|p| (p.start_tick, p.end_tick))
+            .collect();
+        let error_ref = replay.parse_error.as_ref();
+        Self {
+            progress: (
+                replay.tick,
+                replay.clock.net_tick,
+                error_ref.map(ToString::to_string),
+                replay.truncated_at_tick,
+            ),
+            terminal: (
+                replay.match_identity.match_id,
+                replay.match_identity.game_mode,
+                replay.match_identity.league_id,
+                replay.match_identity.radiant_win,
+                replay.messages.post_game_tick,
+                replay.clock.opendota_start_s,
+                replay.clock.duration_s,
+            ),
+            clock: (
+                replay.clock.clock.game_start_tick,
+                replay.clock.clock.game_start_time_s,
+                replay.clock.clock.net_tick_offset,
+                pauses,
+            ),
+            combat_log_clock: (
+                replay.clock.combat_log_start_s,
+                replay.clock.combat_log_time_s,
+            ),
+            error_kind: error_kind_str(error_ref),
+            invalid_magic: invalid_magic_bytes(error_ref).map(<[u8]>::to_vec),
+            stream_error: stream_error_str(error_ref),
+            match_details: replay.messages.match_details.take().map(|m| m.payload),
+            match_metadata: replay.messages.match_metadata.take().map(|m| m.payload),
+            roster,
+        }
+    }
+
+    pub(crate) fn into_py<'py>(self, py: Python<'py>) -> Header<'py> {
+        (
+            self.progress,
+            self.terminal,
+            self.clock,
+            self.combat_log_clock,
+            (
+                self.error_kind,
+                self.invalid_magic.map(|b| PyBytes::new(py, &b)),
+                self.stream_error,
+            ),
+            (
+                self.match_details.map(|b| PyBytes::new(py, &b)),
+                self.match_metadata.map(|b| PyBytes::new(py, &b)),
+            ),
+            self.roster,
+        )
+    }
 }
 
 /// Draining replay container for `gem.parse()`.
@@ -287,47 +352,7 @@ pub(crate) struct NativeMatch {
 
 impl NativeMatch {
     fn from_parts(mut replay: Replay, records: MatchCollectorRecords, roster: OwnedRoster) -> Self {
-        let pauses = replay
-            .clock
-            .clock
-            .pauses
-            .iter()
-            .map(|p| (p.start_tick, p.end_tick))
-            .collect();
-        let error_ref = replay.parse_error.as_ref();
-        let header = HeaderData {
-            progress: (
-                replay.tick,
-                replay.clock.net_tick,
-                error_ref.map(ToString::to_string),
-                replay.truncated_at_tick,
-            ),
-            terminal: (
-                replay.match_identity.match_id,
-                replay.match_identity.game_mode,
-                replay.match_identity.league_id,
-                replay.match_identity.radiant_win,
-                replay.messages.post_game_tick,
-                replay.clock.opendota_start_s,
-                replay.clock.duration_s,
-            ),
-            clock: (
-                replay.clock.clock.game_start_tick,
-                replay.clock.clock.game_start_time_s,
-                replay.clock.clock.net_tick_offset,
-                pauses,
-            ),
-            combat_log_clock: (
-                replay.clock.combat_log_start_s,
-                replay.clock.combat_log_time_s,
-            ),
-            error_kind: error_kind_str(error_ref),
-            invalid_magic: invalid_magic_bytes(error_ref).map(<[u8]>::to_vec),
-            stream_error: stream_error_str(error_ref),
-            match_details: replay.messages.match_details.take().map(|m| m.payload),
-            match_metadata: replay.messages.match_metadata.take().map(|m| m.payload),
-            roster,
-        };
+        let header = HeaderData::from_replay(&mut replay, roster);
         Self {
             header: Some(header),
             intern: StringInterner::default(),
@@ -487,23 +512,7 @@ impl NativeMatch {
 #[pymethods]
 impl NativeMatch {
     fn take_header<'py>(&mut self, py: Python<'py>) -> Option<Header<'py>> {
-        let header = self.header.take()?;
-        Some((
-            header.progress,
-            header.terminal,
-            header.clock,
-            header.combat_log_clock,
-            (
-                header.error_kind,
-                header.invalid_magic.map(|b| PyBytes::new(py, &b)),
-                header.stream_error,
-            ),
-            (
-                header.match_details.map(|b| PyBytes::new(py, &b)),
-                header.match_metadata.map(|b| PyBytes::new(py, &b)),
-            ),
-            header.roster,
-        ))
+        self.header.take().map(|h| h.into_py(py))
     }
 
     fn take_player_records<'py>(&mut self, py: Python<'py>) -> PyResult<PlayerRecordsPayload<'py>> {
