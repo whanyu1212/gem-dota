@@ -3,6 +3,7 @@
 mod clock_fields;
 mod match_identity;
 mod user_messages;
+mod wire;
 
 use std::error::Error;
 use std::fmt;
@@ -17,11 +18,10 @@ use crate::binary::{
     stream::StreamReadError,
 };
 use crate::proto::{
-    CDemoClassInfo, CDemoFileInfo, CDemoFullPacket, CDemoPacket, CMsgSource1LegacyGameEvent,
-    CnetMsgTick, CsvcMsgPacketEntities, CsvcMsgServerInfo, EBaseGameEvents, EDemoCommands,
-    NetMessages, QuantizedFloatEncoderAliasT, SvcMessages,
+    CDemoClassInfo, CDemoFileInfo, CMsgSource1LegacyGameEvent, CsvcMsgServerInfo, EBaseGameEvents,
+    EDemoCommands, NetMessages, QuantizedFloatEncoderAliasT, SvcMessages,
 };
-use crate::schema::{SendTableError, SendTableSchema, parse_send_tables};
+use crate::schema::{SendTableError, SendTableSchema, SerializerId, parse_send_tables};
 use crate::state::{
     entities::{Entity, EntityError, EntityManager, EntityOp, game_build_from_game_dir},
     game_clock::{ClockError, GameClockTracker, GameRules},
@@ -197,9 +197,18 @@ pub struct Replay {
     pub truncated_at_tick: Option<u32>,
     pending_server_info: Option<CsvcMsgServerInfo>,
     float_aliases: Vec<QuantizedFloatEncoderAliasT>,
+    game_rules_serializer: Option<SerializerId>,
     game_rules_index: Option<u32>,
     game_rules_fields: GameRulesFields,
     inner_buffer: InnerMessageBuffer,
+}
+
+fn proto_error(layer: &'static str, type_id: u32, source: prost::DecodeError) -> ReplayError {
+    ReplayError::Protobuf {
+        layer,
+        type_id,
+        source,
+    }
 }
 
 fn decode<M: Message + Default>(
@@ -207,11 +216,7 @@ fn decode<M: Message + Default>(
     layer: &'static str,
     type_id: u32,
 ) -> Result<M, ReplayError> {
-    M::decode(data).map_err(|source| ReplayError::Protobuf {
-        layer,
-        type_id,
-        source,
-    })
+    M::decode(data).map_err(|source| proto_error(layer, type_id, source))
 }
 
 fn priority(type_id: u32) -> i8 {
@@ -223,18 +228,40 @@ fn priority(type_id: u32) -> i8 {
     }
 }
 
+const CORE_MESSAGE_IDS: [u32; 16] = [
+    NET_TICK,
+    SERVER_INFO,
+    CLEAR_TABLES,
+    CREATE_TABLE,
+    UPDATE_TABLE,
+    PACKET_ENTITIES,
+    GAME_EVENT_LIST,
+    GAME_EVENT,
+    user_messages::SVC_USER_MESSAGE,
+    user_messages::COMBAT_LOG,
+    user_messages::CHAT_EVENT,
+    user_messages::CHAT_MESSAGE,
+    user_messages::MATCH_METADATA,
+    user_messages::MATCH_DETAILS,
+    user_messages::NEUTRAL_ITEM,
+    user_messages::SAY_TEXT,
+];
+
+const CORE_MESSAGE_MASK: [u64; 10] = {
+    let mut mask = [0u64; 10];
+    let mut i = 0;
+    while i < CORE_MESSAGE_IDS.len() {
+        let id = CORE_MESSAGE_IDS[i] as usize;
+        mask[id >> 6] |= 1u64 << (id & 63);
+        i += 1;
+    }
+    mask
+};
+
+#[inline]
 fn is_core_message(type_id: u32) -> bool {
-    matches!(
-        type_id,
-        NET_TICK
-            | SERVER_INFO
-            | CLEAR_TABLES
-            | CREATE_TABLE
-            | UPDATE_TABLE
-            | PACKET_ENTITIES
-            | GAME_EVENT_LIST
-            | GAME_EVENT
-    ) || user_messages::handles(type_id)
+    let idx = (type_id as usize) >> 6;
+    idx < CORE_MESSAGE_MASK.len() && (CORE_MESSAGE_MASK[idx] & (1u64 << (type_id & 63))) != 0
 }
 
 /// Reconstructs entity state and dispatches messages from a Source 2 demo.
@@ -419,14 +446,16 @@ impl Replay {
                 }
             }
             Ok(DemPacket | DemSignonPacket) => {
-                let packet: CDemoPacket = decode(data, "outer", type_id)?;
-                self.dispatch_packet(packet.data(), observer)?;
+                let packet_data = wire::decode_demo_packet_data(data)
+                    .map_err(|source| proto_error("outer", type_id, source))?;
+                self.dispatch_packet(&packet_data, observer)?;
             }
             Ok(DemFullPacket) => {
-                let full: CDemoFullPacket = decode(data, "outer", type_id)?;
-                // Linear replay parsing already has the incremental string tables.
-                if let Some(packet) = full.packet {
-                    self.dispatch_packet(packet.data(), observer)?;
+                if let Some(packet_data) = wire::decode_full_packet_data(data)
+                    .map_err(|source| proto_error("outer", type_id, source))?
+                {
+                    // Linear replay parsing already has the incremental string tables.
+                    self.dispatch_packet(&packet_data, observer)?;
                 }
             }
             _ => (),
@@ -453,7 +482,7 @@ impl Replay {
         // the baselines must be ready before decoding any entity delta.
         buf.sort_by_priority(priority);
         let game_already_ended = self.messages.post_game_tick.is_some();
-        let result: Result<(), ReplayError> = buf.iter().try_for_each(|(type_id, payload)| {
+        let result: Result<(), ReplayError> = buf.iter(data).try_for_each(|(type_id, payload)| {
             self.dispatch_inner(type_id, payload, observer)?;
             if observer.wants_inner_message(type_id) {
                 let message = InnerMessage {
@@ -481,14 +510,15 @@ impl Replay {
     ) -> Result<(), ReplayError> {
         match type_id {
             NET_TICK => {
-                let msg: CnetMsgTick = decode(data, "inner", type_id)?;
-                self.clock.on_net_tick(msg.tick());
+                let tick = wire::decode_net_tick(data)
+                    .map_err(|source| proto_error("inner", type_id, source))?;
+                self.clock.on_net_tick(tick);
                 if let Some(rules) = self.game_rules() {
                     self.clock
                         .update(rules, self.tick)
                         .map_err(ReplayError::Clock)?;
                 }
-                observer.on_tick_start(self, msg.tick());
+                observer.on_tick_start(self, tick);
             }
             SERVER_INFO => self.on_server_info(decode(data, "inner", type_id)?)?,
             CLEAR_TABLES => self.string_tables.clear(),
@@ -533,6 +563,7 @@ impl Replay {
     fn on_send_tables(&mut self, data: &[u8]) -> Result<(), ReplayError> {
         let schema = parse_send_tables(data, self.game_build, &self.float_aliases)
             .map_err(ReplayError::SendTables)?;
+        self.game_rules_serializer = schema.serializer_id(GAME_RULES_CLASS);
         let manager = self.entity_manager.insert(EntityManager::new(schema));
         self.game_rules_index = None;
         self.game_rules_fields = GameRulesFields::default();
@@ -580,30 +611,41 @@ impl Replay {
         else {
             return Ok(());
         };
-        let message: CsvcMsgPacketEntities = decode(data, "inner", PACKET_ENTITIES)?;
-        manager.try_on_packet_entities(&message, |manager, entity, op, displaced| {
-            if op.has(EntityOp::CREATED) && self.game_rules_index == Some(entity.index) {
-                self.game_rules_index = None;
-            }
-            if entity.class_name.as_ref() == GAME_RULES_CLASS {
-                let rules = self.game_rules_fields.read(manager.schema(), entity);
-                self.clock
-                    .observe_game_start(rules, self.tick)
-                    .map_err(ReplayError::Clock)?;
-            }
-            observer.on_entity_in_replay(
-                EntityReplayState {
-                    tick: self.tick,
-                    clock: &self.clock,
-                    manager,
-                    string_tables: &self.string_tables,
-                },
-                entity,
-                op,
-                displaced,
-            );
-            Ok(())
-        })
+        let view = wire::decode_packet_entities(data)
+            .map_err(|source| proto_error("inner", PACKET_ENTITIES, source))?;
+        let game_rules_serializer = self.game_rules_serializer;
+        manager.try_on_packet_entities_raw(
+            view.updated_entries,
+            view.legacy_is_delta,
+            &view.entity_data,
+            |manager, entity, op, displaced| {
+                if op.has(EntityOp::CREATED) && self.game_rules_index == Some(entity.index) {
+                    self.game_rules_index = None;
+                }
+                let is_game_rules = match game_rules_serializer {
+                    Some(id) => entity.serializer == Some(id),
+                    None => entity.class_name.as_ref() == GAME_RULES_CLASS,
+                };
+                if is_game_rules {
+                    let rules = self.game_rules_fields.read(manager.schema(), entity);
+                    self.clock
+                        .observe_game_start(rules, self.tick)
+                        .map_err(ReplayError::Clock)?;
+                }
+                observer.on_entity_in_replay(
+                    EntityReplayState {
+                        tick: self.tick,
+                        clock: &self.clock,
+                        manager,
+                        string_tables: &self.string_tables,
+                    },
+                    entity,
+                    op,
+                    displaced,
+                );
+                Ok(())
+            },
+        )
     }
 
     fn game_rules(&mut self) -> Option<GameRules> {
@@ -725,5 +767,23 @@ mod tests {
             random_stream.push((xorshift64(&mut rng) & 0xFF) as u8);
         }
         run_corrupt_case(&random_stream);
+    }
+
+    #[test]
+    fn core_message_bitset_matches_explicit_ids() {
+        for id in 0..=2000u32 {
+            let expected = matches!(
+                id,
+                NET_TICK
+                    | SERVER_INFO
+                    | CLEAR_TABLES
+                    | CREATE_TABLE
+                    | UPDATE_TABLE
+                    | PACKET_ENTITIES
+                    | GAME_EVENT_LIST
+                    | GAME_EVENT
+            ) || user_messages::handles(id);
+            assert_eq!(is_core_message(id), expected, "mismatch for type_id={id}");
+        }
     }
 }

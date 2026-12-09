@@ -54,6 +54,7 @@ pub struct QuantizedFloatDecoder {
     flags: i32,
     low: f64,
     high: f64,
+    range: f64,
     decode_multiplier: f64,
     no_scale: bool,
 }
@@ -82,6 +83,7 @@ impl QuantizedFloatDecoder {
                 flags: 0,
                 low: 0.0,
                 high: 0.0,
+                range: 0.0,
                 decode_multiplier: 0.0,
                 no_scale: true,
             });
@@ -118,6 +120,7 @@ impl QuantizedFloatDecoder {
             flags: transmitted_flags(bit_count, flags, low, high)?,
             low: adjusted_low,
             high: adjusted_high,
+            range: adjusted_high - adjusted_low,
             decode_multiplier: 1.0 / ((1u64 << adjusted_width) - 1) as f64,
             no_scale: false,
         })
@@ -162,7 +165,7 @@ impl QuantizedFloatDecoder {
     #[inline]
     pub(super) fn decode_no_flags(&self, reader: &mut BitReader<'_>) -> Result<f64, BinaryError> {
         let raw = f64::from(reader.read_bits_known(self.bit_count)?);
-        Ok(self.low + (self.high - self.low) * raw * self.decode_multiplier)
+        Ok(self.low + self.range * raw * self.decode_multiplier)
     }
 
     /// Reads the transmitted flag bits and payload needed for one float.

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Reduced `gem-core` outer/inner wire copying and field-path decoding overhead (`BitReader` lazy-refill fast paths and fused entity-header reads, register-local `FieldPath` Huffman loop with 16 inlined real-world opcodes, zero-copy `CDemoPacket`/`CDemoFullPacket`/`CsvcMsgPacketEntities`/`CnetMsgTick` wire slicers with `prost` fallback, zero-memset reusable slab/frame buffers with aligned inner-message borrowing, `SerializerId` `GameRules` lookup, depth-3 `FieldReader` fast paths, and batched `AnglePitchYaw` decoding) without altering `FieldState` layout or output parity.
 - Optimized the `gem-core` core decode hot loop (`BitReader` single-load 57–64-bit refill and direct bit-buffer varint/`UBitVar` decoding, 10-bit `FieldPath` Huffman prefix table and inline opcode dispatch, compact 8-byte `HotField` schema tables with depth-1/2 `FieldReader` fast paths and inline `HotCodec` decoding, and reusable `InnerMessageBuffer` slab unpacking) without altering `FieldState` layout or output parity.
 - Reduced `gem-core` entity-collector overhead across dispatch, visibility, neutral camps, gold ledger, ward owners, player snapshots, couriers, and draft tracking using serializer-indexed tables, 64-bit `FieldPath` update signature prefilters, deduplicated canonical-hero state, direct `EntityNames` table caching, and lazy post-horn team materialization while preserving output parity.
 
