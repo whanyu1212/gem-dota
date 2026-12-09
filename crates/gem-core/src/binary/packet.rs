@@ -14,6 +14,81 @@ pub struct InnerMessage {
     pub data: Vec<u8>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct InnerSpan {
+    type_id: u32,
+    start: usize,
+    end: usize,
+}
+
+/// Reusable slab buffer for unpacking inner net messages without per-message `Vec` allocations.
+#[derive(Debug, Default)]
+pub(crate) struct InnerMessageBuffer {
+    entries: Vec<InnerSpan>,
+    payloads: Vec<u8>,
+}
+
+impl InnerMessageBuffer {
+    pub(crate) fn read_filtered<F>(&mut self, data: &[u8], mut keep: F) -> Result<(), BinaryError>
+    where
+        F: FnMut(u32) -> bool,
+    {
+        self.entries.clear();
+        self.payloads.clear();
+        let mut r = BitReader::new(data);
+        while r.rem_bits() >= 8 {
+            let type_id = r.read_ubit_var()?;
+            let size = r.read_varuint32()? as usize;
+            if keep(type_id) {
+                let needed_bits = (size as u64).checked_mul(8);
+                if needed_bits.is_none_or(|bits| bits > r.rem_bits()) {
+                    return Err(BinaryError::BufferRead(format!(
+                        "read_bytes: unexpected end of buffer reading {size} bytes ({} bits remaining)",
+                        r.rem_bits()
+                    )));
+                }
+                let start = self.payloads.len();
+                let end = start + size;
+                self.payloads.resize(end, 0);
+                r.read_bytes_into(&mut self.payloads[start..end])?;
+                self.entries.push(InnerSpan {
+                    type_id,
+                    start,
+                    end,
+                });
+            } else {
+                r.skip_bytes(size)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn sort_by_priority(&mut self, mut priority: impl FnMut(u32) -> i8) {
+        if self.entries.len() <= 1 {
+            return;
+        }
+        let mut prev = priority(self.entries[0].type_id);
+        let mut sorted = true;
+        for span in &self.entries[1..] {
+            let p = priority(span.type_id);
+            if p < prev {
+                sorted = false;
+                break;
+            }
+            prev = p;
+        }
+        if !sorted {
+            self.entries.sort_by_key(|span| priority(span.type_id));
+        }
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (u32, &[u8])> {
+        self.entries
+            .iter()
+            .map(|span| (span.type_id, &self.payloads[span.start..span.end]))
+    }
+}
+
 /// Splits a `CDemoPacket.data` blob into `(type_id, payload)` entries in stream order.
 pub fn read_inner_messages(data: &[u8]) -> Result<Vec<InnerMessage>, BinaryError> {
     read_inner_messages_filtered(data, |_| true)
@@ -165,6 +240,45 @@ mod tests {
         ));
         assert!(matches!(
             read_inner_messages(b"\x04\xff\xff\xff\xff\x0f"),
+            Err(BinaryError::BufferRead(_))
+        ));
+    }
+
+    #[test]
+    fn inner_message_buffer_reuses_slab_and_sorts_out_of_order() {
+        let mut buf = InnerMessageBuffer::default();
+        let blob1 = make_inner_blob(&[
+            (55, b"entities"),
+            (999, b"ignored-large-payload-0123456789"),
+            (44, b"table"),
+            (4, b"tick"),
+        ]);
+        buf.read_filtered(&blob1, |id| id != 999).unwrap();
+        buf.sort_by_priority(|id| match id {
+            4 | 44 => -10,
+            55 => 5,
+            _ => 0,
+        });
+        let got1: Vec<(u32, &[u8])> = buf.iter().collect();
+        assert_eq!(
+            got1,
+            vec![
+                (44, b"table".as_slice()),
+                (4, b"tick".as_slice()),
+                (55, b"entities".as_slice()),
+            ]
+        );
+
+        // Reuse on an already-sorted packet without losing prior behavior or leaking previous bytes.
+        let blob2 = make_inner_blob(&[(4, b"t2"), (55, b"e2")]);
+        buf.read_filtered(&blob2, |_| true).unwrap();
+        buf.sort_by_priority(|id| if id == 4 { -10 } else { 5 });
+        let got2: Vec<(u32, &[u8])> = buf.iter().collect();
+        assert_eq!(got2, vec![(4, b"t2".as_slice()), (55, b"e2".as_slice())]);
+
+        // Truncated or oversized inner message errors without OOM.
+        assert!(matches!(
+            buf.read_filtered(b"\x04\xff\xff\xff\xff\x0f", |_| true),
             Err(BinaryError::BufferRead(_))
         ));
     }
