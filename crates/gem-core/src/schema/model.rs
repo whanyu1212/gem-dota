@@ -2,7 +2,27 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
-use super::decoder::{Decoder, FloatParameters};
+use super::decoder::{Decoder, FloatParameters, HotCodec};
+use super::quantized_float::QuantizedFloatDecoder;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub(super) enum HotShapeKind {
+    Simple,
+    FixedArray,
+    FixedTable,
+    VariableArray,
+    VariableTable,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct HotField {
+    pub(super) shape: HotShapeKind,
+    pub(super) codec: HotCodec,
+    pub(super) arg: u32,
+}
+
+const _: () = assert!(std::mem::size_of::<HotField>() == 8);
 
 /// A serializer's index in the schema that produced it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -151,9 +171,18 @@ pub struct SendTableSchema {
     pub(super) fields: Vec<Field>,
     pub(super) by_name: HashMap<Arc<str>, SerializerId>,
     pub(super) roots: Vec<SerializerId>,
+    pub(super) hot_fields: Box<[HotField]>,
+    pub(super) hot_spans: Box<[(u32, u32)]>,
+    pub(super) hot_quantized: Box<[QuantizedFloatDecoder]>,
+    pub(super) hot_cold_decoders: Box<[Decoder]>,
 }
 
 impl SendTableSchema {
+    #[inline]
+    pub(super) fn hot_serializer_fields(&self, id: SerializerId) -> Option<&[HotField]> {
+        let &(start, end) = self.hot_spans.get(id.index())?;
+        Some(&self.hot_fields[start as usize..end as usize])
+    }
     /// The last declaration for a name, as used for entity-class lookup.
     #[must_use]
     pub fn serializer_id(&self, name: &str) -> Option<SerializerId> {

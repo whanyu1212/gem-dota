@@ -49,9 +49,11 @@ impl PartialEq for FieldPath {
 
 impl FieldPath {
     /// Read the active components in traversal order.
+    #[inline]
     #[must_use]
     pub fn indices(&self) -> &[i32] {
-        &self.indices[..usize::from(self.len)]
+        let len = usize::from(self.len).min(MAX_FIELD_PATH_DEPTH);
+        &self.indices[..len]
     }
 
     fn initial() -> Self {
@@ -192,11 +194,29 @@ impl From<BinaryError> for FieldPathError {
     }
 }
 
+#[cold]
+#[inline(never)]
+fn err_too_many_paths() -> FieldPathError {
+    FieldPathError::TooManyPaths
+}
+
+#[cold]
+#[inline(never)]
+fn err_depth(depth: i64) -> FieldPathError {
+    FieldPathError::Depth(depth)
+}
+
+#[cold]
+#[inline(never)]
+fn err_index_overflow(value: i32, delta: i64) -> FieldPathError {
+    FieldPathError::IndexOverflow { value, delta }
+}
+
 fn check_depth(depth: i64) -> Result<usize, FieldPathError> {
     if (1..=MAX_FIELD_PATH_DEPTH as i64).contains(&depth) {
         Ok(depth as usize)
     } else {
-        Err(FieldPathError::Depth(depth))
+        Err(err_depth(depth))
     }
 }
 
@@ -212,6 +232,28 @@ pub fn read_field_paths(reader: &mut BitReader<'_>) -> Result<Vec<FieldPath>, Fi
     Ok(paths)
 }
 
+#[inline]
+fn increment_last_small(path: &mut FieldPath, delta: i32) -> Result<(), FieldPathError> {
+    let level = usize::from(path.len)
+        .saturating_sub(1)
+        .min(MAX_FIELD_PATH_DEPTH - 1);
+    let value = path.indices[level];
+    path.indices[level] = value
+        .checked_add(delta)
+        .ok_or_else(|| err_index_overflow(value, i64::from(delta)))?;
+    Ok(())
+}
+
+#[cold]
+#[inline(never)]
+fn apply_cold_op(
+    op_id: usize,
+    reader: &mut BitReader<'_>,
+    path: &mut FieldPath,
+) -> Result<bool, FieldPathError> {
+    OPS[op_id].1.apply(reader, path)
+}
+
 pub(super) fn read_field_paths_into(
     reader: &mut BitReader<'_>,
     paths: &mut Vec<FieldPath>,
@@ -219,12 +261,55 @@ pub(super) fn read_field_paths_into(
     paths.clear();
     let mut path = FieldPath::initial();
     loop {
-        let operation = OPS[read_op(reader)?].1;
-        if !operation.apply(reader, &mut path)? {
-            return Ok(());
+        match read_op(reader)? {
+            39 => return Ok(()),
+            0 => increment_last_small(&mut path, 1)?,
+            1 => increment_last_small(&mut path, 2)?,
+            2 => increment_last_small(&mut path, 3)?,
+            3 => increment_last_small(&mut path, 4)?,
+            4 => {
+                let delta = i64::from(reader.read_ubit_var_fp()?) + 5;
+                path.increment(delta)?;
+            }
+            8 => {
+                increment_last_small(&mut path, 1)?;
+                let value = i64::from(reader.read_ubit_var_fp()?);
+                let depth = usize::from(path.len) + 1;
+                if depth > MAX_FIELD_PATH_DEPTH {
+                    return Err(err_depth(depth as i64));
+                }
+                path.indices[depth - 1] =
+                    i32::try_from(value).map_err(|_| err_index_overflow(0, value))?;
+                path.len = depth as u8;
+            }
+            11 => {
+                let delta = (reader.read_bits_known(3)? + 2) as i32;
+                increment_last_small(&mut path, delta)?;
+                let value = (reader.read_bits_known(3)? + 1) as i32;
+                let depth = usize::from(path.len) + 1;
+                if depth > MAX_FIELD_PATH_DEPTH {
+                    return Err(err_depth(depth as i64));
+                }
+                path.indices[depth - 1] = value;
+                path.len = depth as u8;
+            }
+            29 => {
+                let len = usize::from(path.len).min(MAX_FIELD_PATH_DEPTH);
+                path.indices[1..len].fill(0);
+                path.len = 1;
+                let value = path.indices[0];
+                path.indices[0] = value
+                    .checked_add(1)
+                    .ok_or_else(|| err_index_overflow(value, 1))?;
+            }
+            op => {
+                if !apply_cold_op(op, reader, &mut path)? {
+                    return Ok(());
+                }
+            }
         }
         if paths.len() == MAX_UPDATED_FIELDS {
-            return Err(FieldPathError::TooManyPaths);
+            return Err(err_too_many_paths());
         }
         paths.push(path);
     }
@@ -380,7 +465,8 @@ const OPS: [(u32, Op); 40] = [
 
 const NODES: usize = OPS.len() * 2 - 1;
 const ROOT_NODE: usize = NODES - 1;
-const PREFIX_BITS: u32 = 8;
+const PREFIX_BITS: u32 = 10;
+const PREFIX_MASK: usize = (1 << PREFIX_BITS) - 1;
 
 const TREE: [[u8; 2]; NODES] = build_tree();
 const PREFIXES: [(u8, u8); 1 << PREFIX_BITS] = build_prefixes();
@@ -434,14 +520,33 @@ const fn build_prefixes() -> [(u8, u8); 1 << PREFIX_BITS] {
     table
 }
 
+#[inline]
 fn read_op(reader: &mut BitReader<'_>) -> Result<usize, BinaryError> {
-    let mut node = ROOT_NODE;
-    if reader.rem_bits() >= u64::from(PREFIX_BITS) {
-        let prefix = reader.peek_bits(PREFIX_BITS)? as usize;
-        let (next, consumed) = PREFIXES[prefix];
-        reader.skip_bits(u32::from(consumed))?;
-        node = usize::from(next);
+    if let Some(bits) = reader.peek_fast(PREFIX_BITS) {
+        let (next, consumed) = PREFIXES[(bits as usize) & PREFIX_MASK];
+        reader.consume_fast(u32::from(consumed));
+        let node = usize::from(next);
+        if node < OPS.len() {
+            return Ok(node);
+        }
+        return read_op_tail(reader, node);
     }
+    read_op_near_eof(reader)
+}
+
+#[cold]
+#[inline(never)]
+fn read_op_tail(reader: &mut BitReader<'_>, mut node: usize) -> Result<usize, BinaryError> {
+    while node >= OPS.len() {
+        node = usize::from(TREE[node][usize::from(reader.read_boolean()?)]);
+    }
+    Ok(node)
+}
+
+#[cold]
+#[inline(never)]
+fn read_op_near_eof(reader: &mut BitReader<'_>) -> Result<usize, BinaryError> {
+    let mut node = ROOT_NODE;
     while node >= OPS.len() {
         node = usize::from(TREE[node][usize::from(reader.read_boolean()?)]);
     }
@@ -491,5 +596,96 @@ mod tests {
         let set: HashSet<_> = [a, b, c, d, e].into_iter().collect();
         assert_eq!(set.len(), 4);
         assert!(set.contains(&b));
+    }
+
+    #[test]
+    fn decodes_hot_and_cold_huffman_ops_across_buffer_boundaries() {
+        use super::{OPS, ROOT_NODE, TREE};
+
+        fn encode_op(op_id: usize) -> Vec<u8> {
+            fn find_code(node: usize, target: usize, bits: &mut Vec<u8>) -> bool {
+                if node < OPS.len() {
+                    return node == target;
+                }
+                bits.push(0);
+                if find_code(TREE[node][0] as usize, target, bits) {
+                    return true;
+                }
+                bits.pop();
+                bits.push(1);
+                if find_code(TREE[node][1] as usize, target, bits) {
+                    return true;
+                }
+                bits.pop();
+                false
+            }
+            let mut bits = Vec::new();
+            assert!(find_code(ROOT_NODE, op_id, &mut bits));
+            bits
+        }
+
+        fn pack_bits(bits: &[u8]) -> Vec<u8> {
+            let mut out = vec![0u8; bits.len().div_ceil(8)];
+            for (i, &b) in bits.iter().enumerate() {
+                out[i / 8] |= (b & 1) << (i % 8);
+            }
+            out
+        }
+
+        // Test every zero-operand and simple-operand op in both a long buffer (prefix fast path)
+        // and a minimal-length buffer (near-EOF slow path).
+        let mut bits = Vec::new();
+        // op 0: +1 -> [0]
+        bits.extend(encode_op(0));
+        // op 1: +2 -> [2]
+        bits.extend(encode_op(1));
+        // op 2: +3 -> [5]
+        bits.extend(encode_op(2));
+        // op 3: +4 -> [9]
+        bits.extend(encode_op(3));
+        // op 11: Push(Packed(3,2), 1, Assign(Packed(3,1))) -> delta 2 (000), child 1 (000) -> [11, 1]
+        bits.extend(encode_op(11));
+        bits.extend([0, 0, 0, 0, 0, 0]);
+        // op 8: Push(ONE, 1, Assign(FP)) -> +1 -> [11, 2], FP=0 (1, 00) -> [11, 2, 0]
+        bits.extend(encode_op(8));
+        bits.extend([1, 0, 0]);
+        // op 37: PenultimatePlusOne (9-bit op) -> [11, 3, 0]
+        bits.extend(encode_op(37));
+        // op 29: Pop(Root, ONE) -> [12]
+        bits.extend(encode_op(29));
+        // op 4: PlusN -> FP=0 (1, 00) -> +5 -> [17]
+        bits.extend(encode_op(4));
+        bits.extend([1, 0, 0]);
+        // op 5: cold 12-bit op Push(ZERO, 1, Assign(ZERO)) -> [17, 0]
+        bits.extend(encode_op(5));
+        // op 27: cold 15-bit op Pop(One, ONE) -> [18]
+        bits.extend(encode_op(27));
+        // op 39: Finish
+        bits.extend(encode_op(39));
+
+        let packed_short = pack_bits(&bits);
+        let mut packed_long = packed_short.clone();
+        packed_long.extend([0u8; 16]);
+
+        let p_short = read_field_paths(&mut BitReader::new(&packed_short)).unwrap();
+        let p_long = read_field_paths(&mut BitReader::new(&packed_long)).unwrap();
+        assert_eq!(p_short, p_long);
+        let got: Vec<&[i32]> = p_short.iter().map(|p| p.indices()).collect();
+        assert_eq!(
+            got,
+            vec![
+                &[0][..],
+                &[2][..],
+                &[5][..],
+                &[9][..],
+                &[11, 1][..],
+                &[11, 2, 0][..],
+                &[11, 3, 0][..],
+                &[12][..],
+                &[17][..],
+                &[17, 0][..],
+                &[18][..],
+            ]
+        );
     }
 }

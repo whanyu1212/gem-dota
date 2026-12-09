@@ -13,7 +13,7 @@ use std::path::Path;
 use prost::Message;
 
 use crate::binary::{
-    BinaryError, DemoReader, DemoStream, InnerMessage, read_inner_messages_filtered,
+    BinaryError, DemoReader, DemoStream, InnerMessage, packet::InnerMessageBuffer,
     stream::StreamReadError,
 };
 use crate::proto::{
@@ -199,6 +199,7 @@ pub struct Replay {
     float_aliases: Vec<QuantizedFloatEncoderAliasT>,
     game_rules_index: Option<u32>,
     game_rules_fields: GameRulesFields,
+    inner_buffer: InnerMessageBuffer,
 }
 
 fn decode<M: Message + Default>(
@@ -438,20 +439,33 @@ impl Replay {
         data: &[u8],
         observer: &mut impl ReplayObserver,
     ) -> Result<(), ReplayError> {
-        let mut messages = read_inner_messages_filtered(data, |id| {
-            is_core_message(id) || observer.wants_inner_message(id)
-        })
-        .map_err(ReplayError::Binary)?;
+        let mut buf = std::mem::take(&mut self.inner_buffer);
+        let read_res = buf
+            .read_filtered(data, |id| {
+                is_core_message(id) || observer.wants_inner_message(id)
+            })
+            .map_err(ReplayError::Binary);
+        if let Err(err) = read_res {
+            self.inner_buffer = buf;
+            return Err(err);
+        }
         // Stable sorting preserves wire order within each group. In particular,
         // the baselines must be ready before decoding any entity delta.
-        messages.sort_by_key(|message| priority(message.type_id));
+        buf.sort_by_priority(priority);
         let game_already_ended = self.messages.post_game_tick.is_some();
-        for message in messages {
-            self.dispatch_inner(&message, observer)?;
-            if observer.wants_inner_message(message.type_id) {
+        let result: Result<(), ReplayError> = buf.iter().try_for_each(|(type_id, payload)| {
+            self.dispatch_inner(type_id, payload, observer)?;
+            if observer.wants_inner_message(type_id) {
+                let message = InnerMessage {
+                    type_id,
+                    data: payload.to_vec(),
+                };
                 observer.on_inner_message(self, &message);
             }
-        }
+            Ok(())
+        });
+        self.inner_buffer = buf;
+        result?;
         observer.on_packet_end(self);
         if !game_already_ended && self.messages.post_game_tick.is_some() {
             observer.on_game_end(self);
@@ -461,13 +475,13 @@ impl Replay {
 
     fn dispatch_inner(
         &mut self,
-        message: &InnerMessage,
+        type_id: u32,
+        data: &[u8],
         observer: &mut impl ReplayObserver,
     ) -> Result<(), ReplayError> {
-        let InnerMessage { type_id, data } = message;
-        match *type_id {
+        match type_id {
             NET_TICK => {
-                let msg: CnetMsgTick = decode(data, "inner", *type_id)?;
+                let msg: CnetMsgTick = decode(data, "inner", type_id)?;
                 self.clock.on_net_tick(msg.tick());
                 if let Some(rules) = self.game_rules() {
                     self.clock
@@ -476,12 +490,12 @@ impl Replay {
                 }
                 observer.on_tick_start(self, msg.tick());
             }
-            SERVER_INFO => self.on_server_info(decode(data, "inner", *type_id)?)?,
+            SERVER_INFO => self.on_server_info(decode(data, "inner", type_id)?)?,
             CLEAR_TABLES => self.string_tables.clear(),
             CREATE_TABLE => {
                 let table = self
                     .string_tables
-                    .create(&decode(data, "inner", *type_id)?)
+                    .create(&decode(data, "inner", type_id)?)
                     .map_err(ReplayError::StringTable)?;
                 if table.name() == INSTANCE_BASELINE {
                     self.refresh_baselines();
@@ -490,16 +504,16 @@ impl Replay {
             UPDATE_TABLE => {
                 let table = self
                     .string_tables
-                    .update(&decode(data, "inner", *type_id)?)
+                    .update(&decode(data, "inner", type_id)?)
                     .map_err(ReplayError::StringTable)?;
                 if table.name() == INSTANCE_BASELINE {
                     self.refresh_baselines();
                 }
             }
             PACKET_ENTITIES => self.on_packet_entities(data, observer)?,
-            GAME_EVENT_LIST => self.game_events.register(&decode(data, "inner", *type_id)?),
+            GAME_EVENT_LIST => self.game_events.register(&decode(data, "inner", type_id)?),
             GAME_EVENT => {
-                let msg: CMsgSource1LegacyGameEvent = decode(data, "inner", *type_id)?;
+                let msg: CMsgSource1LegacyGameEvent = decode(data, "inner", type_id)?;
                 if let Some(event) = self.game_events.event(&msg) {
                     observer.on_game_event(self, event);
                     self.messages.on_legacy_event(
@@ -511,7 +525,7 @@ impl Replay {
                     );
                 }
             }
-            _ => self.dispatch_user_message(*type_id, data, observer)?,
+            _ => self.dispatch_user_message(type_id, data, observer)?,
         }
         Ok(())
     }

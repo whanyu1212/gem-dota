@@ -177,6 +177,27 @@ impl AngleCodec {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub(super) enum HotCodec {
+    VarU32,
+    QuantizedNoFlags,
+    VarI32,
+    FloatRaw,
+    AnglePitchYaw,
+    Bool,
+    QuantizedWithFlags,
+    FixedU64,
+    FixedU8,
+    FixedI8,
+    FloatSimTime,
+    VarU64,
+    VarI64,
+    Component,
+    HSequence,
+    Cold,
+}
+
 impl Decoder {
     /// A nested fixed table's presence decoder.
     pub const BOOLEAN: Self = Self(Codec::Bool);
@@ -278,4 +299,97 @@ impl Decoder {
             Codec::Angle(codec) => Vector3(codec.decode(reader)?),
         })
     }
+
+    pub(super) fn compile_hot(
+        self,
+        quantized: &mut Vec<QuantizedFloatDecoder>,
+        cold: &mut Vec<Decoder>,
+    ) -> (HotCodec, u32) {
+        match self.0 {
+            Codec::VarU32 => (HotCodec::VarU32, 0),
+            Codec::VarI32 => (HotCodec::VarI32, 0),
+            Codec::Bool => (HotCodec::Bool, 0),
+            Codec::FixedU64 => (HotCodec::FixedU64, 0),
+            Codec::FixedU8 => (HotCodec::FixedU8, 0),
+            Codec::FixedI8 => (HotCodec::FixedI8, 0),
+            Codec::VarU64 => (HotCodec::VarU64, 0),
+            Codec::VarI64 => (HotCodec::VarI64, 0),
+            Codec::Component => (HotCodec::Component, 0),
+            Codec::HSequence => (HotCodec::HSequence, 0),
+            Codec::Float(FloatCodec::Raw) => (HotCodec::FloatRaw, 0),
+            Codec::Float(FloatCodec::SimulationTime) => (HotCodec::FloatSimTime, 0),
+            Codec::Float(FloatCodec::Quantized(qf)) => {
+                if qf.is_no_scale() {
+                    (HotCodec::FloatRaw, 0)
+                } else {
+                    let idx = quantized.len() as u32;
+                    quantized.push(qf);
+                    if qf.flags() == 0 {
+                        (HotCodec::QuantizedNoFlags, idx)
+                    } else {
+                        (HotCodec::QuantizedWithFlags, idx)
+                    }
+                }
+            }
+            Codec::Angle(AngleCodec::PitchYaw(bits)) => (HotCodec::AnglePitchYaw, bits),
+            Codec::String
+            | Codec::Bytes
+            | Codec::Normal
+            | Codec::Float(FloatCodec::Coord | FloatCodec::RuneTime)
+            | Codec::Vector2(_)
+            | Codec::Vector3(_)
+            | Codec::Vector4(_)
+            | Codec::Angle(_) => {
+                let idx = cold.len() as u32;
+                cold.push(self);
+                (HotCodec::Cold, idx)
+            }
+        }
+    }
+}
+
+#[inline]
+pub(super) fn decode_hot(
+    codec: HotCodec,
+    arg: u32,
+    reader: &mut BitReader<'_>,
+    quantized: &[QuantizedFloatDecoder],
+    cold: &[Decoder],
+) -> Result<FieldValue, BinaryError> {
+    use FieldValue::{Bool, Float, Signed, Unsigned, Vector3};
+
+    Ok(match codec {
+        HotCodec::VarU32 => Unsigned(u64::from(reader.read_varuint32()?)),
+        HotCodec::QuantizedNoFlags => Float(quantized[arg as usize].decode_no_flags(reader)?),
+        HotCodec::VarI32 => Signed(i64::from(reader.read_varint32()?)),
+        HotCodec::FloatRaw => Float(f64::from(reader.read_float()?)),
+        HotCodec::AnglePitchYaw => Vector3([reader.read_angle(arg)?, reader.read_angle(arg)?, 0.0]),
+        HotCodec::Bool => Bool(reader.read_boolean()?),
+        HotCodec::QuantizedWithFlags => Float(quantized[arg as usize].decode(reader)?),
+        HotCodec::FixedU64 => Unsigned(reader.read_le_uint64()?),
+        HotCodec::FixedU8 => Unsigned(u64::from(reader.read_bits_known(8)?)),
+        HotCodec::FixedI8 => Signed(i64::from(reader.read_bits_known(8)? as i8)),
+        _ => return decode_cold(codec, arg, reader, cold),
+    })
+}
+
+#[cold]
+#[inline(never)]
+fn decode_cold(
+    codec: HotCodec,
+    arg: u32,
+    reader: &mut BitReader<'_>,
+    cold: &[Decoder],
+) -> Result<FieldValue, BinaryError> {
+    use FieldValue::{Float, Signed, Unsigned};
+
+    Ok(match codec {
+        HotCodec::FloatSimTime => Float(f64::from(reader.read_varuint32()?) * (1.0 / 30.0)),
+        HotCodec::VarU64 => Unsigned(reader.read_varuint64()?),
+        HotCodec::VarI64 => Signed(reader.read_varint64()?),
+        HotCodec::Component => Unsigned(u64::from(reader.read_bits_known(1)?)),
+        HotCodec::HSequence => Signed(i64::from(reader.read_varuint32()?) - 1),
+        HotCodec::Cold => return cold[arg as usize].decode(reader),
+        _ => unreachable!("hot codec handled in decode_hot"),
+    })
 }

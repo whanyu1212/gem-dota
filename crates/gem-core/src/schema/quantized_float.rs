@@ -147,26 +147,46 @@ impl QuantizedFloatDecoder {
         self.high
     }
 
+    /// Returns whether this decoder reads a raw 32-bit float without scaling.
+    #[inline]
+    #[must_use]
+    pub(super) const fn is_no_scale(&self) -> bool {
+        self.no_scale
+    }
+
+    /// Reads the payload directly when no flag bits were transmitted.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the input ends before `self.bit_count` bits can be read.
+    #[inline]
+    pub(super) fn decode_no_flags(&self, reader: &mut BitReader<'_>) -> Result<f64, BinaryError> {
+        let raw = f64::from(reader.read_bits_known(self.bit_count)?);
+        Ok(self.low + (self.high - self.low) * raw * self.decode_multiplier)
+    }
+
     /// Reads the transmitted flag bits and payload needed for one float.
     ///
     /// # Errors
     ///
     /// Returns an error if the input ends before the value is complete.
+    #[inline]
     pub fn decode(&self, reader: &mut BitReader<'_>) -> Result<f64, BinaryError> {
         if self.no_scale {
-            return Ok(f64::from(f32::from_bits(reader.read_bits(32)?)));
+            return Ok(f64::from(f32::from_bits(reader.read_bits_known(32)?)));
         }
-        if self.flags & ROUND_DOWN != 0 && reader.read_boolean()? {
-            return Ok(self.low);
+        if self.flags != 0 {
+            if self.flags & ROUND_DOWN != 0 && reader.read_boolean()? {
+                return Ok(self.low);
+            }
+            if self.flags & ROUND_UP != 0 && reader.read_boolean()? {
+                return Ok(self.high);
+            }
+            if self.flags & ENCODE_ZERO != 0 && reader.read_boolean()? {
+                return Ok(0.0);
+            }
         }
-        if self.flags & ROUND_UP != 0 && reader.read_boolean()? {
-            return Ok(self.high);
-        }
-        if self.flags & ENCODE_ZERO != 0 && reader.read_boolean()? {
-            return Ok(0.0);
-        }
-        let raw = f64::from(reader.read_bits(self.bit_count)?);
-        Ok(self.low + (self.high - self.low) * raw * self.decode_multiplier)
+        self.decode_no_flags(reader)
     }
 }
 
