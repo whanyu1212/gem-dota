@@ -589,3 +589,52 @@ fn team_touch_gating_respects_entity_identity() {
     collector.on_entity(4, &manager, &replacement, EntityOp::UPDATED);
     assert_eq!(collector.teams[0].values(false).unwrap()[0].gold, 325);
 }
+
+#[test]
+fn gates_counters_on_updated_paths_and_tracks_dirty_team() {
+    use crate::binary::BitReader;
+    use crate::schema::FieldReader;
+    use crate::schema::FieldValue::Signed;
+
+    let manager = EntityManager::new(schema());
+    let schema = manager.schema();
+    let mut collector = GoldLedgerCollector::default();
+    let mut team = entity(schema, RADIANT);
+    set(&mut team, &[0, 0, 4], Signed(100));
+    set(&mut team, &[0, 0, 9], Signed(3));
+    collector.on_entity(1, &manager, &team, EntityOp::CREATED);
+    assert_eq!(collector.teams[0].counters[0][0], 3);
+
+    // An `UPDATED` without counter paths leaves cached terminal counters untouched.
+    set(&mut team, &[0, 0, 4], Signed(500));
+    set(&mut team, &[0, 0, 9], Signed(9));
+    let mut reader = BitReader::new(&[0x01]);
+    FieldReader::new()
+        .read_fields(
+            &mut reader,
+            schema,
+            team.serializer.unwrap(),
+            &mut team.state,
+        )
+        .unwrap();
+    collector.on_entity(2, &manager, &team, EntityOp::UPDATED);
+    assert_eq!(collector.teams[0].counters[0][0], 3);
+
+    // Marking a live post-horn team dirty defers reading until `take_dirty` materializes it.
+    collector.teams[0].mark_dirty((team.index, team.serial), 60);
+    assert!(collector.teams[0].is_dirty());
+    assert_eq!(collector.teams[0].values(false).unwrap()[0].gold, 100);
+    let (dirty_tick, dirty_identity) = collector.teams[0].take_dirty().unwrap();
+    assert_eq!(
+        (dirty_tick, dirty_identity),
+        (60, (team.index, team.serial))
+    );
+    assert!(!collector.teams[0].is_dirty());
+
+    // Displacing a dirty team entity materializes its final frame before drop.
+    set(&mut team, &[0, 0, 4], Signed(777));
+    collector.teams[0].mark_dirty((team.index, team.serial), 90);
+    collector.on_displaced(schema, &team);
+    assert!(!collector.teams[0].is_dirty());
+    assert_eq!(collector.teams[0].values(false).unwrap()[0].gold, 777);
+}

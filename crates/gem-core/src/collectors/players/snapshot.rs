@@ -7,7 +7,9 @@ static EMPTY_STR: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from(""));
 
 use super::cells::CELL_SIZE;
 use super::identity::hero_aliases;
-use crate::collectors::fields::{as_coordinate, as_unsigned32, read_integer, resolve};
+use crate::collectors::fields::{
+    EntityNamesCache, as_coordinate, as_unsigned32, read_integer, resolve,
+};
 use crate::collectors::gold_ledger::team_slot_field;
 use crate::schema::{FieldPath, SendTableSchema, SerializerId};
 use crate::state::entities::{Entity, EntityManager};
@@ -15,9 +17,21 @@ use crate::state::string_table::StringTable;
 
 const ITEM_SLOTS: usize = 17;
 const ABILITY_SLOTS: usize = 32;
+const TEAM_SLOTS: usize = 5;
+const RESOURCE_ROWS: usize = 30;
 const NULL_HANDLE: u32 = 0xff_ffff;
 
 type Path = Option<FieldPath>;
+
+#[inline]
+fn serializer_slot(id: Option<SerializerId>) -> usize {
+    id.map_or(0, |id| id.index() + 1)
+}
+
+enum AbilitySlotPath {
+    One(FieldPath),
+    Both(FieldPath, FieldPath),
+}
 
 /// One sampled player, with economy and cumulative combat totals as of this tick.
 #[derive(Debug, Clone, PartialEq)]
@@ -97,13 +111,29 @@ struct HeroPaths {
     dn: Path,
     life_state: Path,
     position: [Path; 4],
-    abilities: [[Path; 2]; ABILITY_SLOTS],
+    abilities: Vec<AbilitySlotPath>,
     items: [Path; ITEM_SLOTS],
+    fallback: Option<(Arc<str>, Arc<str>)>,
 }
 
 impl HeroPaths {
     fn new(schema: &SendTableSchema, entity: &Entity) -> Self {
         let field = |name: &str| resolve(entity, schema, name);
+        let fallback = entity.serializer.map(|_| {
+            let [_, fallback] = hero_aliases(&entity.class_name);
+            (Arc::clone(&entity.class_name), Arc::from(fallback))
+        });
+        let abilities = (0..ABILITY_SLOTS)
+            .filter_map(|slot| {
+                let modern = field(&format!("m_hAbilities.{slot:04}"));
+                let legacy = field(&format!("m_vecAbilities.{slot:04}"));
+                match (modern, legacy) {
+                    (Some(m), Some(l)) => Some(AbilitySlotPath::Both(m, l)),
+                    (Some(m), None) | (None, Some(m)) => Some(AbilitySlotPath::One(m)),
+                    (None, None) => None,
+                }
+            })
+            .collect();
         Self {
             team: field("m_iTeamNum"),
             level: field("m_nCurrentLevel"),
@@ -122,10 +152,9 @@ impl HeroPaths {
                 "CBodyComponent.m_vecY",
             ]
             .map(field),
-            abilities: std::array::from_fn(|slot| {
-                ["m_hAbilities", "m_vecAbilities"].map(|name| field(&format!("{name}.{slot:04}")))
-            }),
+            abilities,
             items: std::array::from_fn(|slot| field(&format!("m_hItems.{slot:04}"))),
+            fallback,
         }
     }
 
@@ -148,33 +177,44 @@ fn read_u32(entity: &Entity, path: &Path) -> Option<u32> {
 
 #[derive(Default)]
 struct NamedEntities {
-    paths: HashMap<Option<SerializerId>, [Path; 3]>,
+    paths: Vec<Option<[Path; 3]>>,
+    table_cache: EntityNamesCache,
 }
 
 impl NamedEntities {
-    fn fields(&mut self, schema: &SendTableSchema, entity: &Entity) -> &[Path; 3] {
-        self.paths.entry(entity.serializer).or_insert_with(|| {
+    fn fields_and_cache(
+        &mut self,
+        schema: &SendTableSchema,
+        entity: &Entity,
+    ) -> (&[Path; 3], &mut EntityNamesCache) {
+        let slot = serializer_slot(entity.serializer);
+        if slot >= self.paths.len() {
+            self.paths.resize_with(slot + 1, || None);
+        }
+        let fields = self.paths[slot].get_or_insert_with(|| {
             [
                 "m_pEntity.m_nameStringTableIndex",
                 "m_pEntity.m_nameStringableIndex",
                 "m_iLevel",
             ]
             .map(|name| resolve(entity, schema, name))
-        })
+        });
+        (fields, &mut self.table_cache)
     }
 
-    fn name<'a>(
+    fn name(
         fields: &[Path; 3],
         entity: &Entity,
-        names: &'a StringTable,
-    ) -> Option<&'a Arc<str>> {
+        names: &StringTable,
+        cache: &mut EntityNamesCache,
+    ) -> Option<Arc<str>> {
         // The older spelling is used only if the modern field has no integer value.
         let index =
             read_integer(entity, &fields[0]).or_else(|| read_integer(entity, &fields[1]))?;
         if index < 0 {
             return None;
         }
-        names.get(index).map(|entry| &entry.key)
+        cache.get(names, index)
     }
 
     fn abilities(
@@ -182,19 +222,25 @@ impl NamedEntities {
         manager: &EntityManager,
         names: &StringTable,
         hero: &Entity,
-        slots: &[[Path; 2]],
+        slots: &[AbilitySlotPath],
     ) -> Vec<(Arc<str>, i64)> {
-        let mut learned: Vec<(Arc<str>, i64)> = Vec::new();
-        for [modern, legacy] in slots {
-            let handle = read_u32(hero, modern).or_else(|| read_u32(hero, legacy));
+        let mut learned: Vec<(Arc<str>, i64)> = Vec::with_capacity(8);
+        for slot in slots {
+            let handle = match slot {
+                AbilitySlotPath::One(path) => entity_u32(hero, path),
+                AbilitySlotPath::Both(modern, legacy) => {
+                    entity_u32(hero, modern).or_else(|| entity_u32(hero, legacy))
+                }
+            };
             let Some(ability) = resolve_handle(manager, handle) else {
                 continue;
             };
-            let fields = self.fields(manager.schema(), ability);
+            let (fields, cache) = self.fields_and_cache(manager.schema(), ability);
             let Some(level) = read_integer(ability, &fields[2]).filter(|level| *level > 0) else {
                 continue;
             };
-            let Some(name) = Self::name(fields, ability, names).filter(|name| !name.is_empty())
+            let Some(name) =
+                Self::name(fields, ability, names, cache).filter(|name| !name.is_empty())
             else {
                 continue;
             };
@@ -204,11 +250,16 @@ impl NamedEntities {
             {
                 *previous = level;
             } else {
-                learned.push((Arc::clone(name), level));
+                learned.push((name, level));
             }
         }
         learned
     }
+}
+
+#[inline]
+fn entity_u32(entity: &Entity, path: &FieldPath) -> Option<u32> {
+    entity.state.get(path).and_then(as_unsigned32)
 }
 
 fn resolve_handle(manager: &EntityManager, handle: Option<u32>) -> Option<&Entity> {
@@ -217,18 +268,30 @@ fn resolve_handle(manager: &EntityManager, handle: Option<u32>) -> Option<&Entit
 
 #[derive(Default)]
 pub(super) struct SnapshotReader {
-    hero_paths: HashMap<Option<SerializerId>, HeroPaths>,
+    hero_paths: Vec<Option<HeroPaths>>,
     named: NamedEntities,
     fallback_names: HashMap<Arc<str>, Arc<str>>,
-    team_paths: HashMap<(Option<SerializerId>, usize), [Path; 7]>,
-    resource_levels: HashMap<(Option<SerializerId>, usize), Path>,
+    team_paths: Vec<Option<[Option<[Path; 7]>; TEAM_SLOTS]>>,
+    extra_team_paths: HashMap<(Option<SerializerId>, usize), [Path; 7]>,
+    resource_levels: Vec<Option<[Option<Path>; RESOURCE_ROWS]>>,
+    extra_resource_levels: HashMap<(Option<SerializerId>, usize), Path>,
 }
 
 impl SnapshotReader {
+    fn ensure_hero_paths(&mut self, schema: &SendTableSchema, hero: &Entity) -> usize {
+        let slot = serializer_slot(hero.serializer);
+        if slot >= self.hero_paths.len() {
+            self.hero_paths.resize_with(slot + 1, || None);
+        }
+        if self.hero_paths[slot].is_none() {
+            self.hero_paths[slot] = Some(HeroPaths::new(schema, hero));
+        }
+        slot
+    }
+
     fn hero_paths(&mut self, schema: &SendTableSchema, hero: &Entity) -> &HeroPaths {
-        self.hero_paths
-            .entry(hero.serializer)
-            .or_insert_with(|| HeroPaths::new(schema, hero))
+        let slot = self.ensure_hero_paths(schema, hero);
+        self.hero_paths[slot].as_ref().expect("populated above")
     }
 
     pub(super) fn position(
@@ -254,10 +317,21 @@ impl SnapshotReader {
         hero: &Entity,
     ) -> Option<Arc<str>> {
         let names = names?;
-        NamedEntities::name(self.named.fields(schema, hero), hero, names).map(Arc::clone)
+        let (fields, cache) = self.named.fields_and_cache(schema, hero);
+        NamedEntities::name(fields, hero, names, cache)
     }
 
-    fn fallback_hero_name(&mut self, class_name: &Arc<str>) -> Arc<str> {
+    fn fallback_hero_name(&mut self, class_name: &Arc<str>, serializer_slot: usize) -> Arc<str> {
+        if let Some((cached_class, name)) = self
+            .hero_paths
+            .get(serializer_slot)
+            .and_then(Option::as_ref)
+            .and_then(|paths| paths.fallback.as_ref())
+        {
+            if cached_class == class_name {
+                return Arc::clone(name);
+            }
+        }
         self.fallback_names
             .entry(Arc::clone(class_name))
             .or_insert_with(|| {
@@ -267,6 +341,7 @@ impl SnapshotReader {
             .clone()
     }
 
+    #[cfg(test)]
     pub(super) fn build(
         &mut self,
         manager: &EntityManager,
@@ -275,14 +350,41 @@ impl SnapshotReader {
         tick: u32,
         player_id: usize,
     ) -> PlayerSnapshot {
+        self.build_with_items(manager, names, hero, tick, player_id, false)
+    }
+
+    pub(super) fn build_with_items(
+        &mut self,
+        manager: &EntityManager,
+        names: Option<&StringTable>,
+        hero: &Entity,
+        tick: u32,
+        player_id: usize,
+        include_items: bool,
+    ) -> PlayerSnapshot {
         let schema = manager.schema();
+        let hero_slot = self.ensure_hero_paths(schema, hero);
         let npc_name = self
             .hero_name(schema, names, hero)
-            .unwrap_or_else(|| self.fallback_hero_name(&hero.class_name));
-        let paths = self
-            .hero_paths
-            .entry(hero.serializer)
-            .or_insert_with(|| HeroPaths::new(schema, hero));
+            .unwrap_or_else(|| self.fallback_hero_name(&hero.class_name, hero_slot));
+        let ability_levels = names
+            .map(|table| {
+                let paths = self.hero_paths[hero_slot]
+                    .as_ref()
+                    .expect("populated above");
+                self.named.abilities(manager, table, hero, &paths.abilities)
+            })
+            .unwrap_or_default();
+        let items = if include_items {
+            names
+                .map(|table| self.read_items(manager, table, hero, hero_slot))
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let paths = self.hero_paths[hero_slot]
+            .as_ref()
+            .expect("populated above");
         let int = |path| read_integer(hero, path).unwrap_or_default();
         let mana = |path| {
             read_float(hero, path)
@@ -306,11 +408,36 @@ impl SnapshotReader {
             lh: int(&paths.lh),
             dn: int(&paths.dn),
             life_state: int(&paths.life_state),
-            ability_levels: names
-                .map(|table| self.named.abilities(manager, table, hero, &paths.abilities))
-                .unwrap_or_default(),
+            ability_levels,
+            items,
             ..Default::default()
         }
+    }
+
+    fn read_items(
+        &mut self,
+        manager: &EntityManager,
+        names: &StringTable,
+        hero: &Entity,
+        hero_slot: usize,
+    ) -> Vec<(usize, Arc<str>)> {
+        let schema = manager.schema();
+        let paths = self.hero_paths[hero_slot]
+            .as_ref()
+            .expect("populated above");
+        let mut items = Vec::with_capacity(6);
+        for (slot, path) in paths.items.iter().enumerate() {
+            let Some(item) = resolve_handle(manager, read_u32(hero, path)) else {
+                continue;
+            };
+            let (fields, cache) = self.named.fields_and_cache(schema, item);
+            if let Some(name) =
+                NamedEntities::name(fields, item, names, cache).filter(|n| !n.is_empty())
+            {
+                items.push((slot, name));
+            }
+        }
+        items
     }
 
     pub(super) fn inventory(
@@ -322,38 +449,36 @@ impl SnapshotReader {
         let Some(names) = names else {
             return Vec::new();
         };
-        let schema = manager.schema();
-        let paths = self
-            .hero_paths
-            .entry(hero.serializer)
-            .or_insert_with(|| HeroPaths::new(schema, hero));
-        paths
-            .items
-            .iter()
-            .enumerate()
-            .filter_map(|(slot, path)| {
-                let item = resolve_handle(manager, read_u32(hero, path))?;
-                let name = NamedEntities::name(self.named.fields(schema, item), item, names)?;
-                (!name.is_empty()).then(|| (slot, Arc::clone(name)))
-            })
-            .collect()
+        let hero_slot = self.ensure_hero_paths(manager.schema(), hero);
+        self.read_items(manager, names, hero, hero_slot)
     }
 
     fn team_fields(&mut self, schema: &SendTableSchema, team: &Entity, slot: usize) -> &[Path; 7] {
-        self.team_paths
-            .entry((team.serializer, slot))
-            .or_insert_with(|| {
-                [
-                    "m_iNetWorth",
-                    "m_iTotalEarnedGold",
-                    "m_iTotalEarnedXP",
-                    "m_iLastHitCount",
-                    "m_iDenyCount",
-                    "m_iReliableGold",
-                    "m_iUnreliableGold",
-                ]
-                .map(|name| resolve(team, schema, &team_slot_field(slot, name)))
-            })
+        let build = || {
+            [
+                "m_iNetWorth",
+                "m_iTotalEarnedGold",
+                "m_iTotalEarnedXP",
+                "m_iLastHitCount",
+                "m_iDenyCount",
+                "m_iReliableGold",
+                "m_iUnreliableGold",
+            ]
+            .map(|name| resolve(team, schema, &team_slot_field(slot, name)))
+        };
+        if slot < TEAM_SLOTS {
+            let s_idx = serializer_slot(team.serializer);
+            if s_idx >= self.team_paths.len() {
+                self.team_paths.resize_with(s_idx + 1, || None);
+            }
+            let by_slot =
+                self.team_paths[s_idx].get_or_insert_with(|| std::array::from_fn(|_| None));
+            by_slot[slot].get_or_insert_with(build)
+        } else {
+            self.extra_team_paths
+                .entry((team.serializer, slot))
+                .or_insert_with(build)
+        }
     }
 
     pub(super) fn total_earned_xp(
@@ -392,16 +517,26 @@ impl SnapshotReader {
                 + read_integer(team, unreliable).unwrap_or_default();
         }
         if let Some(resource) = resource {
-            let path = self
-                .resource_levels
-                .entry((resource.serializer, resource_row))
-                .or_insert_with(|| {
-                    resolve(
-                        resource,
-                        schema,
-                        &format!("m_vecPlayerTeamData.{resource_row:04}.m_iLevel"),
-                    )
-                });
+            let resolve_row = || {
+                resolve(
+                    resource,
+                    schema,
+                    &format!("m_vecPlayerTeamData.{resource_row:04}.m_iLevel"),
+                )
+            };
+            let path = if resource_row < RESOURCE_ROWS {
+                let s_idx = serializer_slot(resource.serializer);
+                if s_idx >= self.resource_levels.len() {
+                    self.resource_levels.resize_with(s_idx + 1, || None);
+                }
+                let by_row = self.resource_levels[s_idx]
+                    .get_or_insert_with(|| std::array::from_fn(|_| None));
+                by_row[resource_row].get_or_insert_with(resolve_row)
+            } else {
+                self.extra_resource_levels
+                    .entry((resource.serializer, resource_row))
+                    .or_insert_with(resolve_row)
+            };
             if let Some(level) = read_integer(resource, path).filter(|&level| level > 0) {
                 snap.level = level;
             }

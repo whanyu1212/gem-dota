@@ -21,14 +21,20 @@ pub(super) struct Sampling {
 }
 
 impl Sampling {
+    #[inline]
+    pub(super) fn started(&self) -> bool {
+        self.game_start.is_some()
+    }
+
     /// The horn can arrive after another entity already triggered this tick's check.
+    #[inline]
     pub(super) fn observe_start(&mut self, state: EntityReplayState<'_>) -> bool {
-        let Some(start) = state.clock.clock.game_start_tick else {
-            return false;
-        };
         if self.game_start.is_some() {
             return false;
         }
+        let Some(start) = state.clock.clock.game_start_tick else {
+            return false;
+        };
         self.game_start = Some(start);
         self.last_dense = Some(start);
         let game_time = state.clock.game_time_s;

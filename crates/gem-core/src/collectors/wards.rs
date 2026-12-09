@@ -152,7 +152,7 @@ pub(super) struct WardCollector {
     events: Vec<WardEvent>,
     /// The placement record for each slot whose previous life state was alive.
     active: HashMap<u32, usize>,
-    ward_paths: HashMap<SerializerId, WardPaths>,
+    ward_paths: Vec<Option<WardPaths>>,
     owners: WardOwners,
     pending: Vec<Departure>,
     deaths: [VecDeque<WardDeath>; 2],
@@ -177,7 +177,7 @@ impl WardCollector {
             "CDOTA_NPC_Observer_Ward" => WardType::Observer,
             "CDOTA_NPC_Observer_Ward_TrueSight" => WardType::Sentry,
             name if name.starts_with(HERO_PREFIX) => {
-                self.owners.observe_hero(schema, tables, entity);
+                self.owners.observe_hero(schema, tables, entity, op);
                 return;
             }
             _ => return,
@@ -188,9 +188,11 @@ impl WardCollector {
             return;
         }
         let paths = entity.serializer.map(|serializer| {
-            self.ward_paths
-                .entry(serializer)
-                .or_insert_with(|| WardPaths::resolve(schema, serializer))
+            let idx = serializer.index();
+            if idx >= self.ward_paths.len() {
+                self.ward_paths.resize_with(idx + 1, || None);
+            }
+            self.ward_paths[idx].get_or_insert_with(|| WardPaths::resolve(schema, serializer))
         });
         let life_state = paths
             .as_ref()

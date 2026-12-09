@@ -1,10 +1,11 @@
 //! Coach-aware player resource counters from the same rows used for hero selection.
 
 use crate::collectors::fields::read_integer;
+use crate::collectors::visibility::CanonicalHeroes;
 use crate::schema::{FieldPath, SendTableSchema};
 use crate::state::entities::{Entity, resolve_field};
 
-use super::{PlayerIdentity, PlayerRecords, RESOURCE_CLASS};
+use super::{PlayerRecords, RESOURCE_CLASS};
 
 const PLAYERS: usize = 10;
 const RESOURCE_ROWS: usize = 30;
@@ -55,11 +56,11 @@ impl Scoreboard {
         &mut self,
         tick: u32,
         resource: &Entity,
-        identity: &PlayerIdentity,
+        canonical: &CanonicalHeroes,
         records: &mut PlayerRecords,
     ) {
         for (player_id, previous) in self.last.iter_mut().enumerate() {
-            let paths = &self.paths[identity.resource_index(player_id)];
+            let paths = &self.paths[canonical.resource_index(player_id)];
             let logs = [
                 &mut records.kill_ticks,
                 &mut records.death_ticks,
@@ -84,11 +85,11 @@ impl Scoreboard {
     pub(super) fn final_rows(
         &self,
         resource: &Entity,
-        identity: &PlayerIdentity,
+        canonical: &CanonicalHeroes,
     ) -> Vec<ScoreboardRow> {
         (0..PLAYERS)
             .filter_map(|player_id| {
-                let paths = &self.paths[identity.resource_index(player_id)];
+                let paths = &self.paths[canonical.resource_index(player_id)];
                 let [kills, deaths, assists] =
                     paths.each_ref().map(|path| read_integer(resource, path));
                 (kills.is_some() || deaths.is_some() || assists.is_some()).then_some(

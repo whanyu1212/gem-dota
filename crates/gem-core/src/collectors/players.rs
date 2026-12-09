@@ -14,6 +14,7 @@ pub use scoreboard::{CounterRise, ScoreboardRow};
 pub use snapshot::PlayerSnapshot;
 pub use tick_start::{IntervalSample, LaneSample, StartingItem};
 
+use crate::collectors::visibility::CanonicalHeroes;
 use crate::replay::EntityReplayState;
 use crate::schema::SendTableSchema;
 use crate::state::{
@@ -81,15 +82,38 @@ pub(super) struct PlayerCollector {
     scoreboard: Scoreboard,
     sampling: Sampling,
     tick_start: TickStart,
-    totals: HashMap<usize, CombatTotals>,
+    totals: [CombatTotals; 10],
+    extra_totals: HashMap<usize, CombatTotals>,
     records: PlayerRecords,
 }
 
 impl PlayerCollector {
+    #[inline]
+    fn totals_mut(&mut self, id: usize) -> &mut CombatTotals {
+        if id < self.totals.len() {
+            &mut self.totals[id]
+        } else {
+            self.extra_totals.entry(id).or_default()
+        }
+    }
+
+    #[inline]
+    fn totals_get(&self, id: usize) -> Option<&CombatTotals> {
+        if id < self.totals.len() {
+            Some(&self.totals[id])
+        } else {
+            self.extra_totals.get(&id)
+        }
+    }
     pub(super) fn on_schema(&mut self, schema: &SendTableSchema) {
         self.identity.on_schema(schema);
         self.reader = SnapshotReader::default();
         self.scoreboard.on_schema(schema);
+    }
+
+    #[inline]
+    pub(super) fn sampling_started(&self) -> bool {
+        self.sampling.started()
     }
 
     #[inline]
@@ -98,35 +122,29 @@ impl PlayerCollector {
         state: EntityReplayState<'_>,
         entity: &Entity,
         displaced: Option<Box<Entity>>,
+        canonical: &CanonicalHeroes,
     ) {
         if let Some(displaced) = displaced {
             self.identity.displace(entity, displaced);
         }
         if self.sampling.observe_start(state) {
-            self.sample(state, SampleKind::Minute);
+            self.sample(state, SampleKind::Minute, canonical);
         }
     }
 
     pub(super) fn on_entity(
         &mut self,
         state: EntityReplayState<'_>,
+        canonical: &CanonicalHeroes,
+        controller_slot: Option<usize>,
         entity: &Entity,
         op: EntityOp,
-        displaced: Option<Box<Entity>>,
     ) {
-        if let Some(displaced) = displaced {
-            self.identity.displace(entity, displaced);
-        }
-        if self.sampling.observe_start(state) {
-            self.sample(state, SampleKind::Minute);
-        }
-
         let refreshed_resource =
             entity.class_name.as_ref() == RESOURCE_CLASS && !op.has(EntityOp::DELETED);
-        let previous_rows = refreshed_resource
-            .then(|| self.identity.resource_indices())
-            .flatten();
-        let should_sample = self.identity.observe(state.manager, entity, op);
+        let should_sample =
+            self.identity
+                .observe(state.manager, canonical, controller_slot, entity, op);
         let combat_log_index = self.records.combat_log_count;
         self.records
             .combat_name_updates
@@ -141,39 +159,51 @@ impl PlayerCollector {
                     }),
             );
         if refreshed_resource {
-            if previous_rows.is_some() && previous_rows != self.identity.resource_indices() {
+            let current_rows = self.identity.resource_indices(canonical);
+            if self.records.resource_indices.is_some()
+                && self.records.resource_indices != current_rows
+            {
                 self.scoreboard.reset();
             }
-            self.records.resource_indices = self.identity.resource_indices();
+            self.records.resource_indices = current_rows;
             self.scoreboard
-                .record_changes(state.tick, entity, &self.identity, &mut self.records);
+                .record_changes(state.tick, entity, canonical, &mut self.records);
         }
 
         if should_sample {
             if let Some(kind) = self.sampling.on_change(state) {
-                self.sample(state, kind);
+                self.sample(state, kind, canonical);
             }
         }
     }
 
-    pub(super) fn on_tick_start(&mut self, state: EntityReplayState<'_>) {
+    pub(super) fn on_tick_start(
+        &mut self,
+        state: EntityReplayState<'_>,
+        canonical: &CanonicalHeroes,
+    ) {
         self.tick_start.sample(
             state,
             &self.identity,
+            canonical,
             &mut self.reader,
             self.sampling.ended(),
             &mut self.records,
         );
     }
 
-    pub(super) fn on_game_end(&mut self, state: Option<EntityReplayState<'_>>) {
+    pub(super) fn on_game_end(
+        &mut self,
+        state: Option<EntityReplayState<'_>>,
+        canonical: &CanonicalHeroes,
+    ) {
         self.sampling.end();
         let Some(state) = state else {
             return;
         };
-        self.sample(state, SampleKind::Dense);
+        self.sample(state, SampleKind::Dense, canonical);
         if let Some(resource) = self.identity.resource(state.manager) {
-            self.records.scoreboard = self.scoreboard.final_rows(resource, &self.identity);
+            self.records.scoreboard = self.scoreboard.final_rows(resource, canonical);
         }
     }
 
@@ -182,7 +212,7 @@ impl PlayerCollector {
         match entry.log_type {
             CombatLogType::Damage if entry.target_is_hero && !entry.target_is_illusion => {
                 if let Some(id) = self.identity.source_to_pid(entry) {
-                    self.totals.entry(id).or_default().damage += i64::from(entry.value);
+                    self.totals_mut(id).damage += i64::from(entry.value);
                 }
             }
             CombatLogType::Heal if entry.target_is_hero && !entry.target_is_illusion => {
@@ -193,40 +223,48 @@ impl PlayerCollector {
                 };
                 if &entry.target_name != source {
                     if let Some(id) = self.identity.source_to_pid(entry) {
-                        self.totals.entry(id).or_default().healing += i64::from(entry.value);
+                        self.totals_mut(id).healing += i64::from(entry.value);
                     }
                 }
             }
             CombatLogType::Death if entry.target_is_hero && !entry.will_reincarnate => {
                 if let Some(id) = self.identity.hero_to_pid(&entry.target_name) {
-                    self.totals.entry(id).or_default().deaths += 1;
+                    self.totals_mut(id).deaths += 1;
                 }
             }
             _ => {}
         }
         if entry.stun_duration > 0.0 && entry.attacker_is_hero {
             if let Some(id) = self.identity.hero_to_pid(&entry.attacker_name) {
-                self.totals.entry(id).or_default().stuns += f64::from(entry.stun_duration);
+                self.totals_mut(id).stuns += f64::from(entry.stun_duration);
             }
         }
     }
 
-    fn sample(&mut self, state: EntityReplayState<'_>, kind: SampleKind) {
+    fn sample(
+        &mut self,
+        state: EntityReplayState<'_>,
+        kind: SampleKind,
+        canonical: &CanonicalHeroes,
+    ) {
         let names = state.string_tables.by_name(ENTITY_NAMES);
         let manager = state.manager;
-        for (player, hero) in self.identity.selected(manager) {
-            let mut row = self.reader.build(manager, names, hero, state.tick, player);
+        let dense = matches!(kind, SampleKind::Dense);
+        for (player, hero) in self.identity.selected(manager, canonical) {
+            let mut row = self
+                .reader
+                .build_with_items(manager, names, hero, state.tick, player, dense);
             row.game_time_s = state.clock.game_time_s;
             let team_data = self.identity.team_data(manager, Some(row.team));
             self.reader.overlay(
                 &mut row,
                 manager.schema(),
                 team_data,
-                self.identity.team_slot(player),
+                self.identity.team_slot(canonical, player),
                 self.identity.resource(manager),
-                self.identity.resource_index(player),
+                self.identity.resource_index(canonical, player),
             );
-            if let Some(totals) = self.totals.get(&player) {
+            if let Some(totals) = self.totals_get(player) {
                 row.total_hero_damage = totals.damage;
                 row.total_hero_healing = totals.healing;
                 row.total_deaths = totals.deaths;
@@ -234,7 +272,6 @@ impl PlayerCollector {
             }
             match kind {
                 SampleKind::Dense => {
-                    row.items = self.reader.inventory(manager, names, hero);
                     if state.clock.tick_start_raw_s.is_none() {
                         self.records.capture_starting_items(
                             state.tick,
