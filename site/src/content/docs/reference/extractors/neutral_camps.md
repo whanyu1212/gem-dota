@@ -128,16 +128,6 @@ Collects camp creeps, spawner tiers and stack credits during a parse.
 
 Source: [src/gem/extractors/neutral_camps.py:162](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/extractors/neutral_camps.py#L162)
 
-#### Properties
-
-##### `_tick`
-
-Signature: `def NeutralCampExtractor._tick(self) -> int`
-
-No docstring available.
-
-Source: [src/gem/extractors/neutral_camps.py:205](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/extractors/neutral_camps.py#L205)
-
 #### Methods
 
 ##### `attach`

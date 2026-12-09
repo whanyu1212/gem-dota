@@ -51,16 +51,6 @@ Extracts ward placement, expiry, and kill events from the entity stream.
 
 Source: [src/gem/extractors/wards.py:131](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/extractors/wards.py#L131)
 
-#### Properties
-
-##### `_tick`
-
-Signature: `def WardsExtractor._tick(self) -> int`
-
-No docstring available.
-
-Source: [src/gem/extractors/wards.py:188](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/extractors/wards.py#L188)
-
 #### Methods
 
 ##### `attach`

@@ -44,11 +44,11 @@ match has no rows for it, so per-replay files concatenate cleanly.
 | `"entity_visibility"` | Change-only packet-boundary visibility and lifecycle for networked Dota NPC entities |
 | `"vision_modifiers"` | Flat vision-relevant modifier application lifecycles and evidence |
 | `"vision_modifier_pairing_issues"` | Flat ambiguous/orphan modifier removal evidence |
-| `"player_kills_log"`, `"player_purchase_log"`, `"player_runes_log"`, `"player_buyback_log"` | Per-player combat-log projections |
+| `"player_kills_log"`, `"player_assists_log"`, `"player_purchase_log"`, `"player_runes_log"`, `"player_buyback_log"` | Per-player kill, assist, purchase, rune, and buyback logs |
 
 ### Optional groups
 
-Pass `include=["analysis"]` and/or `include=["opendota"]` to add these tables.
+Pass `include=["analysis"]`, `include=["gold_ledger"]`, and/or `include=["opendota"]` to add these tables.
 
 | Group | Key | Contents |
 |---|---|---|
@@ -58,6 +58,8 @@ Pass `include=["analysis"]` and/or `include=["opendota"]` to add these tables.
 | `analysis` | `"farming_routes"` | One row per player with route availability, camp-catalog metadata, and segment/point counts |
 | `analysis` | `"farming_route_segments"` | Camp-local route windows with boundary provenance, sampled coverage, neutral/resource support, evidence strength, and gaps |
 | `analysis` | `"farming_route_points"` | Sampled path points with deterministic camp membership and optional segment membership |
+| `gold_ledger` | `"player_gold_ledger"` | Per-player end-of-game earned/spent/lost gold ledger breakdown |
+| `gold_ledger` | `"player_gold_ledger_minutes"` | Per-player per-minute gold ledger snapshots |
 | `opendota` | `"opendota_objectives"` | OpenDota-shaped unified objective timeline |
 | `opendota` | `"opendota_teamfights"` | OpenDota-compatible 3+ death temporal teamfight windows; the per-player breakdown is a JSON string in `players` |
 
@@ -81,4 +83,4 @@ def build_dataframes(match: ParsedMatch, *, include: Iterable[str] = ()) -> dict
 
 Convert a :class:`ParsedMatch` into a dict of flat pandas DataFrames.
 
-Source: [src/gem/results/dataframes.py:187](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/dataframes.py#L187)
+Source: [src/gem/results/dataframes.py:418](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/dataframes.py#L418)

@@ -13,10 +13,11 @@ import gem
 match = gem.parse("my_replay.dem")
 ```
 
-`gem.parse()` runs the bundled Rust replay engine and builds the `ParsedMatch` in
-Python (about 3.5–3.8 seconds for a typical 38-minute replay on an Apple M2; see
-[Parser Performance](../deep-dives/parser-performance.md#rust-cutover)). Save the
-result with `gem.to_json()` or Parquet to reuse it without parsing again.
+`gem.parse()` runs both replay ingestion and post-parse assembly in the bundled
+Rust engine (`2.2 s` median wall time across a 63-match GCE `c3-standard-8`
+corpus, `43.0 MiB/s`; see
+[Parser Performance](../deep-dives/parser-performance.md)). Save the result with
+`gem.to_json()` or Parquet to reuse it without parsing again.
 
 ---
 
@@ -204,8 +205,9 @@ player.total_earned_gold_t_min[-1]  # int: cumulative gold at the last minute sa
 player.lh_t_min[-1]                 # int: last-hit count at the last minute sample
 player.dn_t_min[-1]                 # int: deny count at the last minute sample
 player.total_hero_damage_t_min[-1]  # int: cumulative hero damage (m_flHeroDamage counter)
-player.tower_damage_t_min[-1]       # int: cumulative tower damage (m_flTowerDamage counter)
-player.camps_stacked_t_min[-1]      # int: cumulative neutral camps stacked (m_iCampsStacked)
+# Empty (`[]`) when the replay schema lacks the counter:
+player.tower_damage_t_min[-1] if player.tower_damage_t_min else 0   # cumulative tower damage
+player.camps_stacked_t_min[-1] if player.camps_stacked_t_min else 0 # cumulative camps stacked
 
 # Total damage dealt / received — dicts keyed by target/attacker NPC name
 player.damage            # dict[str, int]: damage dealt per target
@@ -223,10 +225,15 @@ inventory.
 ### Time-series logs
 
 ```python
+player.kills_log       # list[CombatLogEntry]: hero kills attributed to this player
+player.assists_log     # list[AssistLogEntry]: scoreboard assists paired with same-tick deaths
 player.purchase_log    # list[CombatLogEntry]: item purchases in order (value_name = item)
 player.runes_log       # list[CombatLogEntry]: rune pickups (rune_type = rune)
 player.buyback_log     # list[CombatLogEntry]: raw BUYBACK entries
 player.buybacks        # list[BuybackEvent]: one per buyback, with its gold cost
+
+for assist in player.assists_log:
+    print(assist.tick, assist.victim, assist.game_time_s, assist.ambiguous)
 
 for bb in player.buybacks:
     # cost is exact when cost_exact, else estimated as 200 + net_worth // 13.

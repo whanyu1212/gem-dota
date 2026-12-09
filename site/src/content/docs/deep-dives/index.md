@@ -23,6 +23,11 @@ covers the name tables and entity baselines those parts rely on.
 
 ## Pipeline
 
+`gem.parse()` runs binary decoding, collectors, and post-parse assembly in
+Rust (`crates/gem-core/`) before PyO3 materializes `ParsedMatch`. The pure-Python
+modules below implement the same pipeline for custom `ReplayParser` callbacks
+and protocol reference tests:
+
 ```text
 .dem bytes
   -> binary/stream.py
@@ -70,8 +75,9 @@ For custom callback usage, see [Writing Custom Extractors](../guides/07_custom_e
 
 ## Extractor Flow
 
-The high-level `gem.parse()` helper wires the standard extractors, collects normalized
-combat entries, then calls `build_parsed_match(...)`.
+The high-level `gem.parse()` helper delegates ingestion and post-parse assembly
+to `gem-core` and materializes `ParsedMatch` via PyO3, matching the Python
+`ReplayParser` + `build_parsed_match(...)` reference pipeline.
 
 Built-in extraction covers:
 

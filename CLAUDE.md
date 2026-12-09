@@ -73,11 +73,12 @@ driven by a schema (send tables) decoded at replay start.
 
 ### Module dependency order (read in this order)
 
-Standard replay parsing runs through `crates/gem-core/src/replay.rs` and the
-collectors under `crates/gem-core/src/collectors/`. The PyO3 bindings in
-`crates/gem-py` pass replay records to `results/_native_parse.py` for Python
-assembly. The Python low-level modules below also support custom callbacks,
-format inspection, and differential tests.
+Standard replay parsing runs through `crates/gem-core/src/replay.rs`, the
+collectors under `crates/gem-core/src/collectors/`, and the Rust post-parse
+pipeline under `crates/gem-core/src/post_parse/`. The PyO3 bindings in
+`crates/gem-py` materialize records (`assembled_bridge.rs`) and pass them to
+`results/_native_parse.py` to build `ParsedMatch`. The Python low-level modules
+below also support custom callbacks, format inspection, and differential tests.
 
 ```
 binary/reader.py          ← BitReader, all bit/byte/varint primitives
@@ -589,7 +590,7 @@ Key message classes used throughout the parser:
 
 ## Status
 
-Current version: **0.16.0** (see `pyproject.toml` and `CHANGELOG.md`).
+Current version: **0.17.0** (see `pyproject.toml` and `CHANGELOG.md`).
 
 The full parsing pipeline and all extractors are complete and stable: binary
 reader, entity system, combat log (S1+S2), string tables, every extractor, the
@@ -606,10 +607,13 @@ expose OpenDota-compatible consumed Aghanim's Scepter, Aghanim's Shard, and Moon
 Shard flags from the embedded Game Coordinator postgame summary. `gem-dota` is
 published to PyPI.
 
-The standard parse helpers and batch CLI use the bundled Rust engine. The
-[cutover benchmark](site/src/content/docs/deep-dives/parser-performance.md#rust-cutover)
-records end-to-end wall time, peak RSS, and output parity against the previous
-Python backend. Use `ReplayParser` directly for custom callback work.
+The standard parse helpers and batch CLI use the bundled Rust engine (with
+post-parse assembly in `gem-core::post_parse`, subprocess Parquet worker pools,
+and columnar DataFrame builders). See
+[Parser Performance](site/src/content/docs/deep-dives/parser-performance.md) for
+GCE cross-parser throughput numbers and the
+[cutover benchmark](site/src/content/docs/deep-dives/parser-performance.md#rust-cutover).
+Use `ReplayParser` directly for custom callback work.
 
 `CHANGELOG.md` is the per-release record; consult it before assuming a feature's
 state rather than trusting a static table here.

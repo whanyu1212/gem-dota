@@ -288,9 +288,13 @@ def _func_signature(
 
 
 def _class_signature(node: ast.ClassDef) -> str:
-    if node.bases:
-        bases = ", ".join(_expr(base) for base in node.bases)
-        return f"class {node.name}({bases})"
+    visible_bases = [
+        _expr(base)
+        for base in node.bases
+        if not (isinstance(base, ast.Name) and base.id.startswith("_"))
+    ]
+    if visible_bases:
+        return f"class {node.name}({', '.join(visible_bases)})"
     return f"class {node.name}"
 
 
@@ -333,25 +337,79 @@ def _find_function(
     return None
 
 
-def _public_methods(cls: ast.ClassDef) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
-    methods: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
-    for node in cls.body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            if _is_property(node):
-                continue
-            if node.name == "__init__" and ast.get_docstring(node, clean=True) is None:
-                continue
-            if node.name.startswith("_"):
-                continue
-            methods.append(node)
+def _resolve_base_class(
+    base: ast.AST, context: ModuleContext
+) -> tuple[ast.ClassDef, ModuleContext] | None:
+    if not isinstance(base, ast.Name):
+        return None
+    local = _find_class(context.tree, base.id)
+    if local is not None:
+        return local, context
+    reexport = _resolve_reexport_target(context, base.id)
+    if reexport is None or not reexport.startswith("gem."):
+        return None
+    base_ctx, remainder = _resolve_object_path(reexport)
+    if len(remainder) != 1:
+        return None
+    base_cls = _find_class(base_ctx.tree, remainder[0])
+    if base_cls is None:
+        return None
+    return base_cls, base_ctx
+
+
+def _iter_class_hierarchy(
+    cls: ast.ClassDef,
+    context: ModuleContext,
+    seen: set[tuple[str, str]] | None = None,
+) -> list[tuple[ast.ClassDef, ModuleContext]]:
+    seen = set() if seen is None else seen
+    key = (context.module_name, cls.name)
+    if key in seen:
+        return []
+    seen.add(key)
+    out = [(cls, context)]
+    for base in cls.bases:
+        resolved = _resolve_base_class(base, context)
+        if resolved is not None:
+            base_cls, base_ctx = resolved
+            out.extend(_iter_class_hierarchy(base_cls, base_ctx, seen))
+    return out
+
+
+def _public_methods(
+    cls: ast.ClassDef, context: ModuleContext
+) -> list[tuple[ast.FunctionDef | ast.AsyncFunctionDef, ModuleContext]]:
+    methods: list[tuple[ast.FunctionDef | ast.AsyncFunctionDef, ModuleContext]] = []
+    seen_names: set[str] = set()
+    for cur_cls, cur_ctx in _iter_class_hierarchy(cls, context):
+        for node in cur_cls.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if _is_property(node):
+                    continue
+                if node.name == "__init__" and ast.get_docstring(node, clean=True) is None:
+                    continue
+                if node.name.startswith("_") or node.name in seen_names:
+                    continue
+                seen_names.add(node.name)
+                methods.append((node, cur_ctx))
     return methods
 
 
-def _properties(cls: ast.ClassDef) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
-    props: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
-    for node in cls.body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and _is_property(node):
-            props.append(node)
+def _properties(
+    cls: ast.ClassDef, context: ModuleContext
+) -> list[tuple[ast.FunctionDef | ast.AsyncFunctionDef, ModuleContext]]:
+    props: list[tuple[ast.FunctionDef | ast.AsyncFunctionDef, ModuleContext]] = []
+    seen_names: set[str] = set()
+    for cur_cls, cur_ctx in _iter_class_hierarchy(cls, context):
+        for node in cur_cls.body:
+            if (
+                isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and _is_property(node)
+                and not node.name.startswith("_")
+                and node.name not in seen_names
+            ):
+                seen_names.add(node.name)
+                props.append((node, cur_ctx))
     return props
 
 
@@ -451,14 +509,14 @@ def _render_class(cls: ast.ClassDef, context: ModuleContext) -> list[str]:
                 out.append(f"| `{name}` | `{ann_text}` | `{default_text}` |")
             out.append("")
 
-    properties = _properties(cls)
+    properties = _properties(cls, context)
     if properties:
         out.append("#### Properties")
         out.append("")
-        for prop in properties:
+        for prop, prop_ctx in properties:
             prop_sig = _func_signature(prop, cls.name)
             prop_doc = _first_paragraph(ast.get_docstring(prop, clean=True))
-            prop_source = _gh_link(context.file_path, prop.lineno)
+            prop_source = _gh_link(prop_ctx.file_path, prop.lineno)
             out.extend(
                 [
                     f"##### `{prop.name}`",
@@ -467,19 +525,19 @@ def _render_class(cls: ast.ClassDef, context: ModuleContext) -> list[str]:
                     "",
                     prop_doc,
                     "",
-                    f"Source: [{context.file_path.relative_to(REPO_ROOT)}:{prop.lineno}]({prop_source})",
+                    f"Source: [{prop_ctx.file_path.relative_to(REPO_ROOT)}:{prop.lineno}]({prop_source})",
                     "",
                 ]
             )
 
-    methods = _public_methods(cls)
+    methods = _public_methods(cls, context)
     if methods:
         out.append("#### Methods")
         out.append("")
-        for method in methods:
+        for method, method_ctx in methods:
             method_sig = _func_signature(method, cls.name)
             method_doc = _first_paragraph(ast.get_docstring(method, clean=True))
-            method_source = _gh_link(context.file_path, method.lineno)
+            method_source = _gh_link(method_ctx.file_path, method.lineno)
             out.extend(
                 [
                     f"##### `{method.name}`",
@@ -488,7 +546,7 @@ def _render_class(cls: ast.ClassDef, context: ModuleContext) -> list[str]:
                     "",
                     method_doc,
                     "",
-                    f"Source: [{context.file_path.relative_to(REPO_ROOT)}:{method.lineno}]({method_source})",
+                    f"Source: [{method_ctx.file_path.relative_to(REPO_ROOT)}:{method.lineno}]({method_source})",
                     "",
                 ]
             )

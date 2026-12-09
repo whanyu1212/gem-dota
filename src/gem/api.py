@@ -277,8 +277,9 @@ def parse_to_dataframe(path: str | Path, *, include: Iterable[str] = ()) -> dict
     Args:
         path: Path to the ``.dem`` replay file.
         include: Optional table groups to add: ``"analysis"`` (farming,
-            Roshan and fight-positioning tables)
-            and/or ``"opendota"`` (OpenDota-shaped objective/teamfight views).
+            Roshan and fight-positioning tables), ``"gold_ledger"``
+            (per-player earned/spent gold breakdown), and/or ``"opendota"``
+            (OpenDota-shaped objective/teamfight views).
 
     Returns:
         Dictionary of DataFrames, each led by a ``match_id`` column. The core
@@ -293,7 +294,7 @@ def parse_to_dataframe(path: str | Path, *, include: Iterable[str] = ()) -> dict
           ``"smoke_members"``, ``"courier_snapshots"``, ``"neutral_item_finds"``
         - ``"hero_visibility_events"``, ``"entity_visibility"``,
           ``"vision_modifiers"``, ``"vision_modifier_pairing_issues"``
-        - per-player event logs (kills/purchases/runes/buybacks)
+        - per-player event logs (kills/assists/purchases/runes/buybacks)
 
     Raises:
         ValueError: If ``include`` names an unknown group.

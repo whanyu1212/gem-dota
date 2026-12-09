@@ -3,12 +3,16 @@
 ## Shipped engine
 
 `gem.parse()` now runs the replay reader, schema and state updates, combat log,
-and entity collectors in Rust. [PyO3](https://pyo3.rs) passes the replay records
-to Python for result assembly and analysis. [maturin](https://www.maturin.rs)
-ships the extension in the `gem-dota` wheels. Batch ingestion releases the GIL
-and runs on threads.
+entity collectors, and post-parse assembly (`gem-core::post_parse`) in Rust.
+[PyO3](https://pyo3.rs) (`gem-py`) materializes the `ParsedMatch` records
+directly, and Python handles columnar DataFrames, streaming PyArrow Parquet
+export, and post-parse analysis. [maturin](https://www.maturin.rs) ships the
+extension in the `gem-dota` wheels. `gem.parse_many()` releases the GIL across
+worker threads, while `gem.parse_many_to_parquet()` runs parallel worker
+subprocesses when `workers > 1`.
 
-See the [cutover benchmark](parser-performance.md#rust-cutover) for measured
+See [Parser Performance](parser-performance.md) (including the
+[cutover benchmark](parser-performance.md#rust-cutover)) for measured
 end-to-end speed, peak RSS, and parity. The direct Python `ReplayParser` remains
 available for custom callbacks and protocol reference tests.
 
