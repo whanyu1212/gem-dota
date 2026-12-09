@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Reduced `gem-core` entity-collector overhead across dispatch, visibility, neutral camps, gold ledger, ward owners, player snapshots, couriers, and draft tracking using serializer-indexed tables, 64-bit `FieldPath` update signature prefilters, deduplicated canonical-hero state, direct `EntityNames` table caching, and lazy post-horn team materialization while preserving output parity.
+
 ## [0.17.0] - 2026-12-09
 
 End-to-end throughput, memory, and OpenDota-parity release. Four coordinated

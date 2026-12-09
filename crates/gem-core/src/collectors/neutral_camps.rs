@@ -3,9 +3,11 @@
 
 use std::collections::{BTreeMap, HashMap, hash_map::Entry};
 
-use super::fields::{as_unsigned32, integer, read_integer, resolve, world_position};
+use super::fields::{
+    as_unsigned32, integer, read_integer, sig_mask, updated_hits_sig, world_position,
+};
 use crate::schema::{FieldPath, SendTableSchema, SerializerId};
-use crate::state::entities::{Entity, EntityFieldFilter, EntityOp};
+use crate::state::entities::{Entity, EntityOp, resolve_field};
 
 const CREEP_FIELDS: [&str; 3] = ["m_hNeutralSpawner", "m_bIsWaitingToSpawn", "m_lifeState"];
 const SLOTS: usize = 5;
@@ -80,15 +82,24 @@ struct TrackedCreep {
 }
 
 #[derive(Debug, Default)]
+struct NeutralSerializerInfo {
+    is_spawner: bool,
+    is_creep: bool,
+    is_counter: bool,
+    creep_paths: [Option<FieldPath>; 3],
+    creep_sig: u64,
+    counter_paths: [Option<FieldPath>; SLOTS],
+    counter_sig: u64,
+}
+
+#[derive(Debug, Default)]
 pub(super) struct NeutralCampCollector {
     centres: Vec<(i64, f64, f64)>,
     spawner_indices: HashMap<u32, usize>,
     spawners: Vec<NeutralSpawner>,
     creep_indices: HashMap<(u32, u32), usize>,
     creeps: Vec<TrackedCreep>,
-    creep_filter: Option<EntityFieldFilter>,
-    counter_filter: Option<EntityFieldFilter>,
-    counter_paths: HashMap<SerializerId, [Option<FieldPath>; SLOTS]>,
+    serializer_info: Vec<NeutralSerializerInfo>,
     counters: [[Option<i64>; SLOTS]; 2],
     credits: Vec<StackCredit>,
 }
@@ -102,25 +113,50 @@ impl NeutralCampCollector {
     }
 
     pub(super) fn on_schema(&mut self, schema: &SendTableSchema) {
-        self.creep_filter = Some(EntityFieldFilter::compile(
-            schema,
-            &CREEP_FIELDS[..1],
-            &CREEP_FIELDS,
-        ));
         let names = std::array::from_fn::<_, SLOTS, _>(counter_field);
-        let watched = names.each_ref().map(String::as_str);
-        self.counter_filter = Some(EntityFieldFilter::compile(schema, &watched[..1], &watched));
-        self.counter_paths.clear();
+        self.serializer_info.clear();
+        self.serializer_info
+            .resize_with(schema.serializers().len(), NeutralSerializerInfo::default);
+        for &root in schema.roots() {
+            let serializer_name = schema.serializers()[root.index()].name.as_ref();
+            let is_spawner = serializer_name == "CDOTA_NeutralSpawner";
+            let creep_paths = CREEP_FIELDS.map(|name| resolve_field(schema, root, name));
+            let is_creep = creep_paths[0].is_some();
+            let creep_sig = if is_creep {
+                sig_mask(creep_paths.iter().flatten())
+            } else {
+                0
+            };
+            let counter_paths = names
+                .each_ref()
+                .map(|name| resolve_field(schema, root, name));
+            let is_counter = counter_paths[0].is_some();
+            let counter_sig = if is_counter {
+                sig_mask(counter_paths.iter().flatten())
+            } else {
+                0
+            };
+            self.serializer_info[root.index()] = NeutralSerializerInfo {
+                is_spawner,
+                is_creep,
+                is_counter,
+                creep_paths,
+                creep_sig,
+                counter_paths,
+                counter_sig,
+            };
+        }
     }
 
     pub(super) fn matches_serializer(&self, serializer: SerializerId) -> bool {
-        self.creep_filter
-            .as_ref()
-            .is_some_and(|filter| filter.matches_serializer(serializer))
-            || self
-                .counter_filter
-                .as_ref()
-                .is_some_and(|filter| filter.matches_serializer(serializer))
+        self.serializer_info
+            .get(serializer.index())
+            .is_some_and(|info| info.is_spawner || info.is_creep || info.is_counter)
+    }
+
+    pub(super) fn creep_update_sig(&self, serializer: SerializerId) -> Option<u64> {
+        let info = self.serializer_info.get(serializer.index())?;
+        (info.is_creep && !info.is_spawner && !info.is_counter).then_some(info.creep_sig)
     }
 
     pub(super) fn on_entity(
@@ -134,103 +170,44 @@ impl NeutralCampCollector {
             return;
         }
         if entity.class_name.as_ref() == "CDOTA_NeutralSpawner" {
-            self.observe_spawner(tick, schema, entity);
+            observe_spawner(
+                &self.centres,
+                &mut self.spawner_indices,
+                &mut self.spawners,
+                tick,
+                schema,
+                entity,
+            );
         }
-        if self
-            .creep_filter
-            .as_ref()
-            .is_some_and(|filter| filter.accepts(entity, op))
-        {
-            self.observe_creep(tick, schema, entity);
-        }
-        if self
-            .counter_filter
-            .as_ref()
-            .is_some_and(|filter| filter.accepts(entity, op))
-        {
-            self.observe_counters(tick, schema, entity, op);
-        }
-    }
-
-    fn observe_spawner(&mut self, tick: u32, schema: &SendTableSchema, entity: &Entity) {
-        let index = self.spawner_indices.entry(entity.index).or_insert_with(|| {
-            let position = world_position(entity, schema);
-            let camp_id = position.and_then(|(x, y)| nearest_camp(&self.centres, x, y));
-            self.spawners.push(NeutralSpawner {
-                index: entity.index,
-                position,
-                camp_id,
-                types: Vec::new(),
-            });
-            self.spawners.len() - 1
-        });
-        let history = &mut self.spawners[*index].types;
-        if let Some(tier) = integer(entity, schema, "m_Type") {
-            if history.last().is_none_or(|&(_, before)| before != tier) {
-                history.push((tick, tier));
-            }
-        }
-    }
-
-    fn observe_creep(&mut self, tick: u32, schema: &SendTableSchema, entity: &Entity) {
-        let index = match self.creep_indices.entry((entity.index, entity.serial)) {
-            Entry::Occupied(entry) => *entry.get(),
-            Entry::Vacant(entry) => {
-                let handle = entity.get(schema, CREEP_FIELDS[0]).and_then(as_unsigned32);
-                let Some(handle) = handle.filter(|&handle| handle != NULL_HANDLE) else {
-                    return;
-                };
-                let index = self.creeps.len();
-                self.creeps.push(TrackedCreep {
-                    spawner: handle & HANDLE_INDEX_MASK,
-                    spawned: None,
-                    died: None,
-                });
-                entry.insert(index);
-                index
-            }
-        };
-        let creep = &mut self.creeps[index];
-        if creep.spawned.is_none() {
-            if integer(entity, schema, CREEP_FIELDS[1]) == Some(0) {
-                creep.spawned = Some(tick);
-            }
-        } else if creep.died.is_none() && integer(entity, schema, CREEP_FIELDS[2]).unwrap_or(0) != 0
-        {
-            creep.died = Some(tick);
-        }
-    }
-
-    fn observe_counters(
-        &mut self,
-        tick: u32,
-        schema: &SendTableSchema,
-        entity: &Entity,
-        op: EntityOp,
-    ) {
-        let Some(serializer) = entity.serializer else {
+        let Some(info) = entity
+            .serializer
+            .and_then(|id| self.serializer_info.get(id.index()))
+        else {
             return;
         };
-        let paths = self.counter_paths.entry(serializer).or_insert_with(|| {
-            std::array::from_fn(|slot| resolve(entity, schema, &counter_field(slot)))
-        });
-        let dire = !entity.class_name.contains("Radiant");
-        let counters = &mut self.counters[usize::from(dire)];
-        for (team_slot, (counter, path)) in counters.iter_mut().zip(paths).enumerate() {
-            let Some(current) = read_integer(entity, path) else {
-                continue;
-            };
-            if let Some(before) = counter
-                .replace(current)
-                .filter(|&before| !op.has(EntityOp::CREATED_ENTERED) && current > before)
-            {
-                self.credits.push(StackCredit {
-                    tick,
-                    team: if dire { 3 } else { 2 },
-                    team_slot,
-                    camps: i128::from(current) - i128::from(before),
-                });
-            }
+        if info.is_creep
+            && (op != EntityOp::UPDATED || watches_paths(entity, info.creep_sig, &info.creep_paths))
+        {
+            observe_creep(
+                &mut self.creeps,
+                &mut self.creep_indices,
+                tick,
+                entity,
+                &info.creep_paths,
+            );
+        }
+        if info.is_counter
+            && (op != EntityOp::UPDATED
+                || watches_paths(entity, info.counter_sig, &info.counter_paths))
+        {
+            observe_counters(
+                &mut self.counters,
+                &mut self.credits,
+                tick,
+                entity,
+                op,
+                &info.counter_paths,
+            );
         }
     }
 
@@ -287,6 +264,111 @@ fn nearest_camp(centres: &[(i64, f64, f64)], x: f64, y: f64) -> Option<i64> {
 
 fn counter_field(slot: usize) -> String {
     format!("m_vecDataTeam.{slot:04}.m_iCampsStacked")
+}
+
+#[inline]
+fn watches_paths(entity: &Entity, sig: u64, paths: &[Option<FieldPath>]) -> bool {
+    let Some(updated) = entity.state.updated_paths() else {
+        return true;
+    };
+    if !updated_hits_sig(updated, sig) {
+        return false;
+    }
+    updated
+        .iter()
+        .any(|path| paths.iter().any(|p| p.as_ref() == Some(path)))
+}
+
+fn observe_spawner(
+    centres: &[(i64, f64, f64)],
+    spawner_indices: &mut HashMap<u32, usize>,
+    spawners: &mut Vec<NeutralSpawner>,
+    tick: u32,
+    schema: &SendTableSchema,
+    entity: &Entity,
+) {
+    let index = spawner_indices.entry(entity.index).or_insert_with(|| {
+        let position = world_position(entity, schema);
+        let camp_id = position.and_then(|(x, y)| nearest_camp(centres, x, y));
+        spawners.push(NeutralSpawner {
+            index: entity.index,
+            position,
+            camp_id,
+            types: Vec::new(),
+        });
+        spawners.len() - 1
+    });
+    let history = &mut spawners[*index].types;
+    if let Some(tier) = integer(entity, schema, "m_Type") {
+        if history.last().is_none_or(|&(_, before)| before != tier) {
+            history.push((tick, tier));
+        }
+    }
+}
+
+fn observe_creep(
+    creeps: &mut Vec<TrackedCreep>,
+    creep_indices: &mut HashMap<(u32, u32), usize>,
+    tick: u32,
+    entity: &Entity,
+    paths: &[Option<FieldPath>; 3],
+) {
+    let index = match creep_indices.entry((entity.index, entity.serial)) {
+        Entry::Occupied(entry) => *entry.get(),
+        Entry::Vacant(entry) => {
+            let handle = paths[0]
+                .as_ref()
+                .and_then(|path| entity.state.get(path))
+                .and_then(as_unsigned32);
+            let Some(handle) = handle.filter(|&handle| handle != NULL_HANDLE) else {
+                return;
+            };
+            let index = creeps.len();
+            creeps.push(TrackedCreep {
+                spawner: handle & HANDLE_INDEX_MASK,
+                spawned: None,
+                died: None,
+            });
+            entry.insert(index);
+            index
+        }
+    };
+    let creep = &mut creeps[index];
+    if creep.spawned.is_none() {
+        if read_integer(entity, &paths[1]) == Some(0) {
+            creep.spawned = Some(tick);
+        }
+    } else if creep.died.is_none() && read_integer(entity, &paths[2]).unwrap_or(0) != 0 {
+        creep.died = Some(tick);
+    }
+}
+
+fn observe_counters(
+    counters_by_team: &mut [[Option<i64>; SLOTS]; 2],
+    credits: &mut Vec<StackCredit>,
+    tick: u32,
+    entity: &Entity,
+    op: EntityOp,
+    paths: &[Option<FieldPath>; SLOTS],
+) {
+    let dire = !entity.class_name.contains("Radiant");
+    let counters = &mut counters_by_team[usize::from(dire)];
+    for (team_slot, (counter, path)) in counters.iter_mut().zip(paths).enumerate() {
+        let Some(current) = read_integer(entity, path) else {
+            continue;
+        };
+        if let Some(before) = counter
+            .replace(current)
+            .filter(|&before| !op.has(EntityOp::CREATED_ENTERED) && current > before)
+        {
+            credits.push(StackCredit {
+                tick,
+                team: if dire { 3 } else { 2 },
+                team_slot,
+                camps: i128::from(current) - i128::from(before),
+            });
+        }
+    }
 }
 
 fn collect_stacks(

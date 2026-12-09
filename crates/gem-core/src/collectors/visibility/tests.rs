@@ -6,6 +6,7 @@ use crate::proto::{
     ProtoFlattenedSerializerT, c_demo_class_info::ClassT,
 };
 use crate::schema::{FieldReader, FieldState, FieldValue, parse_send_tables};
+use crate::state::entities::EntityManager;
 use prost::Message;
 
 fn replay() -> Replay {
@@ -114,15 +115,50 @@ fn set(entity: &mut Entity, indices: &[i32], value: u64) {
         .unwrap();
 }
 
-fn send(c: &mut VisibilityCollector, r: &Replay, entity: &Entity, op: EntityOp) {
-    c.on_entity(r.tick, r.entity_manager.as_ref().unwrap(), entity, op);
+#[derive(Default)]
+struct Harness {
+    vis: VisibilityCollector,
+    players: CanonicalHeroes,
+}
+
+impl Harness {
+    fn on_schema(&mut self, schema: &SendTableSchema) {
+        self.players.on_schema(schema);
+        self.vis.on_schema(schema);
+    }
+
+    fn on_packet_end(&mut self, r: &Replay) {
+        self.vis.on_packet_end(r, &self.players);
+    }
+
+    fn finish(self) -> VisibilityRecords {
+        self.vis.finish()
+    }
+}
+
+fn send(c: &mut Harness, r: &Replay, entity: &Entity, op: EntityOp) {
+    let schema = r.entity_manager.as_ref().unwrap().schema();
+    match entity.class_name.as_ref() {
+        "CDOTAPlayerController" => {
+            let (_, changed) = c.players.observe_controller(schema, entity, op);
+            if changed {
+                c.vis.mark_dirty();
+            }
+        }
+        "CDOTA_PlayerResource" => {
+            c.players.observe_resource(entity, op);
+            c.vis.mark_dirty();
+        }
+        _ => {}
+    }
+    c.vis.on_entity(r.tick, entity, op);
 }
 
 #[test]
 fn samples_packet_end_words() {
     use VisibilityState::{Hidden, Unknown, Visible};
     let r = replay();
-    let mut c = VisibilityCollector::default();
+    let mut c = Harness::default();
     c.on_schema(r.entity_manager.as_ref().unwrap().schema());
     for index in [64, 63, 0] {
         send(
@@ -158,7 +194,7 @@ fn samples_packet_end_words() {
 #[test]
 fn coalesces_entity_lifetimes() {
     let mut r = replay();
-    let mut c = VisibilityCollector::default();
+    let mut c = Harness::default();
     c.on_schema(r.entity_manager.as_ref().unwrap().schema());
     let mut npc = entity(&r, "OddNpc", 9, 1);
     set(&mut npc, &[1], 2);
@@ -206,7 +242,7 @@ fn coalesces_entity_lifetimes() {
 #[test]
 fn samples_trimmed_live_mask() {
     let mut r = replay();
-    let mut c = VisibilityCollector::default();
+    let mut c = Harness::default();
     let manager = r.entity_manager.as_ref().unwrap();
     c.on_schema(manager.schema());
     let mut team = entity(&r, "CDOTADataDire", 42, 1);
@@ -257,7 +293,7 @@ fn prefers_transmitted_npc_names() {
             ..Default::default()
         })
         .unwrap();
-    let mut c = VisibilityCollector::default();
+    let mut c = Harness::default();
     c.on_schema(r.entity_manager.as_ref().unwrap().schema());
     let mut npc = entity(&r, "OddNpc", 8, 2);
     set(&mut npc, &[2, 0], 55);
@@ -315,7 +351,7 @@ fn spawn_heroes(r: &mut Replay, count: u8) {
 fn remaps_canonical_hero_handles() {
     let mut r = replay();
     spawn_heroes(&mut r, 1);
-    let mut c = VisibilityCollector::default();
+    let mut c = Harness::default();
     c.on_schema(r.entity_manager.as_ref().unwrap().schema());
     let mut resource = entity(&r, "CDOTA_PlayerResource", 100, 0);
     for row in 1..=10 {
@@ -360,7 +396,7 @@ fn remaps_canonical_hero_handles() {
 fn preserves_replaced_controller_assignments() {
     let mut r = replay();
     spawn_heroes(&mut r, 3);
-    let mut c = VisibilityCollector::default();
+    let mut c = Harness::default();
     c.on_schema(r.entity_manager.as_ref().unwrap().schema());
     let mut controller = entity(&r, "CDOTAPlayerController", 50, 7);
     // A fresh create may reuse both the controller's slot and its serial.
@@ -446,7 +482,7 @@ fn preserves_partial_resource_slots() {
 #[test]
 fn word_diff_only_emits_flipped_slots() {
     let mut r = replay();
-    let mut c = VisibilityCollector::default();
+    let mut c = Harness::default();
     c.on_schema(r.entity_manager.as_ref().unwrap().schema());
 
     let mut npc_a = entity(&r, "OddNpc", 1, 1);
