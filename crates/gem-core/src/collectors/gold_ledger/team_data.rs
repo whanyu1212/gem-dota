@@ -1,7 +1,9 @@
 //! Cached paths, minute frames and terminal counters from the HLTV team entities.
 
 use super::{SLOTS, team_slot_field};
-use crate::collectors::fields::{as_coordinate, read_integer, resolve, sig_mask, updated_hits_sig};
+use crate::collectors::fields::{
+    as_coordinate, read_integer, resolve, sig_mask, updated_hits_sig_with,
+};
 use crate::schema::{FieldPath, SendTableSchema};
 use crate::state::entities::Entity;
 
@@ -153,6 +155,41 @@ pub(super) struct TeamPaths {
     pub(super) data_team_root: Option<i32>,
     pub(super) slots: [SlotPaths; SLOTS],
     counter_sig: u64,
+    fast_counters: Option<(i32, [Option<i32>; COUNTER_FIELDS.len()])>,
+}
+
+fn build_fast_counters(
+    data_team_root: Option<i32>,
+    slots: &[SlotPaths; SLOTS],
+) -> Option<(i32, [Option<i32>; COUNTER_FIELDS.len()])> {
+    let root = data_team_root?;
+    let mut leaves = [None; COUNTER_FIELDS.len()];
+    for (c_idx, leaf_slot) in leaves.iter_mut().enumerate() {
+        let expected_leaf = match slots[0].counters[c_idx].as_ref() {
+            Some(p) => {
+                let (r, s, l) = p.components3()?;
+                if r != root || s != 0 {
+                    return None;
+                }
+                Some(l)
+            }
+            None => None,
+        };
+        for (slot_idx, slot) in slots.iter().enumerate().skip(1) {
+            match (slot.counters[c_idx].as_ref(), expected_leaf) {
+                (Some(p), Some(exp)) => {
+                    let (r, s, l) = p.components3()?;
+                    if r != root || s != slot_idx as i32 || l != exp {
+                        return None;
+                    }
+                }
+                (None, None) => {}
+                _ => return None,
+            }
+        }
+        *leaf_slot = expected_leaf;
+    }
+    Some((root, leaves))
 }
 
 impl TeamPaths {
@@ -161,16 +198,26 @@ impl TeamPaths {
             .and_then(|path| path.indices().first().copied());
         let slots = std::array::from_fn(|slot| SlotPaths::for_slot(slot, schema, entity));
         let counter_sig = sig_mask(slots.iter().flat_map(|slot| slot.counters.iter().flatten()));
+        let fast_counters = build_fast_counters(data_team_root, &slots);
         Self {
             data_team_root,
             slots,
             counter_sig,
+            fast_counters,
         }
     }
 
     #[inline]
-    pub(super) fn watches_counters(&self, updated: &[FieldPath]) -> bool {
-        if !updated_hits_sig(updated, self.counter_sig) {
+    pub(super) fn watches_counters(&self, updated: &[FieldPath], path_sig: u64) -> bool {
+        if let Some((root, leaves)) = self.fast_counters {
+            return updated.iter().any(|p| {
+                let Some((r, s, l)) = p.components3() else {
+                    return false;
+                };
+                r == root && (s as u32) < SLOTS as u32 && leaves.contains(&Some(l))
+            });
+        }
+        if !updated_hits_sig_with(updated, path_sig, self.counter_sig) {
             return false;
         }
         updated.iter().any(|path| {

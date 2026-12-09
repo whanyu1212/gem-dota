@@ -2,8 +2,9 @@ use std::fmt;
 
 use crate::binary::{BinaryError, BitReader};
 
-use super::decoder::{HotCodec, decode_hot};
+use super::decoder::{Decoder, HotCodec, decode_angle_pitch_yaw, decode_hot, decode_hot_scalar};
 use super::field_path::read_field_paths_into;
+use super::field_state::HotValue;
 use super::model::{HotField, HotShapeKind};
 use super::{
     FieldPath, FieldPathError, FieldState, FieldStateError, FieldValue, SendTableSchema,
@@ -136,19 +137,125 @@ impl FieldReader {
         serializer: SerializerId,
         state: &mut FieldState,
     ) -> Result<(), FieldReadError> {
+        self.read_fields_inner(reader, schema, serializer, state, true)
+    }
+
+    pub(crate) fn read_baseline_fields(
+        &mut self,
+        reader: &mut BitReader<'_>,
+        schema: &SendTableSchema,
+        serializer: SerializerId,
+        state: &mut FieldState,
+    ) -> Result<(), FieldReadError> {
+        self.read_fields_inner(reader, schema, serializer, state, false)
+    }
+
+    #[cold]
+    pub(crate) fn commit_paths_from_reader(
+        &mut self,
+        reader: &mut BitReader<'_>,
+        state: &mut FieldState,
+    ) {
+        if read_field_paths_into(reader, &mut self.paths).is_ok() {
+            self.commit_updated_paths(state);
+        }
+    }
+
+    fn read_fields_inner(
+        &mut self,
+        reader: &mut BitReader<'_>,
+        schema: &SendTableSchema,
+        serializer: SerializerId,
+        state: &mut FieldState,
+        record_updated_paths: bool,
+    ) -> Result<(), FieldReadError> {
         read_field_paths_into(reader, &mut self.paths)?;
         let result = if self.paths.is_empty() {
             Ok(())
         } else {
             self.decode_and_apply_paths(reader, schema, serializer, state)
         };
-        self.paths = state
-            .updated_paths
-            .replace(std::mem::take(&mut self.paths))
-            .unwrap_or_else(|| Vec::with_capacity(8));
+        if record_updated_paths || result.is_err() {
+            self.commit_updated_paths(state);
+        }
         result
     }
 
+    #[inline]
+    fn commit_updated_paths(&mut self, state: &mut FieldState) {
+        if (1..=64).contains(&self.paths.len())
+            && (8..=128).contains(&self.paths.capacity())
+            && let Some(prev) = &mut state.updated_paths
+            && (8..=128).contains(&prev.capacity())
+        {
+            std::mem::swap(&mut self.paths, prev);
+            return;
+        }
+        self.commit_updated_paths_cold(state);
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn commit_updated_paths_cold(&mut self, state: &mut FieldState) {
+        if self.paths.is_empty() {
+            match &mut state.updated_paths {
+                Some(prev) => {
+                    if prev.capacity() > 128 {
+                        *prev = Vec::new();
+                    } else {
+                        prev.clear();
+                    }
+                }
+                None => state.updated_paths = Some(Vec::new()),
+            }
+            return;
+        }
+        if self.paths.len() > 64 || self.paths.capacity() > 128 {
+            match &mut state.updated_paths {
+                Some(prev) if self.paths.len() > 64 || prev.capacity() <= 128 => {
+                    prev.clear();
+                    if prev.capacity() < 8 {
+                        prev.reserve(self.paths.len().max(8));
+                    }
+                    prev.extend_from_slice(&self.paths);
+                }
+                _ => {
+                    let mut owned = Vec::with_capacity(self.paths.len().max(8));
+                    owned.extend_from_slice(&self.paths);
+                    state.updated_paths = Some(owned);
+                }
+            }
+            if self.paths.capacity() > 128 {
+                self.paths = Vec::with_capacity(64);
+            }
+            return;
+        }
+        if let Some(prev) = &mut state.updated_paths {
+            if (8..=128).contains(&prev.capacity()) {
+                // Only reached when self.paths.capacity() < 8 (at most once per FieldReader).
+                self.paths.reserve(8 - self.paths.len());
+                std::mem::swap(&mut self.paths, prev);
+                return;
+            }
+            if prev.capacity() > 128 {
+                // Reclaim a one-time oversized buffer (e.g. creation delta) so subsequent
+                // small updates return to the O(1) swap path without migrating huge capacity.
+                let mut owned = Vec::with_capacity(self.paths.len().max(8));
+                owned.extend_from_slice(&self.paths);
+                *prev = owned;
+                return;
+            }
+            prev.clear();
+            prev.reserve(self.paths.len().max(8));
+            prev.extend_from_slice(&self.paths);
+            return;
+        }
+        let mut owned = Vec::with_capacity(self.paths.len().max(8));
+        owned.extend_from_slice(&self.paths);
+        state.updated_paths = Some(owned);
+    }
+
+    #[inline(never)]
     fn decode_and_apply_paths(
         &self,
         reader: &mut BitReader<'_>,
@@ -223,19 +330,82 @@ impl FieldReader {
                 }
                 _ => ResolvedDecode::Deep,
             };
-            let value = match action {
-                ResolvedDecode::Hot(codec, arg) => decode_hot(codec, arg, reader, quantized, cold)?,
-                ResolvedDecode::Bool => FieldValue::Bool(reader.read_boolean()?),
-                ResolvedDecode::VarU32 => FieldValue::Unsigned(u64::from(reader.read_varuint32()?)),
-                ResolvedDecode::Length(depth) => decode_length(reader, depth)?,
+            let hot = match action {
+                ResolvedDecode::Hot(HotCodec::AnglePitchYaw, arg) => {
+                    decode_and_set_cold(
+                        reader,
+                        schema,
+                        serializer,
+                        path,
+                        state,
+                        cold,
+                        ColdAction::AnglePitchYaw(arg),
+                    )?;
+                    continue;
+                }
+                ResolvedDecode::Hot(HotCodec::Cold, arg) => {
+                    decode_and_set_cold(
+                        reader,
+                        schema,
+                        serializer,
+                        path,
+                        state,
+                        cold,
+                        ColdAction::Cold(arg),
+                    )?;
+                    continue;
+                }
                 ResolvedDecode::Deep => {
-                    decode_deep_path(reader, schema, serializer, path, path.indices())?
+                    decode_and_set_cold(
+                        reader,
+                        schema,
+                        serializer,
+                        path,
+                        state,
+                        cold,
+                        ColdAction::Deep,
+                    )?;
+                    continue;
+                }
+                ResolvedDecode::Hot(codec, arg) => {
+                    decode_hot_scalar(codec, arg, reader, quantized)?
+                }
+                ResolvedDecode::Bool => HotValue::Bool(reader.read_boolean()?),
+                ResolvedDecode::VarU32 => HotValue::Unsigned(u64::from(reader.read_varuint32()?)),
+                ResolvedDecode::Length(depth) => {
+                    HotValue::Unsigned(decode_length_u64(reader, depth)?)
                 }
             };
-            state.set(path, value)?;
+            state.set_hot(path, hot)?;
         }
         Ok(())
     }
+}
+
+enum ColdAction {
+    AnglePitchYaw(u32),
+    Cold(u32),
+    Deep,
+}
+
+#[cold]
+#[inline(never)]
+fn decode_and_set_cold(
+    reader: &mut BitReader<'_>,
+    schema: &SendTableSchema,
+    serializer: SerializerId,
+    path: &FieldPath,
+    state: &mut FieldState,
+    cold: &[Decoder],
+    action: ColdAction,
+) -> Result<(), FieldReadError> {
+    let value = match action {
+        ColdAction::AnglePitchYaw(arg) => decode_angle_pitch_yaw(arg, reader)?,
+        ColdAction::Cold(arg) => cold[arg as usize].decode(reader)?,
+        ColdAction::Deep => decode_deep_path(reader, schema, serializer, path, path.indices())?,
+    };
+    state.set(path, value)?;
+    Ok(())
 }
 
 enum ResolvedDecode {
@@ -299,16 +469,24 @@ fn err_length(length: u32, depth: usize, limit: u32) -> FieldReadError {
 }
 
 #[inline]
-fn decode_length(
+fn decode_length_u64(
     reader: &mut BitReader<'_>,
     element_depth: usize,
-) -> Result<FieldValue, FieldReadError> {
+) -> Result<u64, FieldReadError> {
     let length = reader.read_varuint32()?;
     let limit = LENGTH_LIMIT.get(element_depth).copied().unwrap_or(0);
     if length > limit {
         return Err(err_length(length, element_depth, limit));
     }
-    Ok(FieldValue::Unsigned(u64::from(length)))
+    Ok(u64::from(length))
+}
+
+#[inline]
+fn decode_length(
+    reader: &mut BitReader<'_>,
+    element_depth: usize,
+) -> Result<FieldValue, FieldReadError> {
+    decode_length_u64(reader, element_depth).map(FieldValue::Unsigned)
 }
 
 #[inline(never)]
@@ -484,6 +662,29 @@ mod tests {
             ok_state.get(&FieldPath::try_from(&[0][..]).unwrap()),
             Some(&FieldValue::Unsigned(42))
         );
+
+        // read_baseline_fields skips updated_paths on success, but records them on mid-value error.
+        let mut base_state = FieldState::new();
+        fr.read_baseline_fields(
+            &mut BitReader::new(&[0x52, 0x01]),
+            &schema,
+            root,
+            &mut base_state,
+        )
+        .unwrap();
+        assert_eq!(base_state.updated_paths(), None);
+        assert_eq!(
+            base_state.get(&FieldPath::try_from(&[0][..]).unwrap()),
+            Some(&FieldValue::Unsigned(42))
+        );
+        let err = fr
+            .read_baseline_fields(&mut BitReader::new(&[0x02]), &schema, root, &mut base_state)
+            .unwrap_err();
+        assert!(matches!(err, FieldReadError::Value(_)));
+        assert_eq!(
+            base_state.updated_paths(),
+            Some(&[FieldPath::try_from(&[0][..]).unwrap()][..])
+        );
     }
 
     #[test]
@@ -576,5 +777,88 @@ mod tests {
             err,
             FieldReadError::FieldIndex { position: 2, .. }
         ));
+    }
+
+    #[test]
+    fn commit_updated_paths_reuses_and_bounds_buffers() {
+        let mut fr = FieldReader::new();
+        let mut state = FieldState::new();
+        let p0 = FieldPath::try_from(&[0][..]).unwrap();
+        let p1 = FieldPath::try_from(&[1][..]).unwrap();
+
+        // Empty path commit stores an empty Vec without allocating heap capacity.
+        fr.paths.clear();
+        fr.commit_updated_paths(&mut state);
+        assert_eq!(state.updated_paths(), Some(&[][..]));
+        assert_eq!(state.updated_paths.as_ref().unwrap().capacity(), 0);
+
+        // First non-empty update reserves at least 8 slots; consecutive small updates
+        // swap cleanly without leaking or concatenating stale paths across updates.
+        let p2 = FieldPath::try_from(&[2][..]).unwrap();
+        fr.paths = vec![p0];
+        fr.commit_updated_paths(&mut state);
+        assert_eq!(state.updated_paths(), Some(&[p0][..]));
+        assert!((8..=128).contains(&state.updated_paths.as_ref().unwrap().capacity()));
+
+        let entity_ptr = state.updated_paths.as_ref().unwrap().as_ptr();
+        fr.paths = vec![p1];
+        fr.commit_updated_paths(&mut state);
+        assert_eq!(state.updated_paths(), Some(&[p1][..]));
+        assert_ne!(state.updated_paths.as_ref().unwrap().as_ptr(), entity_ptr);
+
+        fr.paths = vec![p2];
+        fr.commit_updated_paths(&mut state);
+        assert_eq!(state.updated_paths(), Some(&[p2][..]));
+        assert!((8..=128).contains(&fr.paths.capacity()));
+        assert!((8..=128).contains(&state.updated_paths.as_ref().unwrap().capacity()));
+
+        // A cloned FieldState with exact capacity (< 8) clears old paths and grows to >= 8.
+        let mut cloned = state.clone();
+        assert_eq!(cloned.updated_paths.as_ref().unwrap().capacity(), 1);
+        fr.paths = vec![p0];
+        fr.commit_updated_paths(&mut cloned);
+        assert_eq!(cloned.updated_paths(), Some(&[p0][..]));
+        assert!(cloned.updated_paths.as_ref().unwrap().capacity() >= 8);
+
+        // Oversized (>64) update copies onto that entity without migrating huge capacity
+        // back into FieldReader or onto unrelated entities on subsequent small updates.
+        fr.paths = vec![p0; 200];
+        fr.commit_updated_paths(&mut state);
+        assert_eq!(state.updated_paths().unwrap().len(), 200);
+        assert!(fr.paths.capacity() <= 128);
+
+        fr.paths = vec![p1];
+        fr.commit_updated_paths(&mut state);
+        assert_eq!(state.updated_paths(), Some(&[p1][..]));
+        assert!((8..=128).contains(&state.updated_paths.as_ref().unwrap().capacity()));
+        assert!(fr.paths.capacity() <= 128);
+
+        // Next small update on `state` swaps cleanly with the bounded buffer.
+        let reclaimed_ptr = state.updated_paths.as_ref().unwrap().as_ptr();
+        fr.paths = Vec::with_capacity(8);
+        fr.paths.push(p2);
+        fr.commit_updated_paths(&mut state);
+        assert_eq!(state.updated_paths(), Some(&[p2][..]));
+        assert_ne!(
+            state.updated_paths.as_ref().unwrap().as_ptr(),
+            reclaimed_ptr
+        );
+        assert!(fr.paths.capacity() <= 128);
+
+        let mut other = FieldState::new();
+        fr.paths = vec![p2];
+        fr.commit_updated_paths(&mut other);
+        assert_eq!(other.updated_paths(), Some(&[p2][..]));
+        assert!(other.updated_paths.as_ref().unwrap().capacity() <= 128);
+
+        // Oversized FieldReader scratch capacity after a large baseline followed by a small
+        // delta does not transfer huge capacity onto a fresh entity.
+        let mut fresh = FieldState::new();
+        fr.paths = Vec::with_capacity(256);
+        fr.paths.push(p1);
+        fr.commit_updated_paths(&mut fresh);
+        assert_eq!(fresh.updated_paths(), Some(&[p1][..]));
+        assert!(fresh.updated_paths.as_ref().unwrap().capacity() <= 128);
+        assert!(fr.paths.capacity() <= 128);
     }
 }

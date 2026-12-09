@@ -3,7 +3,7 @@
 use crate::schema::{FieldPath, SendTableSchema, SerializerId};
 use crate::state::entities::{Entity, EntityManager, EntityOp, resolve_field};
 
-use super::fields::{PositionPaths, read_integer, sig_mask, updated_hits_sig};
+use super::fields::{PositionPaths, UNCOMPUTED_SIG, read_integer, sig_mask, updated_hits_sig_with};
 
 /// One courier's state at a sampling tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -48,11 +48,11 @@ impl CourierPaths {
     }
 
     #[inline]
-    fn watches_update(&self, entity: &Entity) -> bool {
+    fn watches_update(&self, entity: &Entity, path_sig: u64) -> bool {
         let Some(updated) = entity.state.updated_paths() else {
             return true;
         };
-        if !updated_hits_sig(updated, self.update_sig) {
+        if !updated_hits_sig_with(updated, path_sig, self.update_sig) {
             return false;
         }
         let pos = self.position.paths();
@@ -101,6 +101,17 @@ impl CourierCollector {
 
     /// Observe one entity at the point its packet entry was applied.
     pub fn on_entity(&mut self, tick: u32, manager: &EntityManager, entity: &Entity, op: EntityOp) {
+        self.on_entity_with_sig(tick, manager, entity, op, UNCOMPUTED_SIG);
+    }
+
+    pub(super) fn on_entity_with_sig(
+        &mut self,
+        tick: u32,
+        manager: &EntityManager,
+        entity: &Entity,
+        op: EntityOp,
+        path_sig: u64,
+    ) {
         if !entity.class_name.starts_with("CDOTA_Unit_Courier") {
             return;
         }
@@ -125,7 +136,7 @@ impl CourierCollector {
                 }
                 let paths = self.paths[idx]
                     .get_or_insert_with(|| CourierPaths::resolve(schema, serializer));
-                !paths.watches_update(entity)
+                !paths.watches_update(entity, path_sig)
             });
 
         if !skip_read {

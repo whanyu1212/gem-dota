@@ -56,6 +56,33 @@ impl FieldPath {
         &self.indices[..len]
     }
 
+    /// 64-bit signature bit over the path's length and top three components.
+    ///
+    /// Relies on the invariant that inactive slots (`indices[len..]`) are zeroed.
+    #[inline(always)]
+    pub(crate) fn sig_bit(&self) -> u64 {
+        let a = self.indices[0] as u32;
+        let b = self.indices[1] as u32;
+        let c = self.indices[2] as u32;
+        let h = a.wrapping_mul(0x9E37_79B1)
+            ^ b.wrapping_mul(0x85EB_CA77)
+            ^ c.wrapping_mul(0xC2B2_AE3D)
+            ^ (u32::from(self.len) << 24);
+        1u64 << ((h ^ (h >> 16)) & 63)
+    }
+
+    /// First path component, if non-empty.
+    #[inline(always)]
+    pub(crate) fn first_component(&self) -> Option<i32> {
+        (self.len > 0).then_some(self.indices[0])
+    }
+
+    /// Exact 3-component tuple for depth-3 fast matching.
+    #[inline(always)]
+    pub(crate) fn components3(&self) -> Option<(i32, i32, i32)> {
+        (self.len == 3).then_some((self.indices[0], self.indices[1], self.indices[2]))
+    }
+
     fn initial() -> Self {
         Self {
             indices: [-1, 0, 0, 0, 0, 0, 0],

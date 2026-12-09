@@ -15,6 +15,8 @@ use crate::state::entities::{Entity, EntityManager, EntityOp};
 use crate::state::string_table::StringTable;
 use crate::state::string_table::StringTables;
 
+#[cfg(test)]
+use super::fields::UNCOMPUTED_SIG;
 use super::fields::{as_coordinate, read_integer, resolve};
 pub use buybacks::BuybackSpend;
 use buybacks::BuybackTracker;
@@ -251,6 +253,7 @@ impl GoldLedgerCollector {
         tracked.observe(Some(identity), tick, values, false);
     }
 
+    #[cfg(test)]
     pub(super) fn on_entity(
         &mut self,
         tick: u32,
@@ -258,8 +261,20 @@ impl GoldLedgerCollector {
         entity: &Entity,
         op: EntityOp,
     ) {
+        self.on_entity_with_sig(tick, manager, entity, op, UNCOMPUTED_SIG);
+    }
+
+    pub(super) fn on_entity_with_sig(
+        &mut self,
+        tick: u32,
+        manager: &EntityManager,
+        entity: &Entity,
+        op: EntityOp,
+        path_sig: u64,
+    ) {
         let schema = manager.schema();
-        self.buybacks.on_entity(tick, schema, entity, op);
+        self.buybacks
+            .on_entity_with_sig(tick, schema, entity, op, path_sig);
         if entity.class_name.as_ref() == RESOURCE {
             self.resource = (!op.has(EntityOp::DELETED)).then(|| entity.into());
             self.players.clear();
@@ -297,14 +312,14 @@ impl GoldLedgerCollector {
                 self.team_paths[idx].get_or_insert_with(|| TeamPaths::for_entity(schema, entity));
             let updated = entity.state.updated_paths();
             let counters_changed = op != EntityOp::UPDATED
-                || updated.is_none_or(|paths| team_paths.watches_counters(paths));
+                || updated.is_none_or(|paths| team_paths.watches_counters(paths, path_sig));
             if counters_changed {
                 for (slot, slot_paths) in team_paths.slots.iter().enumerate() {
                     slot_paths.update_counters(entity, &mut tracked.counters[slot]);
                 }
             }
             let data_team_changed = team_paths.data_team_root.is_none_or(|root| {
-                updated.is_none_or(|paths| paths.iter().any(|p| p.indices().first() == Some(&root)))
+                updated.is_none_or(|paths| paths.iter().any(|p| p.first_component() == Some(root)))
             });
             let retain_previous = self.last_emitted_s.is_none();
             if op == EntityOp::UPDATED
@@ -427,18 +442,25 @@ impl GoldLedgerCollector {
         op: EntityOp,
     ) {
         let source = names.map_or(EntityNamesSource::None, EntityNamesSource::Table);
-        self.hero_names.observe(schema, source, entity, op);
+        self.hero_names
+            .observe_with_sig(schema, source, entity, op, UNCOMPUTED_SIG);
     }
 
-    pub(super) fn on_hero_tables(
+    pub(super) fn on_hero_tables_with_sig(
         &mut self,
         schema: &SendTableSchema,
         tables: &StringTables,
         entity: &Entity,
         op: EntityOp,
+        path_sig: u64,
     ) {
-        self.hero_names
-            .observe(schema, EntityNamesSource::Tables(tables), entity, op);
+        self.hero_names.observe_with_sig(
+            schema,
+            EntityNamesSource::Tables(tables),
+            entity,
+            op,
+            path_sig,
+        );
     }
 
     pub(super) fn on_tick_start(&mut self, replay: &Replay, net_tick: u32) {

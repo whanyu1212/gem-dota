@@ -4,7 +4,7 @@
 use std::array;
 use std::collections::{HashMap, HashSet, hash_map::Entry};
 
-use super::fields::{as_unsigned32, read_integer, sig_mask, updated_hits_sig};
+use super::fields::{UNCOMPUTED_SIG, as_unsigned32, read_integer, sig_mask, updated_hits_sig_with};
 use crate::schema::{FieldPath, SendTableSchema};
 use crate::state::entities::{Entity, EntityManager, EntityOp, resolve_field};
 
@@ -39,8 +39,8 @@ struct DraftFields {
 
 impl DraftFields {
     #[inline]
-    fn watches_slots(&self, updated: &[FieldPath]) -> bool {
-        updated_hits_sig(updated, self.slots_sig)
+    fn watches_slots(&self, updated: &[FieldPath], path_sig: u64) -> bool {
+        updated_hits_sig_with(updated, path_sig, self.slots_sig)
             && updated.iter().any(|path| {
                 self.bans.iter().any(|f| f.as_ref() == Some(path))
                     || self.picks.iter().any(|f| f.as_ref() == Some(path))
@@ -48,8 +48,8 @@ impl DraftFields {
     }
 
     #[inline]
-    fn watches_players(&self, updated: &[FieldPath]) -> bool {
-        updated_hits_sig(updated, self.players_sig)
+    fn watches_players(&self, updated: &[FieldPath], path_sig: u64) -> bool {
+        updated_hits_sig_with(updated, path_sig, self.players_sig)
             && updated.iter().any(|path| {
                 self.players
                     .iter()
@@ -125,6 +125,18 @@ impl DraftCollector {
         entity: &Entity,
         op: EntityOp,
     ) {
+        self.on_entity_with_sig(tick, game_start_tick, manager, entity, op, UNCOMPUTED_SIG);
+    }
+
+    pub(super) fn on_entity_with_sig(
+        &mut self,
+        tick: u32,
+        game_start_tick: Option<u32>,
+        manager: &EntityManager,
+        entity: &Entity,
+        op: EntityOp,
+        path_sig: u64,
+    ) {
         if op.has(EntityOp::DELETED) {
             return;
         }
@@ -132,10 +144,9 @@ impl DraftCollector {
             RULES_CLASS
                 if game_start_tick.is_none_or(|start| tick <= start)
                     && (op != EntityOp::UPDATED
-                        || entity
-                            .state
-                            .updated_paths()
-                            .is_none_or(|updated| self.fields.watches_slots(updated))) =>
+                        || entity.state.updated_paths().is_none_or(|updated| {
+                            self.fields.watches_slots(updated, path_sig)
+                        })) =>
             {
                 self.observe_slots(tick, entity);
             }
@@ -145,7 +156,7 @@ impl DraftCollector {
                     || entity
                         .state
                         .updated_paths()
-                        .is_none_or(|updated| self.fields.watches_players(updated)) =>
+                        .is_none_or(|updated| self.fields.watches_players(updated, path_sig)) =>
             {
                 self.observe_handles(manager, entity);
             }

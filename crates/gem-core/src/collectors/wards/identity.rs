@@ -4,7 +4,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::super::fields::{EntityNamesCache, read_integer, resolve, sig_mask, updated_hits_sig};
+use super::super::fields::{
+    EntityNamesCache, read_integer, resolve, sig_mask, updated_hits_sig_with,
+};
 use super::super::visibility::HERO_PREFIX;
 use crate::schema::{FieldPath, SendTableSchema};
 use crate::state::{
@@ -49,8 +51,8 @@ impl OwnerPaths {
     }
 
     #[inline]
-    fn watches_pid(&self, updated: &[FieldPath]) -> bool {
-        updated_hits_sig(updated, self.pid_sig)
+    fn watches_pid(&self, updated: &[FieldPath], path_sig: u64) -> bool {
+        updated_hits_sig_with(updated, path_sig, self.pid_sig)
             && updated.iter().any(|path| {
                 self.direct_ids[0].as_ref() == Some(path)
                     || self.direct_ids[1].as_ref() == Some(path)
@@ -129,6 +131,7 @@ impl WardOwners {
         tables: Option<&StringTables>,
         hero: &Entity,
         op: EntityOp,
+        path_sig: u64,
     ) {
         let Some(s_idx) = self.paths_for(schema, hero) else {
             return;
@@ -146,7 +149,7 @@ impl WardOwners {
                     && hero
                         .state
                         .updated_paths()
-                        .is_some_and(|updated| !paths.watches_pid(updated))
+                        .is_some_and(|updated| !paths.watches_pid(updated, path_sig))
                 {
                     return;
                 }

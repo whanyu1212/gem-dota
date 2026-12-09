@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::collectors::fields::{
-    EntityNamesCache, read_integer, resolve, sig_mask, updated_hits_sig,
+    EntityNamesCache, read_integer, resolve, sig_mask, updated_hits_sig_with,
 };
 use crate::collectors::players::hero_aliases;
 use crate::schema::{FieldPath, SendTableSchema};
@@ -100,12 +100,13 @@ impl HeroNames {
         }
     }
 
-    pub(super) fn observe(
+    pub(super) fn observe_with_sig(
         &mut self,
         schema: &SendTableSchema,
         names: EntityNamesSource<'_>,
         entity: &Entity,
         op: EntityOp,
+        path_sig: u64,
     ) {
         let hero_slot = entity.index as usize;
         if op.has(EntityOp::DELETED) {
@@ -152,7 +153,7 @@ impl HeroNames {
                 && old.canonical
                 && op == EntityOp::UPDATED
                 && entity.state.updated_paths().is_some_and(|updated| {
-                    !updated_hits_sig(updated, paths.pid_sig)
+                    !updated_hits_sig_with(updated, path_sig, paths.pid_sig)
                         || !updated.iter().any(|path| {
                             paths.players[0].as_ref() == Some(path)
                                 || paths.players[1].as_ref() == Some(path)

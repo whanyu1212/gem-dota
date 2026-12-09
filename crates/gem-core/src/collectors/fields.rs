@@ -101,14 +101,11 @@ impl PositionPaths {
     }
 }
 
-/// 64-bit signature bit for a [`FieldPath`] based on its length and top two components.
-#[inline]
+/// 64-bit signature bit for a [`FieldPath`] based on its length and top three components.
+#[cfg(test)]
+#[inline(always)]
 pub(super) fn field_path_sig_bit(path: &FieldPath) -> u64 {
-    let idx = path.indices();
-    let a = idx.first().copied().unwrap_or(0) as u32;
-    let b = idx.get(1).copied().unwrap_or(-1) as u32;
-    let h = a.wrapping_mul(0x9E37_79B1) ^ b.wrapping_mul(0x85EB_CA77) ^ ((idx.len() as u32) << 24);
-    1u64 << ((h ^ (h >> 16)) & 63)
+    path.sig_bit()
 }
 
 /// Combined 64-bit signature mask over a set of watched [`FieldPath`]s.
@@ -116,7 +113,7 @@ pub(super) fn field_path_sig_bit(path: &FieldPath) -> u64 {
 pub(super) fn sig_mask<'a>(paths: impl IntoIterator<Item = &'a FieldPath>) -> u64 {
     let mut mask = 0u64;
     for path in paths {
-        mask |= field_path_sig_bit(path);
+        mask |= path.sig_bit();
     }
     mask
 }
@@ -124,10 +121,35 @@ pub(super) fn sig_mask<'a>(paths: impl IntoIterator<Item = &'a FieldPath>) -> u6
 /// Returns whether any updated path matches the precomputed 64-bit signature mask.
 #[inline]
 pub(super) fn updated_hits_sig(updated: &[FieldPath], mask: u64) -> bool {
-    mask != 0
-        && updated
-            .iter()
-            .any(|path| (field_path_sig_bit(path) & mask) != 0)
+    mask != 0 && updated.iter().any(|path| (path.sig_bit() & mask) != 0)
+}
+
+/// Sentinel indicating no precomputed path signature was provided.
+pub(super) const UNCOMPUTED_SIG: u64 = u64::MAX;
+
+/// Precomputed 64-bit path signature over `entity.state.updated_paths()`.
+#[inline]
+pub(super) fn paths_sig_mask(updated: &[FieldPath]) -> u64 {
+    if let [only] = updated {
+        return only.sig_bit();
+    }
+    let mut mask = 0u64;
+    for path in updated {
+        mask |= path.sig_bit();
+    }
+    mask
+}
+
+/// Returns whether any updated path matches `mask`, using a precomputed `path_sig` when available.
+#[inline(always)]
+pub(super) fn updated_hits_sig_with(updated: &[FieldPath], path_sig: u64, mask: u64) -> bool {
+    if mask == 0 {
+        return false;
+    }
+    if path_sig != UNCOMPUTED_SIG {
+        return (path_sig & mask) != 0;
+    }
+    updated_hits_sig(updated, mask)
 }
 
 const MAX_DIRECT_STRING_INDEX: usize = 8192;
@@ -325,14 +347,35 @@ mod tests {
         let p1 = FieldPath::try_from(&[140][..]).unwrap();
         let p2 = FieldPath::try_from(&[0, 42][..]).unwrap();
         let p3 = FieldPath::try_from(&[5, 12, 3][..]).unwrap();
+        let p3_alt = FieldPath::try_from(&[5, 12, 4][..]).unwrap();
+        let p5 = FieldPath::try_from(&[5, 12, 3, 1, 9][..]).unwrap();
         let unrelated = FieldPath::try_from(&[99, 1][..]).unwrap();
-        let mask = sig_mask([&p1, &p2, &p3]);
+        let mask = sig_mask([&p1, &p2, &p3, &p5]);
 
+        assert_ne!(field_path_sig_bit(&p3), field_path_sig_bit(&p3_alt));
         assert!(updated_hits_sig(&[p1], mask));
         assert!(updated_hits_sig(&[unrelated, p2], mask));
         assert!(updated_hits_sig(&[p3], mask));
+        assert!(updated_hits_sig(&[p5], mask));
         assert!(!updated_hits_sig(&[], mask));
         assert!(!updated_hits_sig(&[p1], 0));
+
+        assert_eq!(
+            paths_sig_mask(&[unrelated, p3]),
+            unrelated.sig_bit() | p3.sig_bit()
+        );
+        let sig = paths_sig_mask(&[unrelated, p3]);
+        assert!(updated_hits_sig_with(&[unrelated, p3], sig, mask));
+        assert!(updated_hits_sig_with(
+            &[unrelated, p3],
+            UNCOMPUTED_SIG,
+            mask
+        ));
+        assert!(!updated_hits_sig_with(
+            &[unrelated],
+            unrelated.sig_bit(),
+            mask
+        ));
     }
 
     #[test]

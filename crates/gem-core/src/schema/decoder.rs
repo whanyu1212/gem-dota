@@ -1,5 +1,6 @@
 use crate::binary::{BinaryError, BitReader};
 
+use super::field_state::HotValue;
 use super::quantized_float::{QuantizedFloatDecoder, QuantizedFloatError};
 
 pub(super) const PRECISE_ANGLE_BITS: u32 = 20;
@@ -349,52 +350,59 @@ impl Decoder {
 }
 
 #[inline]
-pub(super) fn decode_hot(
+pub(super) fn decode_angle_pitch_yaw(
+    arg: u32,
+    reader: &mut BitReader<'_>,
+) -> Result<FieldValue, BinaryError> {
+    if arg != 0 && arg <= 16 {
+        let raw = reader.read_bits_known(arg * 2)?;
+        let mask = (1u32 << arg) - 1;
+        let scale = 360.0 / ((1u64 << arg) as f64);
+        Ok(FieldValue::Vector3([
+            f64::from(raw & mask) * scale,
+            f64::from(raw >> arg) * scale,
+            0.0,
+        ]))
+    } else {
+        Ok(FieldValue::Vector3([
+            reader.read_angle(arg)?,
+            reader.read_angle(arg)?,
+            0.0,
+        ]))
+    }
+}
+
+#[inline]
+pub(super) fn decode_hot_scalar(
     codec: HotCodec,
     arg: u32,
     reader: &mut BitReader<'_>,
     quantized: &[QuantizedFloatDecoder],
-    cold: &[Decoder],
-) -> Result<FieldValue, BinaryError> {
-    use FieldValue::{Bool, Float, Signed, Unsigned, Vector3};
+) -> Result<HotValue, BinaryError> {
+    use HotValue::{Bool, Float, Signed, Unsigned};
 
     Ok(match codec {
         HotCodec::VarU32 => Unsigned(u64::from(reader.read_varuint32()?)),
         HotCodec::QuantizedNoFlags => Float(quantized[arg as usize].decode_no_flags(reader)?),
         HotCodec::VarI32 => Signed(i64::from(reader.read_varint32()?)),
         HotCodec::FloatRaw => Float(f64::from(reader.read_float()?)),
-        HotCodec::AnglePitchYaw => {
-            if arg != 0 && arg <= 16 {
-                let raw = reader.read_bits_known(arg * 2)?;
-                let mask = (1u32 << arg) - 1;
-                let scale = 360.0 / ((1u64 << arg) as f64);
-                Vector3([
-                    f64::from(raw & mask) * scale,
-                    f64::from(raw >> arg) * scale,
-                    0.0,
-                ])
-            } else {
-                Vector3([reader.read_angle(arg)?, reader.read_angle(arg)?, 0.0])
-            }
-        }
         HotCodec::Bool => Bool(reader.read_boolean()?),
         HotCodec::QuantizedWithFlags => Float(quantized[arg as usize].decode(reader)?),
         HotCodec::FixedU64 => Unsigned(reader.read_le_uint64()?),
         HotCodec::FixedU8 => Unsigned(u64::from(reader.read_bits_known(8)?)),
         HotCodec::FixedI8 => Signed(i64::from(reader.read_bits_known(8)? as i8)),
-        _ => return decode_cold(codec, arg, reader, cold),
+        _ => return decode_cold_scalar(codec, arg, reader),
     })
 }
 
 #[cold]
 #[inline(never)]
-fn decode_cold(
+fn decode_cold_scalar(
     codec: HotCodec,
-    arg: u32,
+    _arg: u32,
     reader: &mut BitReader<'_>,
-    cold: &[Decoder],
-) -> Result<FieldValue, BinaryError> {
-    use FieldValue::{Float, Signed, Unsigned};
+) -> Result<HotValue, BinaryError> {
+    use HotValue::{Float, Signed, Unsigned};
 
     Ok(match codec {
         HotCodec::FloatSimTime => Float(f64::from(reader.read_varuint32()?) * (1.0 / 30.0)),
@@ -402,9 +410,25 @@ fn decode_cold(
         HotCodec::VarI64 => Signed(reader.read_varint64()?),
         HotCodec::Component => Unsigned(u64::from(reader.read_bits_known(1)?)),
         HotCodec::HSequence => Signed(i64::from(reader.read_varuint32()?) - 1),
-        HotCodec::Cold => return cold[arg as usize].decode(reader),
-        _ => unreachable!("hot codec handled in decode_hot"),
+        HotCodec::AnglePitchYaw | HotCodec::Cold => {
+            unreachable!("non-scalar codec handled by caller")
+        }
+        _ => unreachable!("hot scalar codec handled in decode_hot_scalar"),
     })
+}
+
+pub(super) fn decode_hot(
+    codec: HotCodec,
+    arg: u32,
+    reader: &mut BitReader<'_>,
+    quantized: &[QuantizedFloatDecoder],
+    cold: &[Decoder],
+) -> Result<FieldValue, BinaryError> {
+    match codec {
+        HotCodec::AnglePitchYaw => decode_angle_pitch_yaw(arg, reader),
+        HotCodec::Cold => cold[arg as usize].decode(reader),
+        other => decode_hot_scalar(other, arg, reader, quantized).map(HotValue::into_field_value),
+    }
 }
 
 #[cfg(test)]

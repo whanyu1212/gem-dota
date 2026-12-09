@@ -132,19 +132,25 @@ impl PlayerCollector {
         }
     }
 
-    pub(super) fn on_entity(
+    pub(super) fn on_entity_with_sig(
         &mut self,
         state: EntityReplayState<'_>,
         canonical: &CanonicalHeroes,
         controller_slot: Option<usize>,
         entity: &Entity,
         op: EntityOp,
+        path_sig: u64,
     ) {
         let refreshed_resource =
             entity.class_name.as_ref() == RESOURCE_CLASS && !op.has(EntityOp::DELETED);
-        let should_sample =
-            self.identity
-                .observe(state.manager, canonical, controller_slot, entity, op);
+        let should_sample = self.identity.observe_with_sig(
+            state.manager,
+            canonical,
+            controller_slot,
+            entity,
+            op,
+            path_sig,
+        );
         let combat_log_index = self.records.combat_log_count;
         self.records
             .combat_name_updates

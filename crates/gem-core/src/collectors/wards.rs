@@ -12,7 +12,7 @@ use crate::state::{
     string_table::StringTables,
 };
 
-use super::fields::{PositionPaths, as_unsigned32, read_integer};
+use super::fields::{PositionPaths, UNCOMPUTED_SIG, as_unsigned32, read_integer};
 use super::visibility::HERO_PREFIX;
 use identity::WardOwners;
 
@@ -172,12 +172,25 @@ impl WardCollector {
         entity: &Entity,
         op: EntityOp,
     ) {
+        self.on_entity_with_sig(tick, manager, tables, entity, op, UNCOMPUTED_SIG);
+    }
+
+    pub(super) fn on_entity_with_sig(
+        &mut self,
+        tick: u32,
+        manager: &EntityManager,
+        tables: Option<&StringTables>,
+        entity: &Entity,
+        op: EntityOp,
+        path_sig: u64,
+    ) {
         let schema = manager.schema();
         let ward_type = match entity.class_name.as_ref() {
             "CDOTA_NPC_Observer_Ward" => WardType::Observer,
             "CDOTA_NPC_Observer_Ward_TrueSight" => WardType::Sentry,
             name if name.starts_with(HERO_PREFIX) => {
-                self.owners.observe_hero(schema, tables, entity, op);
+                self.owners
+                    .observe_hero(schema, tables, entity, op, path_sig);
                 return;
             }
             _ => return,
