@@ -214,14 +214,29 @@ impl EntityManager {
     pub(crate) fn try_on_packet_entities<E: From<EntityError>>(
         &mut self,
         msg: &CsvcMsgPacketEntities,
+        notify: impl FnMut(&EntityManager, &Entity, EntityOp, Option<Box<Entity>>) -> Result<(), E>,
+    ) -> Result<(), E> {
+        self.try_on_packet_entities_raw(
+            msg.updated_entries(),
+            msg.legacy_is_delta(),
+            msg.entity_data(),
+            notify,
+        )
+    }
+
+    pub(crate) fn try_on_packet_entities_raw<E: From<EntityError>>(
+        &mut self,
+        updated_entries: i32,
+        legacy_is_delta: bool,
+        entity_data: &[u8],
         mut notify: impl FnMut(&EntityManager, &Entity, EntityOp, Option<Box<Entity>>) -> Result<(), E>,
     ) -> Result<(), E> {
-        if !msg.legacy_is_delta() && std::mem::replace(&mut self.full_packet_seen, true) {
+        if !legacy_is_delta && std::mem::replace(&mut self.full_packet_seen, true) {
             return Ok(());
         }
-        let mut reader = BitReader::new(msg.entity_data());
+        let mut reader = BitReader::new(entity_data);
         let mut next_index = 0_u64;
-        for entry in 0..msg.updated_entries() {
+        for entry in 0..updated_entries {
             let (offset, command) = Command::read(&mut reader, self.class_id_size)
                 .map_err(|source| EntityError::Header { entry, source })?;
             let index = next_index + u64::from(offset);
@@ -379,14 +394,15 @@ enum Command {
 }
 
 impl Command {
+    #[inline]
     fn read(reader: &mut BitReader<'_>, width: u32) -> Result<(u32, Self), BinaryError> {
-        let offset = reader.read_ubit_var()?;
-        let command = match reader.read_bits(2)? {
+        let (offset, cmd) = reader.read_entity_header()?;
+        let command = match cmd {
             0 => Self::Update,
             1 => Self::Leave,
             2 => {
-                let class_id = reader.read_bits(width)? as i32;
-                let serial = reader.read_bits(17)?;
+                let class_id = reader.read_bits_known(width)? as i32;
+                let serial = reader.read_bits_known(17)?;
                 reader.read_varuint32()?; // Spawn-group handle.
                 Self::Create { class_id, serial }
             }

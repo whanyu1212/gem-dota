@@ -2,7 +2,7 @@ use std::fmt;
 
 use crate::binary::{BinaryError, BitReader};
 
-use super::decoder::decode_hot;
+use super::decoder::{HotCodec, decode_hot};
 use super::field_path::read_field_paths_into;
 use super::model::{HotField, HotShapeKind};
 use super::{
@@ -163,56 +163,95 @@ impl FieldReader {
         let cold = &schema.hot_cold_decoders;
 
         for path in &self.paths {
-            let indices = path.indices();
-            let value = match indices.len() {
+            let action = match path.len {
                 1 => {
-                    let hf = lookup_hot_field(root_fields, serializer, path, 0, indices[0])?;
-                    match hf.shape {
-                        HotShapeKind::Simple | HotShapeKind::FixedArray => {
-                            decode_hot(hf.codec, hf.arg, reader, quantized, cold)?
-                        }
-                        HotShapeKind::FixedTable => FieldValue::Bool(reader.read_boolean()?),
-                        HotShapeKind::VariableTable | HotShapeKind::VariableArray => {
-                            decode_length(reader, 1)?
-                        }
-                    }
+                    let hf = lookup_hot_field(root_fields, serializer, path, 0, path.indices[0])?;
+                    resolve_leaf(hf, 1)
                 }
                 2 => {
-                    let hf = lookup_hot_field(root_fields, serializer, path, 0, indices[0])?;
+                    let hf = lookup_hot_field(root_fields, serializer, path, 0, path.indices[0])?;
                     match hf.shape {
                         HotShapeKind::Simple
                         | HotShapeKind::FixedArray
-                        | HotShapeKind::VariableArray => {
-                            decode_hot(hf.codec, hf.arg, reader, quantized, cold)?
-                        }
-                        HotShapeKind::VariableTable => {
-                            FieldValue::Unsigned(u64::from(reader.read_varuint32()?))
-                        }
+                        | HotShapeKind::VariableArray => ResolvedDecode::Hot(hf.codec, hf.arg),
+                        HotShapeKind::VariableTable => ResolvedDecode::VarU32,
                         HotShapeKind::FixedTable => {
                             let next_id = SerializerId(hf.arg as usize);
                             let next_fields = schema
                                 .hot_serializer_fields(next_id)
                                 .ok_or_else(|| err_serializer(next_id))?;
-                            let hf2 = lookup_hot_field(next_fields, next_id, path, 1, indices[1])?;
-                            match hf2.shape {
-                                HotShapeKind::Simple | HotShapeKind::FixedArray => {
-                                    decode_hot(hf2.codec, hf2.arg, reader, quantized, cold)?
-                                }
-                                HotShapeKind::FixedTable => {
-                                    FieldValue::Bool(reader.read_boolean()?)
-                                }
-                                HotShapeKind::VariableTable | HotShapeKind::VariableArray => {
-                                    decode_length(reader, 2)?
-                                }
-                            }
+                            let hf2 =
+                                lookup_hot_field(next_fields, next_id, path, 1, path.indices[1])?;
+                            resolve_leaf(hf2, 2)
                         }
                     }
                 }
-                _ => decode_deep_path(reader, schema, serializer, path, indices)?,
+                3 => {
+                    let hf = lookup_hot_field(root_fields, serializer, path, 0, path.indices[0])?;
+                    match hf.shape {
+                        HotShapeKind::Simple | HotShapeKind::FixedArray => {
+                            ResolvedDecode::Hot(hf.codec, hf.arg)
+                        }
+                        HotShapeKind::VariableArray => ResolvedDecode::Length(3),
+                        HotShapeKind::FixedTable => {
+                            let next_id = SerializerId(hf.arg as usize);
+                            let next_fields = schema
+                                .hot_serializer_fields(next_id)
+                                .ok_or_else(|| err_serializer(next_id))?;
+                            let hf1 =
+                                lookup_hot_field(next_fields, next_id, path, 1, path.indices[1])?;
+                            match hf1.shape {
+                                HotShapeKind::Simple
+                                | HotShapeKind::FixedArray
+                                | HotShapeKind::VariableArray => {
+                                    ResolvedDecode::Hot(hf1.codec, hf1.arg)
+                                }
+                                HotShapeKind::VariableTable => ResolvedDecode::VarU32,
+                                HotShapeKind::FixedTable => ResolvedDecode::Deep,
+                            }
+                        }
+                        HotShapeKind::VariableTable => {
+                            let next_id = SerializerId(hf.arg as usize);
+                            let next_fields = schema
+                                .hot_serializer_fields(next_id)
+                                .ok_or_else(|| err_serializer(next_id))?;
+                            let hf2 =
+                                lookup_hot_field(next_fields, next_id, path, 2, path.indices[2])?;
+                            resolve_leaf(hf2, 3)
+                        }
+                    }
+                }
+                _ => ResolvedDecode::Deep,
+            };
+            let value = match action {
+                ResolvedDecode::Hot(codec, arg) => decode_hot(codec, arg, reader, quantized, cold)?,
+                ResolvedDecode::Bool => FieldValue::Bool(reader.read_boolean()?),
+                ResolvedDecode::VarU32 => FieldValue::Unsigned(u64::from(reader.read_varuint32()?)),
+                ResolvedDecode::Length(depth) => decode_length(reader, depth)?,
+                ResolvedDecode::Deep => {
+                    decode_deep_path(reader, schema, serializer, path, path.indices())?
+                }
             };
             state.set(path, value)?;
         }
         Ok(())
+    }
+}
+
+enum ResolvedDecode {
+    Hot(HotCodec, u32),
+    Bool,
+    VarU32,
+    Length(usize),
+    Deep,
+}
+
+#[inline(always)]
+fn resolve_leaf(hf: HotField, depth: usize) -> ResolvedDecode {
+    match hf.shape {
+        HotShapeKind::Simple | HotShapeKind::FixedArray => ResolvedDecode::Hot(hf.codec, hf.arg),
+        HotShapeKind::FixedTable => ResolvedDecode::Bool,
+        HotShapeKind::VariableTable | HotShapeKind::VariableArray => ResolvedDecode::Length(depth),
     }
 }
 
@@ -445,5 +484,97 @@ mod tests {
             ok_state.get(&FieldPath::try_from(&[0][..]).unwrap()),
             Some(&FieldValue::Unsigned(42))
         );
+    }
+
+    #[test]
+    fn depth_three_fast_paths_cover_nested_and_variable_shapes() {
+        let field = |name, ty, nested, bc: Option<i32>| ProtoFlattenedSerializerFieldT {
+            var_name_sym: Some(name),
+            var_type_sym: Some(ty),
+            field_serializer_name_sym: nested,
+            bit_count: bc,
+            ..Default::default()
+        };
+        let flat = CsvcMsgFlattenedSerializer {
+            symbols: [
+                "Root",                 // 0
+                "Sub",                  // 1
+                "fixed_sub",            // 2
+                "Sub*",                 // 3
+                "var_sub",              // 4
+                "CUtlVector< Sub* >",   // 5
+                "arr_u32",              // 6
+                "uint32[4]",            // 7
+                "var_u32",              // 8
+                "CUtlVector< uint32 >", // 9
+                "leaf_u32",             // 10
+                "uint32",               // 11
+                "nested_fixed",         // 12
+                "nested_var",           // 13
+            ]
+            .map(str::to_owned)
+            .to_vec(),
+            fields: vec![
+                field(2, 3, Some(1), None),  // 0: Root.fixed_sub (FixedTable(Sub))
+                field(4, 5, Some(1), None),  // 1: Root.var_sub (VariableTable(Sub))
+                field(6, 7, None, None),     // 2: Sub.arr_u32 (FixedArray(VarU32))
+                field(8, 9, None, None),     // 3: Sub.var_u32 (VariableArray(VarU32))
+                field(10, 11, None, None),   // 4: Sub.leaf_u32 (Simple(VarU32))
+                field(12, 3, Some(1), None), // 5: Sub.nested_fixed (FixedTable(Sub))
+                field(13, 5, Some(1), None), // 6: Sub.nested_var (VariableTable(Sub))
+            ],
+            serializers: vec![
+                ProtoFlattenedSerializerT {
+                    serializer_name_sym: Some(0),
+                    fields_index: vec![0, 1],
+                    ..Default::default()
+                },
+                ProtoFlattenedSerializerT {
+                    serializer_name_sym: Some(1),
+                    fields_index: vec![2, 3, 4, 5, 6],
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        let send_tables = CDemoSendTables {
+            data: Some(flat.encode_length_delimited_to_vec()),
+        }
+        .encode_to_vec();
+        let schema = parse_send_tables(&send_tables, 0, &[]).unwrap();
+        let root = schema.serializer_id("Root").unwrap();
+
+        let mut fr = FieldReader::new();
+        fr.paths = vec![
+            FieldPath::try_from(&[0, 0, 2][..]).unwrap(), // FixedTable -> FixedArray[2] = 11
+            FieldPath::try_from(&[0, 1, 0][..]).unwrap(), // FixedTable -> VariableArray[0] = 22
+            FieldPath::try_from(&[1, 3, 2][..]).unwrap(), // VariableTable[3] -> Simple = 33
+            FieldPath::try_from(&[1, 3, 1][..]).unwrap(), // VariableTable[3] -> VariableArray len = 44
+            FieldPath::try_from(&[0, 3, 2][..]).unwrap(), // FixedTable -> FixedTable -> Simple = 55 (Deep)
+            FieldPath::try_from(&[0, 4, 7][..]).unwrap(), // FixedTable -> VariableTable[7] = 66 (VarU32)
+            FieldPath::try_from(&[1, 3, 3][..]).unwrap(), // VariableTable[3] -> FixedTable (Bool = true)
+        ];
+        // Pack 6 bytes (11, 22, 33, 44, 55, 66) + 1 bit (true) in LSB-first order.
+        let packed = [11u8, 22, 33, 44, 55, 66, 1];
+        let mut state = FieldState::new();
+        fr.decode_and_apply_paths(&mut BitReader::new(&packed), &schema, root, &mut state)
+            .unwrap();
+        assert_eq!(state.get(&fr.paths[0]), Some(&FieldValue::Unsigned(11)));
+        assert_eq!(state.get(&fr.paths[1]), Some(&FieldValue::Unsigned(22)));
+        assert_eq!(state.get(&fr.paths[2]), Some(&FieldValue::Unsigned(33)));
+        assert_eq!(state.get(&fr.paths[3]), Some(&FieldValue::Unsigned(44)));
+        assert_eq!(state.get(&fr.paths[4]), Some(&FieldValue::Unsigned(55)));
+        assert_eq!(state.get(&fr.paths[5]), Some(&FieldValue::Unsigned(66)));
+        assert_eq!(state.get(&fr.paths[6]), Some(&FieldValue::Bool(true)));
+
+        // Depth-3 invalid field index in VariableTable reports FieldIndex at position 2.
+        fr.paths = vec![FieldPath::try_from(&[1, 0, 99][..]).unwrap()];
+        let err = fr
+            .decode_and_apply_paths(&mut BitReader::new(&[0]), &schema, root, &mut state)
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            FieldReadError::FieldIndex { position: 2, .. }
+        ));
     }
 }

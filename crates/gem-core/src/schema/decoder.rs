@@ -363,7 +363,20 @@ pub(super) fn decode_hot(
         HotCodec::QuantizedNoFlags => Float(quantized[arg as usize].decode_no_flags(reader)?),
         HotCodec::VarI32 => Signed(i64::from(reader.read_varint32()?)),
         HotCodec::FloatRaw => Float(f64::from(reader.read_float()?)),
-        HotCodec::AnglePitchYaw => Vector3([reader.read_angle(arg)?, reader.read_angle(arg)?, 0.0]),
+        HotCodec::AnglePitchYaw => {
+            if arg != 0 && arg <= 16 {
+                let raw = reader.read_bits_known(arg * 2)?;
+                let mask = (1u32 << arg) - 1;
+                let scale = 360.0 / ((1u64 << arg) as f64);
+                Vector3([
+                    f64::from(raw & mask) * scale,
+                    f64::from(raw >> arg) * scale,
+                    0.0,
+                ])
+            } else {
+                Vector3([reader.read_angle(arg)?, reader.read_angle(arg)?, 0.0])
+            }
+        }
         HotCodec::Bool => Bool(reader.read_boolean()?),
         HotCodec::QuantizedWithFlags => Float(quantized[arg as usize].decode(reader)?),
         HotCodec::FixedU64 => Unsigned(reader.read_le_uint64()?),
@@ -392,4 +405,41 @@ fn decode_cold(
         HotCodec::Cold => return cold[arg as usize].decode(reader),
         _ => unreachable!("hot codec handled in decode_hot"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn angle_pitch_yaw_batch_is_bit_exact_with_read_angle() {
+        for bits in 1..=16u32 {
+            let mask = (1u64 << bits) - 1;
+            let samples = [0u64, 1, mask / 2, mask];
+            for &pitch in &samples {
+                for &yaw in &samples {
+                    let word = pitch | (yaw << bits);
+                    let bytes = word.to_le_bytes();
+                    let mut r_hot = BitReader::new(&bytes);
+                    let mut r_ref = BitReader::new(&bytes);
+                    let got =
+                        decode_hot(HotCodec::AnglePitchYaw, bits, &mut r_hot, &[], &[]).unwrap();
+                    let expected = FieldValue::Vector3([
+                        r_ref.read_angle(bits).unwrap(),
+                        r_ref.read_angle(bits).unwrap(),
+                        0.0,
+                    ]);
+                    match (got, expected) {
+                        (FieldValue::Vector3(a), FieldValue::Vector3(b)) => {
+                            assert_eq!(a[0].to_bits(), b[0].to_bits(), "bits={bits}");
+                            assert_eq!(a[1].to_bits(), b[1].to_bits(), "bits={bits}");
+                            assert_eq!(a[2].to_bits(), b[2].to_bits(), "bits={bits}");
+                        }
+                        _ => unreachable!(),
+                    }
+                    assert_eq!(r_hot.bit_pos(), r_ref.bit_pos());
+                }
+            }
+        }
+    }
 }

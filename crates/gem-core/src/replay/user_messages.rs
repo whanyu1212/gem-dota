@@ -21,14 +21,14 @@ use super::{Replay, ReplayError, ReplayObserver, decode};
 
 const COMBAT_NAMES: &str = "CombatLogNames";
 const LEGACY_COMBAT_EVENT: &str = "dota_combatlog";
-const SVC_USER_MESSAGE: u32 = SvcMessages::SvcUserMessage as u32;
+pub(super) const SVC_USER_MESSAGE: u32 = SvcMessages::SvcUserMessage as u32;
 const COMBAT_BULK_OLD: u32 = EDotaUserMessages::DotaUmCombatLogData as u32;
 const COMBAT_BULK: u32 = EDotaUserMessages::DotaUmCombatLogBulkData as u32;
-const CHAT_EVENT: u32 = EDotaUserMessages::DotaUmChatEvent as u32;
-const CHAT_MESSAGE: u32 = EDotaUserMessages::DotaUmChatMessage as u32;
-const MATCH_METADATA: u32 = EDotaUserMessages::DotaUmMatchMetadata as u32;
-const MATCH_DETAILS: u32 = EDotaUserMessages::DotaUmMatchDetails as u32;
-const NEUTRAL_ITEM: u32 = EDotaUserMessages::DotaUmFoundNeutralItem as u32;
+pub(super) const CHAT_EVENT: u32 = EDotaUserMessages::DotaUmChatEvent as u32;
+pub(super) const CHAT_MESSAGE: u32 = EDotaUserMessages::DotaUmChatMessage as u32;
+pub(super) const MATCH_METADATA: u32 = EDotaUserMessages::DotaUmMatchMetadata as u32;
+pub(super) const MATCH_DETAILS: u32 = EDotaUserMessages::DotaUmMatchDetails as u32;
+pub(super) const NEUTRAL_ITEM: u32 = EDotaUserMessages::DotaUmFoundNeutralItem as u32;
 const GAME_STATE: i32 = DotaCombatlogTypes::DotaCombatlogGameState as i32;
 const POST_GAME: i32 = DotaGameState::DotaGamerulesStatePostGame as i32;
 const GAME_ALL: u32 = DotaChatChannelTypeT::DotaChannelTypeGameAll as u32;
@@ -37,6 +37,7 @@ const GAME_ALLIES: u32 = DotaChatChannelTypeT::DotaChannelTypeGameAllies as u32;
 pub(super) const COMBAT_LOG: u32 = EDotaUserMessages::DotaUmCombatLogDataHltv as u32;
 pub(super) const SAY_TEXT: u32 = EBaseUserMessages::UmSayText2 as u32;
 
+#[cfg(test)]
 pub(super) fn handles(type_id: u32) -> bool {
     matches!(
         type_id,

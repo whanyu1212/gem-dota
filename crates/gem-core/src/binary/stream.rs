@@ -346,7 +346,7 @@ impl<R: BufRead> DemoReader<R> {
         }
     }
 
-    fn read_payload(&mut self, start: u64, size: u32) -> Result<(), StreamReadError> {
+    fn read_payload(&mut self, start: u64, size: u32) -> Result<usize, StreamReadError> {
         let size_u64 = u64::from(size);
         if let Some(end) = self.total_len {
             if self.pos.checked_add(size_u64).is_none_or(|e| e > end) {
@@ -368,9 +368,10 @@ impl<R: BufRead> DemoReader<R> {
             .into());
         }
 
-        self.raw_buf.clear();
-        self.raw_buf.resize(size_usize, 0);
-        let got = read_up_to(&mut self.reader, &mut self.raw_buf)?;
+        if size_usize > self.raw_buf.len() {
+            self.raw_buf.resize(size_usize, 0);
+        }
+        let got = read_up_to(&mut self.reader, &mut self.raw_buf[..size_usize])?;
         if got < size_usize {
             self.pos += got as u64;
             self.finished = true;
@@ -380,7 +381,7 @@ impl<R: BufRead> DemoReader<R> {
             .into());
         }
         self.pos += size_u64;
-        Ok(())
+        Ok(size_usize)
     }
 
     /// Reads the next outer message frame into reused scratch buffers, returning
@@ -412,7 +413,7 @@ impl<R: BufRead> DemoReader<R> {
         let mut tick = self.read_varuint32(start, None)?;
         let size = self.read_varuint32(start, None)?;
 
-        self.read_payload(start, size)?;
+        let raw_len = self.read_payload(start, size)?;
 
         let msg_type = command & !DEM_IS_COMPRESSED;
         let compressed = (command & DEM_IS_COMPRESSED) != 0;
@@ -421,10 +422,11 @@ impl<R: BufRead> DemoReader<R> {
         }
 
         if compressed {
-            let expected_len = snap::raw::decompress_len(&self.raw_buf).map_err(|err| {
-                self.finished = true;
-                BinaryError::CorruptSnappy(format!("corrupt Snappy-compressed frame: {err}"))
-            })?;
+            let expected_len =
+                snap::raw::decompress_len(&self.raw_buf[..raw_len]).map_err(|err| {
+                    self.finished = true;
+                    BinaryError::CorruptSnappy(format!("corrupt Snappy-compressed frame: {err}"))
+                })?;
             if expected_len > MAX_OUTER_FRAME_BYTES {
                 self.finished = true;
                 return Err(BinaryError::CorruptSnappy(format!(
@@ -432,17 +434,22 @@ impl<R: BufRead> DemoReader<R> {
                 ))
                 .into());
             }
-            self.decompressed_buf.resize(expected_len, 0);
+            if expected_len > self.decompressed_buf.len() {
+                self.decompressed_buf.resize(expected_len, 0);
+            }
             let written = self
                 .decoder
-                .decompress(&self.raw_buf, &mut self.decompressed_buf)
+                .decompress(
+                    &self.raw_buf[..raw_len],
+                    &mut self.decompressed_buf[..expected_len],
+                )
                 .map_err(|err| {
                     self.finished = true;
                     BinaryError::CorruptSnappy(format!("corrupt Snappy-compressed frame: {err}"))
                 })?;
             Ok(Some((tick, msg_type, &self.decompressed_buf[..written])))
         } else {
-            Ok(Some((tick, msg_type, &self.raw_buf)))
+            Ok(Some((tick, msg_type, &self.raw_buf[..raw_len])))
         }
     }
 }
@@ -778,5 +785,30 @@ mod tests {
             trunc_reader.next_frame(),
             Err(BinaryError::TruncatedReplay(_))
         ));
+    }
+
+    #[test]
+    fn demo_reader_reuses_buffers_across_shrinking_frames() {
+        let large = b"LARGE_FRAME_PAYLOAD_".repeat(50);
+        let small = b"sm".to_vec();
+        let comp_large = Encoder::new().compress_vec(&large).unwrap();
+        let comp_small = Encoder::new().compress_vec(&small).unwrap();
+        let dem = build_dem(&[
+            (7, 1, &large),
+            (7, 2, &small),
+            (7 | DEM_IS_COMPRESSED, 3, &comp_large),
+            (7 | DEM_IS_COMPRESSED, 4, &comp_small),
+        ]);
+        let mut reader =
+            DemoReader::new(std::io::BufReader::new(std::io::Cursor::new(dem)), None).unwrap();
+        let f1 = reader.next_frame().unwrap().unwrap();
+        assert_eq!((f1.0, f1.1, f1.2), (1, 7, large.as_slice()));
+        let f2 = reader.next_frame().unwrap().unwrap();
+        assert_eq!((f2.0, f2.1, f2.2), (2, 7, small.as_slice()));
+        let f3 = reader.next_frame().unwrap().unwrap();
+        assert_eq!((f3.0, f3.1, f3.2), (3, 7, large.as_slice()));
+        let f4 = reader.next_frame().unwrap().unwrap();
+        assert_eq!((f4.0, f4.1, f4.2), (4, 7, small.as_slice()));
+        assert!(reader.next_frame().unwrap().is_none());
     }
 }

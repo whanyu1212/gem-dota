@@ -17,6 +17,7 @@ pub struct InnerMessage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct InnerSpan {
     type_id: u32,
+    borrowed: bool,
     start: usize,
     end: usize,
 }
@@ -26,6 +27,7 @@ struct InnerSpan {
 pub(crate) struct InnerMessageBuffer {
     entries: Vec<InnerSpan>,
     payloads: Vec<u8>,
+    payload_used: usize,
 }
 
 impl InnerMessageBuffer {
@@ -34,28 +36,42 @@ impl InnerMessageBuffer {
         F: FnMut(u32) -> bool,
     {
         self.entries.clear();
-        self.payloads.clear();
+        self.payload_used = 0;
         let mut r = BitReader::new(data);
         while r.rem_bits() >= 8 {
             let type_id = r.read_ubit_var()?;
             let size = r.read_varuint32()? as usize;
             if keep(type_id) {
-                let needed_bits = (size as u64).checked_mul(8);
-                if needed_bits.is_none_or(|bits| bits > r.rem_bits()) {
-                    return Err(BinaryError::BufferRead(format!(
-                        "read_bytes: unexpected end of buffer reading {size} bytes ({} bits remaining)",
-                        r.rem_bits()
-                    )));
+                if r.is_byte_aligned() {
+                    let (start, end) = r.read_aligned_range(size)?;
+                    self.entries.push(InnerSpan {
+                        type_id,
+                        borrowed: true,
+                        start,
+                        end,
+                    });
+                } else {
+                    let needed_bits = (size as u64).checked_mul(8);
+                    if needed_bits.is_none_or(|bits| bits > r.rem_bits()) {
+                        return Err(BinaryError::BufferRead(format!(
+                            "read_bytes: unexpected end of buffer reading {size} bytes ({} bits remaining)",
+                            r.rem_bits()
+                        )));
+                    }
+                    let start = self.payload_used;
+                    let end = start + size;
+                    if end > self.payloads.len() {
+                        self.payloads.resize(end, 0);
+                    }
+                    r.read_bytes_into(&mut self.payloads[start..end])?;
+                    self.payload_used = end;
+                    self.entries.push(InnerSpan {
+                        type_id,
+                        borrowed: false,
+                        start,
+                        end,
+                    });
                 }
-                let start = self.payloads.len();
-                let end = start + size;
-                self.payloads.resize(end, 0);
-                r.read_bytes_into(&mut self.payloads[start..end])?;
-                self.entries.push(InnerSpan {
-                    type_id,
-                    start,
-                    end,
-                });
             } else {
                 r.skip_bytes(size)?;
             }
@@ -82,10 +98,15 @@ impl InnerMessageBuffer {
         }
     }
 
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (u32, &[u8])> {
-        self.entries
-            .iter()
-            .map(|span| (span.type_id, &self.payloads[span.start..span.end]))
+    pub(crate) fn iter<'a>(&'a self, source: &'a [u8]) -> impl Iterator<Item = (u32, &'a [u8])> {
+        self.entries.iter().map(|span| {
+            let slice = if span.borrowed {
+                &source[span.start..span.end]
+            } else {
+                &self.payloads[span.start..span.end]
+            };
+            (span.type_id, slice)
+        })
     }
 }
 
@@ -259,7 +280,7 @@ mod tests {
             55 => 5,
             _ => 0,
         });
-        let got1: Vec<(u32, &[u8])> = buf.iter().collect();
+        let got1: Vec<(u32, &[u8])> = buf.iter(&blob1).collect();
         assert_eq!(
             got1,
             vec![
@@ -273,7 +294,7 @@ mod tests {
         let blob2 = make_inner_blob(&[(4, b"t2"), (55, b"e2")]);
         buf.read_filtered(&blob2, |_| true).unwrap();
         buf.sort_by_priority(|id| if id == 4 { -10 } else { 5 });
-        let got2: Vec<(u32, &[u8])> = buf.iter().collect();
+        let got2: Vec<(u32, &[u8])> = buf.iter(&blob2).collect();
         assert_eq!(got2, vec![(4, b"t2".as_slice()), (55, b"e2".as_slice())]);
 
         // Truncated or oversized inner message errors without OOM.
@@ -281,5 +302,49 @@ mod tests {
             buf.read_filtered(b"\x04\xff\xff\xff\xff\x0f", |_| true),
             Err(BinaryError::BufferRead(_))
         ));
+    }
+
+    #[test]
+    fn inner_message_buffer_borrows_aligned_and_reuses_shrinking_slab() {
+        let mut buf = InnerMessageBuffer::default();
+        // Unaligned large payload followed by aligned payload: first copies into slab, second borrows.
+        let mut blob_unaligned = Vec::new();
+        let mut bp = 0usize;
+        write_ubit_var(&mut blob_unaligned, &mut bp, 4); // 6 bits -> unaligned
+        write_varuint32(&mut blob_unaligned, &mut bp, 10);
+        for &b in b"0123456789" {
+            write_bits(&mut blob_unaligned, &mut bp, u32::from(b), 8);
+        }
+        buf.read_filtered(&blob_unaligned, |_| true).unwrap();
+        assert_eq!(
+            buf.iter(&blob_unaligned).collect::<Vec<_>>(),
+            vec![(4, b"0123456789".as_slice())]
+        );
+
+        // Shrinking unaligned payload reuses slab without leaking trailing bytes from prior packet.
+        let mut blob_small_unaligned = Vec::new();
+        bp = 0;
+        write_ubit_var(&mut blob_small_unaligned, &mut bp, 4);
+        write_varuint32(&mut blob_small_unaligned, &mut bp, 2);
+        for &b in b"xy" {
+            write_bits(&mut blob_small_unaligned, &mut bp, u32::from(b), 8);
+        }
+        buf.read_filtered(&blob_small_unaligned, |_| true).unwrap();
+        assert_eq!(
+            buf.iter(&blob_small_unaligned).collect::<Vec<_>>(),
+            vec![(4, b"xy".as_slice())]
+        );
+
+        // Byte-aligned kept payloads (e.g. after 6b+8b+8b+10b+8b = 40 bits) borrow directly.
+        let blob_aligned = make_inner_blob(&[(4, b"a"), (44, b"bb"), (55, b"aligned")]);
+        buf.read_filtered(&blob_aligned, |_| true).unwrap();
+        assert_eq!(
+            buf.iter(&blob_aligned).collect::<Vec<_>>(),
+            vec![
+                (4, b"a".as_slice()),
+                (44, b"bb".as_slice()),
+                (55, b"aligned".as_slice()),
+            ]
+        );
     }
 }
