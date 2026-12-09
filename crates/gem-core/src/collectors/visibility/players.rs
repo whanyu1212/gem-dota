@@ -3,7 +3,9 @@
 use std::collections::HashMap;
 
 use super::{Entity, EntityOp, FieldPath, Identity, SendTableSchema};
-use crate::collectors::fields::{as_unsigned32, read_integer, sig_mask, updated_hits_sig};
+use crate::collectors::fields::{
+    UNCOMPUTED_SIG, as_unsigned32, read_integer, sig_mask, updated_hits_sig_with,
+};
 use crate::schema::SerializerId;
 use crate::state::entities::{EntityManager, resolve_field};
 
@@ -49,11 +51,11 @@ impl ControllerPaths {
     }
 
     #[inline]
-    fn watches_update(&self, entity: &Entity) -> bool {
+    fn watches_update(&self, entity: &Entity, path_sig: u64) -> bool {
         let Some(updated) = entity.state.updated_paths() else {
             return true;
         };
-        if !updated_hits_sig(updated, self.update_sig) {
+        if !updated_hits_sig_with(updated, path_sig, self.update_sig) {
             return false;
         }
         updated.iter().any(|path| {
@@ -213,11 +215,21 @@ impl CanonicalHeroes {
         entity: &Entity,
         op: EntityOp,
     ) -> (Option<usize>, bool) {
+        self.observe_controller_with_sig(schema, entity, op, UNCOMPUTED_SIG)
+    }
+
+    pub(in crate::collectors) fn observe_controller_with_sig(
+        &mut self,
+        schema: &SendTableSchema,
+        entity: &Entity,
+        op: EntityOp,
+        path_sig: u64,
+    ) -> (Option<usize>, bool) {
         if entity.serializer != self.controller_paths.serializer {
             self.controller_paths = ControllerPaths::resolve(schema, entity.serializer);
         }
         let identity = (entity.index, entity.serial);
-        if op == EntityOp::UPDATED && !self.controller_paths.watches_update(entity) {
+        if op == EntityOp::UPDATED && !self.controller_paths.watches_update(entity, path_sig) {
             if let Some(cached_slot) = self.cached_slot(identity) {
                 let owns_slot = cached_slot.is_none_or(|s| {
                     self.controller_binding(s)

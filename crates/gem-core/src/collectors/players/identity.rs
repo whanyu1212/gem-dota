@@ -3,7 +3,9 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use crate::collectors::fields::{read_integer, sig_mask, updated_hits_sig};
+#[cfg(test)]
+use crate::collectors::fields::UNCOMPUTED_SIG;
+use crate::collectors::fields::{read_integer, sig_mask, updated_hits_sig_with};
 use crate::collectors::visibility::{CanonicalHeroes, HERO_PREFIX, PLAYERS};
 use crate::schema::{FieldPath, SendTableSchema};
 use crate::state::combat_log::CombatLogEntry;
@@ -210,6 +212,7 @@ impl PlayerIdentity {
     }
 
     /// Apply identity updates and report whether the sampler should check this tick.
+    #[cfg(test)]
     pub(super) fn observe(
         &mut self,
         manager: &EntityManager,
@@ -217,6 +220,25 @@ impl PlayerIdentity {
         controller_slot: Option<usize>,
         entity: &Entity,
         op: EntityOp,
+    ) -> bool {
+        self.observe_with_sig(
+            manager,
+            canonical,
+            controller_slot,
+            entity,
+            op,
+            UNCOMPUTED_SIG,
+        )
+    }
+
+    pub(super) fn observe_with_sig(
+        &mut self,
+        manager: &EntityManager,
+        canonical: &CanonicalHeroes,
+        controller_slot: Option<usize>,
+        entity: &Entity,
+        op: EntityOp,
+        path_sig: u64,
     ) -> bool {
         let deleted = op.has(EntityOp::DELETED);
         let live = (!deleted).then(|| TrackedEntity::Live(entity.into()));
@@ -229,7 +251,7 @@ impl PlayerIdentity {
             "CDOTADataRadiant" | "CDOTA_DataRadiant" => self.teams[0] = live,
             "CDOTADataDire" | "CDOTA_DataDire" => self.teams[1] = live,
             class if class.starts_with(HERO_PREFIX) => {
-                self.observe_hero(manager, canonical, entity, op);
+                self.observe_hero(manager, canonical, entity, op, path_sig);
             }
             _ => return false,
         }
@@ -263,6 +285,7 @@ impl PlayerIdentity {
         entity: &Entity,
         identity: EntityRef,
         schema_info: Option<&HeroSchemaInfo>,
+        path_sig: u64,
     ) -> bool {
         let Some(cache) = self
             .hero_cache
@@ -280,7 +303,7 @@ impl PlayerIdentity {
         let (Some(info), Some(updated)) = (schema_info, entity.state.updated_paths()) else {
             return false;
         };
-        !updated_hits_sig(updated, info.pid_sig)
+        !updated_hits_sig_with(updated, path_sig, info.pid_sig)
             || !updated.iter().any(|path| {
                 info.fields[0].as_ref() == Some(path) || info.fields[1].as_ref() == Some(path)
             })
@@ -362,6 +385,7 @@ impl PlayerIdentity {
         canonical: &CanonicalHeroes,
         entity: &Entity,
         op: EntityOp,
+        path_sig: u64,
     ) {
         let identity = EntityRef::from(entity);
         let idx = entity.index as usize;
@@ -383,7 +407,7 @@ impl PlayerIdentity {
             let schema_info = entity
                 .serializer
                 .and_then(|id| self.hero_schemas.get(id.index()).and_then(Option::as_ref));
-            if self.can_skip_hero_update(canonical, entity, identity, schema_info) {
+            if self.can_skip_hero_update(canonical, entity, identity, schema_info, path_sig) {
                 return;
             }
         }

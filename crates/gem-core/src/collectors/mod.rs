@@ -21,7 +21,7 @@ use crate::state::{
     entities::{Entity, EntityManager, EntityOp},
     game_clock::GameClockTracker,
 };
-use fields::updated_hits_sig;
+use fields::{UNCOMPUTED_SIG, paths_sig_mask};
 
 pub use advantage::AdvantageSample;
 pub use courier::{CourierCollector, CourierSnapshot};
@@ -310,6 +310,7 @@ impl EntityCollectors {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn collect_entity(
         &mut self,
         mask: u16,
@@ -318,19 +319,28 @@ impl EntityCollectors {
         manager: &EntityManager,
         entity: &Entity,
         op: EntityOp,
+        path_sig: u64,
     ) {
         if mask & MASK_DRAFT != 0 {
-            self.draft
-                .on_entity(tick, clock.clock.game_start_tick, manager, entity, op);
+            self.draft.on_entity_with_sig(
+                tick,
+                clock.clock.game_start_tick,
+                manager,
+                entity,
+                op,
+                path_sig,
+            );
         }
         if mask & MASK_COURIER != 0 {
-            self.courier.on_entity(tick, manager, entity, op);
+            self.courier
+                .on_entity_with_sig(tick, manager, entity, op, path_sig);
         }
         if mask & MASK_RUNE != 0 {
             self.runes.on_entity(tick, manager, entity, op);
         }
         if mask & MASK_GOLD_LEDGER != 0 {
-            self.gold_ledger.on_entity(tick, manager, entity, op);
+            self.gold_ledger
+                .on_entity_with_sig(tick, manager, entity, op, path_sig);
         } else if op.has(EntityOp::CREATED) {
             self.gold_ledger.clear_resource_if_at(entity.index);
         }
@@ -338,11 +348,12 @@ impl EntityCollectors {
             self.objectives.on_entity(tick, manager, entity, op);
         }
         if mask & MASK_VISIBILITY != 0 {
-            self.visibility.on_entity(tick, entity, op);
+            self.visibility
+                .on_entity_with_sig(tick, entity, op, path_sig);
         }
         if mask & MASK_NEUTRAL_CAMPS != 0 {
             if let Some(neutral_camps) = &mut self.neutral_camps {
-                neutral_camps.on_entity(tick, manager.schema(), entity, op);
+                neutral_camps.on_entity_with_sig(tick, manager.schema(), entity, op, path_sig);
             }
         }
     }
@@ -372,15 +383,21 @@ impl ReplayObserver for EntityCollectors {
         displaced: Option<Box<Entity>>,
     ) {
         let entry = self.entity_dispatch(entity);
+        let path_sig = if op == EntityOp::UPDATED && entry.mask != 0 {
+            entity
+                .state
+                .updated_paths()
+                .map_or(UNCOMPUTED_SIG, paths_sig_mask)
+        } else {
+            UNCOMPUTED_SIG
+        };
         if op == EntityOp::UPDATED && displaced.is_none() && self.players.sampling_started() {
             if entry.mask == 0 {
                 return;
             }
             if entry.update_sig != u64::MAX
-                && entity
-                    .state
-                    .updated_paths()
-                    .is_some_and(|updated| !updated_hits_sig(updated, entry.update_sig))
+                && path_sig != UNCOMPUTED_SIG
+                && (path_sig & entry.update_sig) == 0
             {
                 return;
             }
@@ -403,9 +420,12 @@ impl ReplayObserver for EntityCollectors {
         let controller_slot = if mask & MASK_CONTROLLER != 0
             && (exact || entity.class_name.as_ref() == "CDOTAPlayerController")
         {
-            let (slot, changed) =
-                self.canonical
-                    .observe_controller(state.manager.schema(), entity, op);
+            let (slot, changed) = self.canonical.observe_controller_with_sig(
+                state.manager.schema(),
+                entity,
+                op,
+                path_sig,
+            );
             if changed {
                 self.visibility.mark_dirty();
             }
@@ -419,29 +439,45 @@ impl ReplayObserver for EntityCollectors {
         } else {
             None
         };
-        self.collect_entity(mask, state.tick, state.clock, state.manager, entity, op);
+        self.collect_entity(
+            mask,
+            state.tick,
+            state.clock,
+            state.manager,
+            entity,
+            op,
+            path_sig,
+        );
         if mask & MASK_WARDS != 0 {
-            self.wards.on_entity(
+            self.wards.on_entity_with_sig(
                 state.tick,
                 state.manager,
                 Some(state.string_tables),
                 entity,
                 op,
+                path_sig,
             );
         }
         if mask & MASK_HERO != 0
             && (exact || entity.class_name.starts_with(visibility::HERO_PREFIX))
         {
-            self.gold_ledger.on_hero_tables(
+            self.gold_ledger.on_hero_tables_with_sig(
                 state.manager.schema(),
                 state.string_tables,
                 entity,
                 op,
+                path_sig,
             );
         }
         if mask & MASK_PLAYERS != 0 {
-            self.players
-                .on_entity(state, &self.canonical, controller_slot, entity, op);
+            self.players.on_entity_with_sig(
+                state,
+                &self.canonical,
+                controller_slot,
+                entity,
+                op,
+                path_sig,
+            );
         }
     }
 
@@ -476,7 +512,7 @@ impl ReplayObserver for EntityCollectors {
             self.canonical.observe_resource(entity, op);
             self.visibility.mark_dirty();
         }
-        self.collect_entity(mask, tick, clock, manager, entity, op);
+        self.collect_entity(mask, tick, clock, manager, entity, op, UNCOMPUTED_SIG);
         if mask & MASK_WARDS != 0 {
             self.wards.on_entity(tick, manager, None, entity, op);
         }

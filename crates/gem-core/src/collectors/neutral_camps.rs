@@ -3,8 +3,10 @@
 
 use std::collections::{BTreeMap, HashMap, hash_map::Entry};
 
+#[cfg(test)]
+use super::fields::UNCOMPUTED_SIG;
 use super::fields::{
-    as_unsigned32, integer, read_integer, sig_mask, updated_hits_sig, world_position,
+    as_unsigned32, integer, read_integer, sig_mask, updated_hits_sig_with, world_position,
 };
 use crate::schema::{FieldPath, SendTableSchema, SerializerId};
 use crate::state::entities::{Entity, EntityOp, resolve_field};
@@ -159,12 +161,24 @@ impl NeutralCampCollector {
         (info.is_creep && !info.is_spawner && !info.is_counter).then_some(info.creep_sig)
     }
 
+    #[cfg(test)]
     pub(super) fn on_entity(
         &mut self,
         tick: u32,
         schema: &SendTableSchema,
         entity: &Entity,
         op: EntityOp,
+    ) {
+        self.on_entity_with_sig(tick, schema, entity, op, UNCOMPUTED_SIG);
+    }
+
+    pub(super) fn on_entity_with_sig(
+        &mut self,
+        tick: u32,
+        schema: &SendTableSchema,
+        entity: &Entity,
+        op: EntityOp,
+        path_sig: u64,
     ) {
         if op.has(EntityOp::DELETED) {
             return;
@@ -186,7 +200,8 @@ impl NeutralCampCollector {
             return;
         };
         if info.is_creep
-            && (op != EntityOp::UPDATED || watches_paths(entity, info.creep_sig, &info.creep_paths))
+            && (op != EntityOp::UPDATED
+                || watches_paths(entity, path_sig, info.creep_sig, &info.creep_paths))
         {
             observe_creep(
                 &mut self.creeps,
@@ -198,7 +213,7 @@ impl NeutralCampCollector {
         }
         if info.is_counter
             && (op != EntityOp::UPDATED
-                || watches_paths(entity, info.counter_sig, &info.counter_paths))
+                || watches_paths(entity, path_sig, info.counter_sig, &info.counter_paths))
         {
             observe_counters(
                 &mut self.counters,
@@ -267,11 +282,11 @@ fn counter_field(slot: usize) -> String {
 }
 
 #[inline]
-fn watches_paths(entity: &Entity, sig: u64, paths: &[Option<FieldPath>]) -> bool {
+fn watches_paths(entity: &Entity, path_sig: u64, sig: u64, paths: &[Option<FieldPath>]) -> bool {
     let Some(updated) = entity.state.updated_paths() else {
         return true;
     };
-    if !updated_hits_sig(updated, sig) {
+    if !updated_hits_sig_with(updated, path_sig, sig) {
         return false;
     }
     updated

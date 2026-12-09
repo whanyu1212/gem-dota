@@ -311,6 +311,15 @@ impl EntityManager {
             .ok_or(EntityError::UnknownClass { index, class_id })?;
         let slot = &mut self.slots[index as usize];
         let displaced = slot.take();
+        let initial_cap = class
+            .serializer
+            .and_then(|id| self.schema.serializers().get(id.index()))
+            .map_or(8, |serializer| {
+                (serializer.fields.len() + 1)
+                    .max(8)
+                    .next_power_of_two()
+                    .min(512)
+            });
         let entity = slot.insert(Box::new(Entity {
             index,
             serial,
@@ -318,7 +327,7 @@ impl EntityManager {
             class_name: class.name.clone(),
             serializer: class.serializer,
             active: true,
-            state: FieldState::new(),
+            state: FieldState::with_capacity(initial_cap),
         }));
         let baseline =
             self.baselines
@@ -328,14 +337,23 @@ impl EntityManager {
                     class_id,
                     name: class.name.clone(),
                 })?;
-        read_entity_fields(
+        // The creation delta overwrites `updated_paths` on success or value error;
+        // if delta path decoding fails instead, restore baseline paths below.
+        read_entity_baseline_fields(
             &mut self.fields,
             &self.schema,
             entity,
             &mut BitReader::new(baseline),
-            "baseline",
         )?;
-        read_entity_fields(&mut self.fields, &self.schema, entity, reader, "delta")?;
+        if let Err(err) =
+            read_entity_fields(&mut self.fields, &self.schema, entity, reader, "delta")
+        {
+            if entity.state.updated_paths().is_none() {
+                self.fields
+                    .commit_paths_from_reader(&mut BitReader::new(baseline), &mut entity.state);
+            }
+            return Err(err);
+        }
         Ok(displaced)
     }
 
@@ -363,6 +381,25 @@ impl EntityManager {
     pub fn entities(&self) -> impl Iterator<Item = &Entity> {
         self.slots.iter().filter_map(Option::as_deref)
     }
+}
+
+fn read_entity_baseline_fields(
+    fields: &mut FieldReader,
+    schema: &SendTableSchema,
+    entity: &mut Entity,
+    reader: &mut BitReader<'_>,
+) -> Result<(), EntityError> {
+    if let Some(serializer) = entity.serializer {
+        fields
+            .read_baseline_fields(reader, schema, serializer, &mut entity.state)
+            .map_err(|source| EntityError::Fields {
+                index: entity.index,
+                name: entity.class_name.clone(),
+                phase: "baseline",
+                source,
+            })?;
+    }
+    Ok(())
 }
 
 fn read_entity_fields(

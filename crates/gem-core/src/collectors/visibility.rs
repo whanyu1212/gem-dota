@@ -9,7 +9,9 @@ mod words;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::fields::{EntityNamesCache, read_integer, sig_mask, updated_hits_sig};
+#[cfg(test)]
+use super::fields::UNCOMPUTED_SIG;
+use super::fields::{EntityNamesCache, read_integer, sig_mask, updated_hits_sig_with};
 use crate::replay::Replay;
 use crate::schema::{FieldPath, SendTableSchema, SerializerId};
 use crate::state::entities::{Entity, EntityOp, resolve_field};
@@ -80,11 +82,11 @@ impl ClassFields {
     }
 
     #[inline]
-    fn watches_update(&self, entity: &Entity) -> bool {
+    fn watches_update(&self, entity: &Entity, path_sig: u64) -> bool {
         let Some(updated) = entity.state.updated_paths() else {
             return true;
         };
-        if !updated_hits_sig(updated, self.update_sig) {
+        if !updated_hits_sig_with(updated, path_sig, self.update_sig) {
             return false;
         }
         let [p0, p1, p2] = &self.paths;
@@ -238,20 +240,35 @@ impl VisibilityCollector {
         }
     }
 
-    pub(super) fn on_entity(&mut self, _tick: u32, entity: &Entity, op: EntityOp) {
+    #[cfg(test)]
+    pub(super) fn on_entity(&mut self, tick: u32, entity: &Entity, op: EntityOp) {
+        self.on_entity_with_sig(tick, entity, op, UNCOMPUTED_SIG);
+    }
+
+    pub(super) fn on_entity_with_sig(
+        &mut self,
+        _tick: u32,
+        entity: &Entity,
+        op: EntityOp,
+        path_sig: u64,
+    ) {
         let class_fields = entity
             .serializer
             .and_then(|id| self.fields.get(id.index()).and_then(Option::as_ref));
         match class_fields.map(|f| f.role) {
-            Some(ClassRole::RadiantData) => self.dirty |= self.words.observe(0, entity, op),
-            Some(ClassRole::DireData) => self.dirty |= self.words.observe(1, entity, op),
+            Some(ClassRole::RadiantData) => {
+                self.dirty |= self.words.observe(0, entity, op);
+            }
+            Some(ClassRole::DireData) => {
+                self.dirty |= self.words.observe(1, entity, op);
+            }
             Some(ClassRole::Other) => {}
             None => match entity.class_name.as_ref() {
                 "CDOTADataRadiant" | "CDOTA_DataRadiant" => {
-                    self.dirty |= self.words.observe(0, entity, op)
+                    self.dirty |= self.words.observe(0, entity, op);
                 }
                 "CDOTADataDire" | "CDOTA_DataDire" => {
-                    self.dirty |= self.words.observe(1, entity, op)
+                    self.dirty |= self.words.observe(1, entity, op);
                 }
                 _ => {}
             },
@@ -260,7 +277,7 @@ impl VisibilityCollector {
         let Some(fields) = class_fields.filter(|f| f.npc) else {
             return;
         };
-        if op == EntityOp::UPDATED && !fields.watches_update(entity) {
+        if op == EntityOp::UPDATED && !fields.watches_update(entity, path_sig) {
             return;
         }
         let identity = (entity.index, entity.serial);

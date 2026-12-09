@@ -62,6 +62,7 @@ fn array_index(name: &str) -> Option<i32> {
 #[derive(Debug)]
 pub struct EntityFieldFilter {
     changed: Vec<Option<Vec<FieldPath>>>,
+    changed_sigs: Vec<u64>,
     require_schema: bool,
     gate_updates: bool,
 }
@@ -73,22 +74,25 @@ impl EntityFieldFilter {
     /// operation on a matching class. Use this filter with entities from this schema.
     #[must_use]
     pub fn compile(schema: &SendTableSchema, required: &[&str], changed: &[&str]) -> Self {
-        let mut paths = vec![None; schema.serializers().len()];
+        let len = schema.serializers().len();
+        let mut paths = vec![None; len];
+        let mut sigs = vec![0u64; len];
         for &root in schema.roots() {
             if required
                 .iter()
                 .all(|name| resolve_field(schema, root, name).is_some())
             {
-                paths[root.index()] = Some(
-                    changed
-                        .iter()
-                        .filter_map(|name| resolve_field(schema, root, name))
-                        .collect(),
-                );
+                let watched: Vec<FieldPath> = changed
+                    .iter()
+                    .filter_map(|name| resolve_field(schema, root, name))
+                    .collect();
+                sigs[root.index()] = watched.iter().fold(0u64, |mask, p| mask | p.sig_bit());
+                paths[root.index()] = Some(watched);
             }
         }
         Self {
             changed: paths,
+            changed_sigs: sigs,
             require_schema: !required.is_empty(),
             gate_updates: !changed.is_empty(),
         }
@@ -108,19 +112,113 @@ impl EntityFieldFilter {
     /// change check. The required-field check still applies to all operations.
     #[must_use]
     pub fn accepts(&self, entity: &Entity, op: EntityOp) -> bool {
-        let watched = match entity.serializer {
-            Some(root) => match self.changed.get(root.index()).and_then(Option::as_deref) {
-                Some(paths) => paths,
-                None => return false,
+        self.accepts_with_sig(entity, op, u64::MAX)
+    }
+
+    #[inline]
+    pub(crate) fn accepts_with_sig(&self, entity: &Entity, op: EntityOp, path_sig: u64) -> bool {
+        let (watched, watched_sig) = match entity.serializer {
+            Some(root) => match (
+                self.changed.get(root.index()).and_then(Option::as_deref),
+                self.changed_sigs.get(root.index()).copied(),
+            ) {
+                (Some(paths), Some(sig)) => (paths, sig),
+                _ => return false,
             },
             None if self.require_schema => return false,
-            None => &[],
+            None => (&[][..], 0),
         };
-        op != EntityOp::UPDATED
-            || !self.gate_updates
-            || entity
-                .state
-                .updated_paths()
-                .is_none_or(|updated| updated.iter().any(|path| watched.contains(path)))
+        if op != EntityOp::UPDATED || !self.gate_updates {
+            return true;
+        }
+        let Some(updated) = entity.state.updated_paths() else {
+            return true;
+        };
+        if watched_sig == 0 || (path_sig != u64::MAX && (path_sig & watched_sig) == 0) {
+            return false;
+        }
+        updated
+            .iter()
+            .any(|path| (path.sig_bit() & watched_sig) != 0 && watched.contains(path))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use prost::Message;
+
+    use super::*;
+    use crate::binary::BitReader;
+    use crate::proto::{
+        CDemoSendTables, CsvcMsgFlattenedSerializer, ProtoFlattenedSerializerFieldT,
+        ProtoFlattenedSerializerT,
+    };
+    use crate::schema::{FieldReader, FieldState, parse_send_tables};
+
+    #[test]
+    fn field_filter_signature_matches_exact_accepts_and_none_bypass() {
+        let field = |name, ty| ProtoFlattenedSerializerFieldT {
+            var_name_sym: Some(name),
+            var_type_sym: Some(ty),
+            ..Default::default()
+        };
+        let flat = CsvcMsgFlattenedSerializer {
+            symbols: ["Hero", "int32", "m_a", "m_b"].map(str::to_owned).to_vec(),
+            serializers: vec![ProtoFlattenedSerializerT {
+                serializer_name_sym: Some(0),
+                fields_index: vec![0, 1],
+                ..Default::default()
+            }],
+            fields: vec![field(2, 1), field(3, 1)],
+            ..Default::default()
+        };
+        let tables = CDemoSendTables {
+            data: Some(flat.encode_length_delimited_to_vec()),
+        };
+        let schema = parse_send_tables(&tables.encode_to_vec(), 7000, &[]).unwrap();
+        let serializer = schema.serializer_id("Hero").unwrap();
+        let filter = EntityFieldFilter::compile(&schema, &["m_a"], &["m_a"]);
+        let p_a = resolve_field(&schema, serializer, "m_a").unwrap();
+        let p_b = resolve_field(&schema, serializer, "m_b").unwrap();
+
+        let mut entity = Entity {
+            index: 0,
+            serial: 1,
+            class_id: 0,
+            class_name: "Hero".into(),
+            serializer: Some(serializer),
+            active: true,
+            state: FieldState::new(),
+        };
+        // updated_paths() == None bypasses gate.
+        assert!(filter.accepts(&entity, EntityOp::UPDATED));
+        assert!(filter.accepts_with_sig(&entity, EntityOp::UPDATED, 0));
+
+        let mut reader = FieldReader::new();
+        // Empty paths: Finish = bits [1, 0] = 0x01.
+        reader
+            .read_fields(
+                &mut BitReader::new(&[0x01]),
+                &schema,
+                serializer,
+                &mut entity.state,
+            )
+            .unwrap();
+        assert!(!filter.accepts(&entity, EntityOp::UPDATED));
+        assert!(!filter.accepts_with_sig(&entity, EntityOp::UPDATED, p_b.sig_bit()));
+        assert!(filter.accepts(&entity, EntityOp::CREATED));
+
+        // Write field 0 (`m_a`): PlusOne -> [0], Finish(1,0), varint32(1) => 11 bits total.
+        reader
+            .read_fields(
+                &mut BitReader::new(&[0x12, 0x00]),
+                &schema,
+                serializer,
+                &mut entity.state,
+            )
+            .unwrap();
+        assert!(filter.accepts(&entity, EntityOp::UPDATED));
+        assert!(filter.accepts_with_sig(&entity, EntityOp::UPDATED, p_a.sig_bit()));
+        assert!(!filter.accepts_with_sig(&entity, EntityOp::UPDATED, 0));
     }
 }
