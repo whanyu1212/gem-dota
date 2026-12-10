@@ -59,7 +59,7 @@ Expand any message to inspect all fields.
 </details>
 
 <details>
-<summary><code>CSODOTAParty</code> — fields: 57; oneofs: 0; nested messages: 0; nested enums: 1</summary>
+<summary><code>CSODOTAParty</code> — fields: 58; oneofs: 0; nested messages: 0; nested enums: 1</summary>
 
 - Parent: *(top-level)*
 - Oneofs: *(none)*
@@ -122,7 +122,8 @@ Expand any message to inspect all fields.
 | 76 | `rank_spread_likert_scale` | `uint32` | `optional` |  |  |
 | 77 | `behavior_score_likert_scale` | `uint32` | `optional` |  |  |
 | 78 | `contains_required_playtester` | `bool` | `optional` |  |  |
-| 79 | `custom_game_difficulty_level` | `uint32` | `optional` |  |  |
+| 80 | `custom_game_difficulty_extra_mask_low` | `uint64` | `optional` |  |  |
+| 81 | `custom_game_difficulty_extra_mask_high` | `uint64` | `optional` |  |  |
 
 </details>
 
@@ -431,7 +432,7 @@ Expand any enum to inspect all values.
 </details>
 
 <details>
-<summary><code>CMvpData.MvpDatum.MvpAccolade.MvpAccoladeType</code> — values: 283</summary>
+<summary><code>CMvpData.MvpDatum.MvpAccolade.MvpAccoladeType</code> — values: 288</summary>
 
 - Parent: `CMvpData.MvpDatum.MvpAccolade`
 
@@ -720,5 +721,10 @@ Expand any enum to inspect all values.
 | `kKillEaterEventType_Seasonal_TallestHat` | 287 |
 | `kKillEaterEventType_Largo_MultiHeroFrogstomp` | 288 |
 | `kKillEaterEventType_Largo_AmphibianRhapsodyKillsAndAssists` | 289 |
+| `kKillEaterEventType_Bex_KillsDuringHowlingMass` | 290 |
+| `kKillEaterEventType_Bex_FriendlyFireDamage` | 291 |
+| `kKillEaterEventType_Bex_MultiHeroEngorge` | 292 |
+| `kKillEaterEventType_Bex_MultiHeroCosmicHorrors` | 293 |
+| `kKillEaterEventType_Bex_MadnessKills` | 294 |
 
 </details>

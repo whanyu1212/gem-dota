@@ -333,7 +333,7 @@ Expand any message to inspect all fields.
 </details>
 
 <details>
-<summary><code>CDOTAMatchMetadata.Team.Player</code> — fields: 59; oneofs: 0; nested messages: 3; nested enums: 0</summary>
+<summary><code>CDOTAMatchMetadata.Team.Player</code> — fields: 60; oneofs: 0; nested messages: 3; nested enums: 0</summary>
 
 - Parent: `CDOTAMatchMetadata.Team`
 - Oneofs: *(none)*
@@ -399,6 +399,7 @@ Expand any message to inspect all fields.
 | 62 | `monster_hunter_rewards` | `.CMsgMonsterHunterMatchRewards.Player` | `optional` |  |  |
 | 63 | `wisdom_shrines_taken` | `uint32` | `optional` |  |  |
 | 64 | `neutral_items` | `.CDOTAMatchMetadata.Team.Player.NeutralItem` | `repeated` |  |  |
+| 65 | `dark_carnival_rewards` | `.CMsgDarkCarnivalRewards.Player` | `optional` |  |  |
 
 </details>
 

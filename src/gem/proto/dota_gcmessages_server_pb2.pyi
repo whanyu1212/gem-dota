@@ -757,7 +757,7 @@ class CMsgSignOutCommunicationSummary(_message.Message):
     def __init__(self, players: _Optional[_Iterable[_Union[CMsgSignOutCommunicationSummary.PlayerCommunication, _Mapping]]] = ...) -> None: ...
 
 class CMsgGameMatchSignoutResponse(_message.Message):
-    __slots__ = ("match_id", "replay_salt", "leagueid", "metadata_private_key", "match_details", "players_metadata", "mvp_data", "ow_private_key", "ow_salt", "ow_replay_id", "overworld_rewards", "monster_hunter_rewards")
+    __slots__ = ("match_id", "replay_salt", "leagueid", "metadata_private_key", "match_details", "players_metadata", "mvp_data", "ow_private_key", "ow_salt", "ow_replay_id", "overworld_rewards", "monster_hunter_rewards", "dark_carnival_rewards")
     class PlayerMetadata(_message.Message):
         __slots__ = ("hero_id", "avg_kills_x16", "avg_deaths_x16", "avg_assists_x16", "avg_gpm_x16", "avg_xpm_x16", "best_kills_x16", "best_assists_x16", "best_gpm_x16", "best_xpm_x16", "win_streak", "best_win_streak", "games_played")
         HERO_ID_FIELD_NUMBER: _ClassVar[int]
@@ -799,6 +799,7 @@ class CMsgGameMatchSignoutResponse(_message.Message):
     OW_REPLAY_ID_FIELD_NUMBER: _ClassVar[int]
     OVERWORLD_REWARDS_FIELD_NUMBER: _ClassVar[int]
     MONSTER_HUNTER_REWARDS_FIELD_NUMBER: _ClassVar[int]
+    DARK_CARNIVAL_REWARDS_FIELD_NUMBER: _ClassVar[int]
     match_id: int
     replay_salt: int
     leagueid: int
@@ -811,7 +812,8 @@ class CMsgGameMatchSignoutResponse(_message.Message):
     ow_replay_id: int
     overworld_rewards: _dota_gcmessages_common_overworld_pb2.CMsgOverworldMatchRewards
     monster_hunter_rewards: _dota_gcmessages_common_monster_hunter_pb2.CMsgMonsterHunterMatchRewards
-    def __init__(self, match_id: _Optional[int] = ..., replay_salt: _Optional[int] = ..., leagueid: _Optional[int] = ..., metadata_private_key: _Optional[int] = ..., match_details: _Optional[_Union[_dota_gcmessages_common_pb2.CMsgDOTAMatch, _Mapping]] = ..., players_metadata: _Optional[_Iterable[_Union[CMsgGameMatchSignoutResponse.PlayerMetadata, _Mapping]]] = ..., mvp_data: _Optional[_Union[_dota_gcmessages_common_match_management_pb2.CMvpData, _Mapping]] = ..., ow_private_key: _Optional[int] = ..., ow_salt: _Optional[int] = ..., ow_replay_id: _Optional[int] = ..., overworld_rewards: _Optional[_Union[_dota_gcmessages_common_overworld_pb2.CMsgOverworldMatchRewards, _Mapping]] = ..., monster_hunter_rewards: _Optional[_Union[_dota_gcmessages_common_monster_hunter_pb2.CMsgMonsterHunterMatchRewards, _Mapping]] = ...) -> None: ...
+    dark_carnival_rewards: _dota_gcmessages_common_pb2.CMsgDarkCarnivalRewards
+    def __init__(self, match_id: _Optional[int] = ..., replay_salt: _Optional[int] = ..., leagueid: _Optional[int] = ..., metadata_private_key: _Optional[int] = ..., match_details: _Optional[_Union[_dota_gcmessages_common_pb2.CMsgDOTAMatch, _Mapping]] = ..., players_metadata: _Optional[_Iterable[_Union[CMsgGameMatchSignoutResponse.PlayerMetadata, _Mapping]]] = ..., mvp_data: _Optional[_Union[_dota_gcmessages_common_match_management_pb2.CMvpData, _Mapping]] = ..., ow_private_key: _Optional[int] = ..., ow_salt: _Optional[int] = ..., ow_replay_id: _Optional[int] = ..., overworld_rewards: _Optional[_Union[_dota_gcmessages_common_overworld_pb2.CMsgOverworldMatchRewards, _Mapping]] = ..., monster_hunter_rewards: _Optional[_Union[_dota_gcmessages_common_monster_hunter_pb2.CMsgMonsterHunterMatchRewards, _Mapping]] = ..., dark_carnival_rewards: _Optional[_Union[_dota_gcmessages_common_pb2.CMsgDarkCarnivalRewards, _Mapping]] = ...) -> None: ...
 
 class CMsgGameMatchSignOutPermissionRequest(_message.Message):
     __slots__ = ("server_version", "local_attempt", "total_attempt", "seconds_waited")

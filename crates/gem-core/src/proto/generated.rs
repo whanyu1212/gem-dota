@@ -20327,6 +20327,21 @@ pub mod c_dota_msg_structured_tooltip_properties {
         }
     }
 }
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct CMsgDarkCarnivalRewards {
+    #[prost(message, repeated, tag = "1")]
+    pub players: ::prost::alloc::vec::Vec<c_msg_dark_carnival_rewards::Player>,
+}
+/// Nested message and enum types in `CMsgDarkCarnivalRewards`.
+pub mod c_msg_dark_carnival_rewards {
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Player {
+        #[prost(uint32, optional, tag = "1")]
+        pub player_slot: ::core::option::Option<u32>,
+        #[prost(uint32, optional, tag = "2")]
+        pub cogs_granted: ::core::option::Option<u32>,
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum ESpecialPingValue {
@@ -22213,8 +22228,10 @@ pub struct CsodotaParty {
     pub behavior_score_likert_scale: ::core::option::Option<u32>,
     #[prost(bool, optional, tag = "78")]
     pub contains_required_playtester: ::core::option::Option<bool>,
-    #[prost(uint32, optional, tag = "79")]
-    pub custom_game_difficulty_level: ::core::option::Option<u32>,
+    #[prost(uint64, optional, tag = "80")]
+    pub custom_game_difficulty_extra_mask_low: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "81")]
+    pub custom_game_difficulty_extra_mask_high: ::core::option::Option<u64>,
 }
 /// Nested message and enum types in `CSODOTAParty`.
 pub mod csodota_party {
@@ -22704,6 +22721,11 @@ pub mod c_mvp_data {
                 KKillEaterEventTypeSeasonalTallestHat = 287,
                 KKillEaterEventTypeLargoMultiHeroFrogstomp = 288,
                 KKillEaterEventTypeLargoAmphibianRhapsodyKillsAndAssists = 289,
+                KKillEaterEventTypeBexKillsDuringHowlingMass = 290,
+                KKillEaterEventTypeBexFriendlyFireDamage = 291,
+                KKillEaterEventTypeBexMultiHeroEngorge = 292,
+                KKillEaterEventTypeBexMultiHeroCosmicHorrors = 293,
+                KKillEaterEventTypeBexMadnessKills = 294,
             }
             impl MvpAccoladeType {
                 /// String value of the enum field names used in the ProtoBuf definition.
@@ -23534,6 +23556,21 @@ pub mod c_mvp_data {
                         }
                         Self::KKillEaterEventTypeLargoAmphibianRhapsodyKillsAndAssists => {
                             "kKillEaterEventType_Largo_AmphibianRhapsodyKillsAndAssists"
+                        }
+                        Self::KKillEaterEventTypeBexKillsDuringHowlingMass => {
+                            "kKillEaterEventType_Bex_KillsDuringHowlingMass"
+                        }
+                        Self::KKillEaterEventTypeBexFriendlyFireDamage => {
+                            "kKillEaterEventType_Bex_FriendlyFireDamage"
+                        }
+                        Self::KKillEaterEventTypeBexMultiHeroEngorge => {
+                            "kKillEaterEventType_Bex_MultiHeroEngorge"
+                        }
+                        Self::KKillEaterEventTypeBexMultiHeroCosmicHorrors => {
+                            "kKillEaterEventType_Bex_MultiHeroCosmicHorrors"
+                        }
+                        Self::KKillEaterEventTypeBexMadnessKills => {
+                            "kKillEaterEventType_Bex_MadnessKills"
                         }
                     }
                 }
@@ -24422,6 +24459,21 @@ pub mod c_mvp_data {
                             Some(
                                 Self::KKillEaterEventTypeLargoAmphibianRhapsodyKillsAndAssists,
                             )
+                        }
+                        "kKillEaterEventType_Bex_KillsDuringHowlingMass" => {
+                            Some(Self::KKillEaterEventTypeBexKillsDuringHowlingMass)
+                        }
+                        "kKillEaterEventType_Bex_FriendlyFireDamage" => {
+                            Some(Self::KKillEaterEventTypeBexFriendlyFireDamage)
+                        }
+                        "kKillEaterEventType_Bex_MultiHeroEngorge" => {
+                            Some(Self::KKillEaterEventTypeBexMultiHeroEngorge)
+                        }
+                        "kKillEaterEventType_Bex_MultiHeroCosmicHorrors" => {
+                            Some(Self::KKillEaterEventTypeBexMultiHeroCosmicHorrors)
+                        }
+                        "kKillEaterEventType_Bex_MadnessKills" => {
+                            Some(Self::KKillEaterEventTypeBexMadnessKills)
                         }
                         _ => None,
                     }
@@ -29885,6 +29937,10 @@ pub mod cdota_match_metadata {
             pub wisdom_shrines_taken: ::core::option::Option<u32>,
             #[prost(message, repeated, tag = "64")]
             pub neutral_items: ::prost::alloc::vec::Vec<player::NeutralItem>,
+            #[prost(message, optional, tag = "65")]
+            pub dark_carnival_rewards: ::core::option::Option<
+                super::super::c_msg_dark_carnival_rewards::Player,
+            >,
         }
         /// Nested message and enum types in `Player`.
         pub mod player {

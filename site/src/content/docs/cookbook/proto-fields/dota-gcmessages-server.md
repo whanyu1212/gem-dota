@@ -676,7 +676,7 @@ Expand any message to inspect all fields.
 </details>
 
 <details>
-<summary><code>CMsgGameMatchSignoutResponse</code> — fields: 12; oneofs: 0; nested messages: 1; nested enums: 0</summary>
+<summary><code>CMsgGameMatchSignoutResponse</code> — fields: 13; oneofs: 0; nested messages: 1; nested enums: 0</summary>
 
 - Parent: *(top-level)*
 - Oneofs: *(none)*
@@ -695,6 +695,7 @@ Expand any message to inspect all fields.
 | 13 | `ow_replay_id` | `uint64` | `optional` |  |  |
 | 14 | `overworld_rewards` | `.CMsgOverworldMatchRewards` | `optional` |  |  |
 | 15 | `monster_hunter_rewards` | `.CMsgMonsterHunterMatchRewards` | `optional` |  |  |
+| 16 | `dark_carnival_rewards` | `.CMsgDarkCarnivalRewards` | `optional` |  |  |
 
 </details>
 
