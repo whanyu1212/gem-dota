@@ -1,5 +1,6 @@
 use crate::binary::{BinaryError, BitReader};
 
+use super::field_state::HotValue;
 use super::quantized_float::{QuantizedFloatDecoder, QuantizedFloatError};
 
 pub(super) const PRECISE_ANGLE_BITS: u32 = 20;
@@ -177,6 +178,27 @@ impl AngleCodec {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub(super) enum HotCodec {
+    VarU32,
+    QuantizedNoFlags,
+    VarI32,
+    FloatRaw,
+    AnglePitchYaw,
+    Bool,
+    QuantizedWithFlags,
+    FixedU64,
+    FixedU8,
+    FixedI8,
+    FloatSimTime,
+    VarU64,
+    VarI64,
+    Component,
+    HSequence,
+    Cold,
+}
+
 impl Decoder {
     /// A nested fixed table's presence decoder.
     pub const BOOLEAN: Self = Self(Codec::Bool);
@@ -277,5 +299,171 @@ impl Decoder {
             Codec::Normal => Vector3(reader.read_3bit_normal()?),
             Codec::Angle(codec) => Vector3(codec.decode(reader)?),
         })
+    }
+
+    pub(super) fn compile_hot(
+        self,
+        quantized: &mut Vec<QuantizedFloatDecoder>,
+        cold: &mut Vec<Decoder>,
+    ) -> (HotCodec, u32) {
+        match self.0 {
+            Codec::VarU32 => (HotCodec::VarU32, 0),
+            Codec::VarI32 => (HotCodec::VarI32, 0),
+            Codec::Bool => (HotCodec::Bool, 0),
+            Codec::FixedU64 => (HotCodec::FixedU64, 0),
+            Codec::FixedU8 => (HotCodec::FixedU8, 0),
+            Codec::FixedI8 => (HotCodec::FixedI8, 0),
+            Codec::VarU64 => (HotCodec::VarU64, 0),
+            Codec::VarI64 => (HotCodec::VarI64, 0),
+            Codec::Component => (HotCodec::Component, 0),
+            Codec::HSequence => (HotCodec::HSequence, 0),
+            Codec::Float(FloatCodec::Raw) => (HotCodec::FloatRaw, 0),
+            Codec::Float(FloatCodec::SimulationTime) => (HotCodec::FloatSimTime, 0),
+            Codec::Float(FloatCodec::Quantized(qf)) => {
+                if qf.is_no_scale() {
+                    (HotCodec::FloatRaw, 0)
+                } else {
+                    let idx = quantized.len() as u32;
+                    quantized.push(qf);
+                    if qf.flags() == 0 {
+                        (HotCodec::QuantizedNoFlags, idx)
+                    } else {
+                        (HotCodec::QuantizedWithFlags, idx)
+                    }
+                }
+            }
+            Codec::Angle(AngleCodec::PitchYaw(bits)) => (HotCodec::AnglePitchYaw, bits),
+            Codec::String
+            | Codec::Bytes
+            | Codec::Normal
+            | Codec::Float(FloatCodec::Coord | FloatCodec::RuneTime)
+            | Codec::Vector2(_)
+            | Codec::Vector3(_)
+            | Codec::Vector4(_)
+            | Codec::Angle(_) => {
+                let idx = cold.len() as u32;
+                cold.push(self);
+                (HotCodec::Cold, idx)
+            }
+        }
+    }
+}
+
+#[inline]
+pub(super) fn decode_angle_pitch_yaw(
+    arg: u32,
+    reader: &mut BitReader<'_>,
+) -> Result<FieldValue, BinaryError> {
+    if arg != 0 && arg <= 16 {
+        let raw = reader.read_bits_known(arg * 2)?;
+        let mask = (1u32 << arg) - 1;
+        let scale = 360.0 / ((1u64 << arg) as f64);
+        Ok(FieldValue::Vector3([
+            f64::from(raw & mask) * scale,
+            f64::from(raw >> arg) * scale,
+            0.0,
+        ]))
+    } else {
+        Ok(FieldValue::Vector3([
+            reader.read_angle(arg)?,
+            reader.read_angle(arg)?,
+            0.0,
+        ]))
+    }
+}
+
+#[inline]
+pub(super) fn decode_hot_scalar(
+    codec: HotCodec,
+    arg: u32,
+    reader: &mut BitReader<'_>,
+    quantized: &[QuantizedFloatDecoder],
+) -> Result<HotValue, BinaryError> {
+    use HotValue::{Bool, Float, Signed, Unsigned};
+
+    Ok(match codec {
+        HotCodec::VarU32 => Unsigned(u64::from(reader.read_varuint32()?)),
+        HotCodec::QuantizedNoFlags => Float(quantized[arg as usize].decode_no_flags(reader)?),
+        HotCodec::VarI32 => Signed(i64::from(reader.read_varint32()?)),
+        HotCodec::FloatRaw => Float(f64::from(reader.read_float()?)),
+        HotCodec::Bool => Bool(reader.read_boolean()?),
+        HotCodec::QuantizedWithFlags => Float(quantized[arg as usize].decode(reader)?),
+        HotCodec::FixedU64 => Unsigned(reader.read_le_uint64()?),
+        HotCodec::FixedU8 => Unsigned(u64::from(reader.read_bits_known(8)?)),
+        HotCodec::FixedI8 => Signed(i64::from(reader.read_bits_known(8)? as i8)),
+        _ => return decode_cold_scalar(codec, arg, reader),
+    })
+}
+
+#[cold]
+#[inline(never)]
+fn decode_cold_scalar(
+    codec: HotCodec,
+    _arg: u32,
+    reader: &mut BitReader<'_>,
+) -> Result<HotValue, BinaryError> {
+    use HotValue::{Float, Signed, Unsigned};
+
+    Ok(match codec {
+        HotCodec::FloatSimTime => Float(f64::from(reader.read_varuint32()?) * (1.0 / 30.0)),
+        HotCodec::VarU64 => Unsigned(reader.read_varuint64()?),
+        HotCodec::VarI64 => Signed(reader.read_varint64()?),
+        HotCodec::Component => Unsigned(u64::from(reader.read_bits_known(1)?)),
+        HotCodec::HSequence => Signed(i64::from(reader.read_varuint32()?) - 1),
+        HotCodec::AnglePitchYaw | HotCodec::Cold => {
+            unreachable!("non-scalar codec handled by caller")
+        }
+        _ => unreachable!("hot scalar codec handled in decode_hot_scalar"),
+    })
+}
+
+pub(super) fn decode_hot(
+    codec: HotCodec,
+    arg: u32,
+    reader: &mut BitReader<'_>,
+    quantized: &[QuantizedFloatDecoder],
+    cold: &[Decoder],
+) -> Result<FieldValue, BinaryError> {
+    match codec {
+        HotCodec::AnglePitchYaw => decode_angle_pitch_yaw(arg, reader),
+        HotCodec::Cold => cold[arg as usize].decode(reader),
+        other => decode_hot_scalar(other, arg, reader, quantized).map(HotValue::into_field_value),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn angle_pitch_yaw_batch_is_bit_exact_with_read_angle() {
+        for bits in 1..=16u32 {
+            let mask = (1u64 << bits) - 1;
+            let samples = [0u64, 1, mask / 2, mask];
+            for &pitch in &samples {
+                for &yaw in &samples {
+                    let word = pitch | (yaw << bits);
+                    let bytes = word.to_le_bytes();
+                    let mut r_hot = BitReader::new(&bytes);
+                    let mut r_ref = BitReader::new(&bytes);
+                    let got =
+                        decode_hot(HotCodec::AnglePitchYaw, bits, &mut r_hot, &[], &[]).unwrap();
+                    let expected = FieldValue::Vector3([
+                        r_ref.read_angle(bits).unwrap(),
+                        r_ref.read_angle(bits).unwrap(),
+                        0.0,
+                    ]);
+                    match (got, expected) {
+                        (FieldValue::Vector3(a), FieldValue::Vector3(b)) => {
+                            assert_eq!(a[0].to_bits(), b[0].to_bits(), "bits={bits}");
+                            assert_eq!(a[1].to_bits(), b[1].to_bits(), "bits={bits}");
+                            assert_eq!(a[2].to_bits(), b[2].to_bits(), "bits={bits}");
+                        }
+                        _ => unreachable!(),
+                    }
+                    assert_eq!(r_hot.bit_pos(), r_ref.bit_pos());
+                }
+            }
+        }
     }
 }

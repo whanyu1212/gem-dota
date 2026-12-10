@@ -1,7 +1,10 @@
 //! Numeric and position reads for collector outputs.
 
+use std::sync::Arc;
+
 use crate::schema::{FieldPath, FieldValue, SendTableSchema, SerializerId};
 use crate::state::entities::{Entity, resolve_field};
+use crate::state::string_table::StringTable;
 
 pub(super) fn as_integer(value: &FieldValue) -> Option<i64> {
     match value {
@@ -91,6 +94,123 @@ impl PositionPaths {
             .get(self.vec_y.as_ref()?)
             .and_then(as_coordinate)?;
         Some((f64::from(cx) * 128.0 + vx, f64::from(cy) * 128.0 + vy))
+    }
+
+    pub(super) fn paths(&self) -> [&Option<FieldPath>; 4] {
+        [&self.cell_x, &self.cell_y, &self.vec_x, &self.vec_y]
+    }
+}
+
+/// 64-bit signature bit for a [`FieldPath`] based on its length and top three components.
+#[cfg(test)]
+#[inline(always)]
+pub(super) fn field_path_sig_bit(path: &FieldPath) -> u64 {
+    path.sig_bit()
+}
+
+/// Combined 64-bit signature mask over a set of watched [`FieldPath`]s.
+#[inline]
+pub(super) fn sig_mask<'a>(paths: impl IntoIterator<Item = &'a FieldPath>) -> u64 {
+    let mut mask = 0u64;
+    for path in paths {
+        mask |= path.sig_bit();
+    }
+    mask
+}
+
+/// Returns whether any updated path matches the precomputed 64-bit signature mask.
+#[inline]
+pub(super) fn updated_hits_sig(updated: &[FieldPath], mask: u64) -> bool {
+    mask != 0 && updated.iter().any(|path| (path.sig_bit() & mask) != 0)
+}
+
+/// Sentinel indicating no precomputed path signature was provided.
+pub(super) const UNCOMPUTED_SIG: u64 = u64::MAX;
+
+/// Precomputed 64-bit path signature over `entity.state.updated_paths()`.
+#[inline]
+pub(super) fn paths_sig_mask(updated: &[FieldPath]) -> u64 {
+    if let [only] = updated {
+        return only.sig_bit();
+    }
+    let mut mask = 0u64;
+    for path in updated {
+        mask |= path.sig_bit();
+    }
+    mask
+}
+
+/// Returns whether any updated path matches `mask`, using a precomputed `path_sig` when available.
+#[inline(always)]
+pub(super) fn updated_hits_sig_with(updated: &[FieldPath], path_sig: u64, mask: u64) -> bool {
+    if mask == 0 {
+        return false;
+    }
+    if path_sig != UNCOMPUTED_SIG {
+        return (path_sig & mask) != 0;
+    }
+    updated_hits_sig(updated, mask)
+}
+
+const MAX_DIRECT_STRING_INDEX: usize = 8192;
+
+/// Direct-indexed cache over a `StringTable` whose existing entry keys never mutate.
+#[derive(Debug, Default)]
+pub(super) struct EntityNamesCache {
+    table_index: usize,
+    first_key: Option<Arc<str>>,
+    entries: Vec<Option<Arc<str>>>,
+}
+
+impl EntityNamesCache {
+    fn validate_table(&mut self, table: &StringTable) {
+        let first_key = table.entries().first().map(|entry| Arc::clone(&entry.key));
+        let same_first = match (&self.first_key, &first_key) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if table.index() != self.table_index || !same_first {
+            self.entries.clear();
+            self.table_index = table.index();
+            self.first_key = first_key;
+        }
+    }
+
+    pub(super) fn get(&mut self, table: &StringTable, index: i64) -> Option<Arc<str>> {
+        self.validate_table(table);
+        let idx = usize::try_from(index).ok()?;
+        if idx < MAX_DIRECT_STRING_INDEX {
+            if let Some(cached) = self.entries.get(idx).and_then(Option::as_ref) {
+                return Some(Arc::clone(cached));
+            }
+            let entry = table.get(index)?;
+            if idx >= self.entries.len() {
+                self.entries.resize_with(idx + 1, || None);
+            }
+            self.entries[idx] = Some(Arc::clone(&entry.key));
+            Some(Arc::clone(&entry.key))
+        } else {
+            table.get(index).map(|entry| Arc::clone(&entry.key))
+        }
+    }
+
+    pub(super) fn first_non_empty(
+        &mut self,
+        table: &StringTable,
+        indices: [Option<i64>; 2],
+    ) -> Option<Arc<str>> {
+        for index in indices.into_iter().flatten() {
+            if index < 0 {
+                continue;
+            }
+            if let Some(name) = self.get(table, index) {
+                if !name.is_empty() {
+                    return Some(name);
+                }
+            }
+        }
+        None
     }
 }
 
@@ -220,5 +340,118 @@ mod tests {
                 )
                 .unwrap();
         }
+    }
+
+    #[test]
+    fn signature_has_no_false_negatives_across_depths() {
+        let p1 = FieldPath::try_from(&[140][..]).unwrap();
+        let p2 = FieldPath::try_from(&[0, 42][..]).unwrap();
+        let p3 = FieldPath::try_from(&[5, 12, 3][..]).unwrap();
+        let p3_alt = FieldPath::try_from(&[5, 12, 4][..]).unwrap();
+        let p5 = FieldPath::try_from(&[5, 12, 3, 1, 9][..]).unwrap();
+        let unrelated = FieldPath::try_from(&[99, 1][..]).unwrap();
+        let mask = sig_mask([&p1, &p2, &p3, &p5]);
+
+        assert_ne!(field_path_sig_bit(&p3), field_path_sig_bit(&p3_alt));
+        assert!(updated_hits_sig(&[p1], mask));
+        assert!(updated_hits_sig(&[unrelated, p2], mask));
+        assert!(updated_hits_sig(&[p3], mask));
+        assert!(updated_hits_sig(&[p5], mask));
+        assert!(!updated_hits_sig(&[], mask));
+        assert!(!updated_hits_sig(&[p1], 0));
+
+        assert_eq!(
+            paths_sig_mask(&[unrelated, p3]),
+            unrelated.sig_bit() | p3.sig_bit()
+        );
+        let sig = paths_sig_mask(&[unrelated, p3]);
+        assert!(updated_hits_sig_with(&[unrelated, p3], sig, mask));
+        assert!(updated_hits_sig_with(
+            &[unrelated, p3],
+            UNCOMPUTED_SIG,
+            mask
+        ));
+        assert!(!updated_hits_sig_with(
+            &[unrelated],
+            unrelated.sig_bit(),
+            mask
+        ));
+    }
+
+    #[test]
+    fn entity_names_cache_tracks_updates_and_table_resets() {
+        use crate::proto::{CsvcMsgCreateStringTable, CsvcMsgUpdateStringTable};
+        use crate::state::string_table::StringTables;
+
+        let mut tables = StringTables::default();
+        let create_table = |tables: &mut StringTables, string_data: Vec<u8>, num_entries: i32| {
+            tables
+                .create(&CsvcMsgCreateStringTable {
+                    name: Some("EntityNames".into()),
+                    num_entries: Some(num_entries),
+                    string_data: Some(string_data),
+                    ..Default::default()
+                })
+                .unwrap();
+        };
+        // Entry 0: "a" -> bit 0:1 (incr), bit 1:1 (key), bit 2:0 (raw), 'a'=0x61, 0x00, no value(0)
+        let entry_a = vec![0x03 | (0x61 << 3), 0x61 >> 5, 0x00];
+        create_table(&mut tables, entry_a, 1);
+
+        let mut cache = EntityNamesCache::default();
+        {
+            let table = tables.by_name("EntityNames").unwrap();
+            assert_eq!(cache.get(table, 0).as_deref(), Some("a"));
+            // Second read hits cache.
+            assert_eq!(cache.get(table, 0).as_deref(), Some("a"));
+            // Negative / missing index returns None without poisoning future updates.
+            assert_eq!(cache.get(table, -1), None);
+            assert_eq!(cache.get(table, 1), None);
+        }
+
+        // Update table adding entry 1: "c" (incr=false, varuint=0 -> index 1, key="c", no value).
+        // Bits: 0 (incr), 0x00 (8 bits varuint=0), 1 (has_key), 0 (raw), 0x63 ('c'), 0x00, 0 (no val)
+        let mut update_bits = vec![0u8; 4];
+        let mut bit_pos = 0usize;
+        let mut push_bits = |val: u32, count: usize| {
+            for b in 0..count {
+                if (val >> b) & 1 != 0 {
+                    update_bits[bit_pos / 8] |= 1 << (bit_pos % 8);
+                }
+                bit_pos += 1;
+            }
+        };
+        push_bits(0, 1); // incr = false
+        push_bits(0, 8); // varuint32 = 0 -> index = -1 + 0 + 2 = 1
+        push_bits(1, 1); // has_key = true
+        push_bits(0, 1); // history = false
+        push_bits(u32::from(b'c'), 8);
+        push_bits(0, 8);
+        push_bits(0, 1); // has_value = false
+        tables
+            .update(&CsvcMsgUpdateStringTable {
+                table_id: Some(0),
+                num_changed_entries: Some(1),
+                string_data: Some(update_bits),
+            })
+            .unwrap();
+        assert_eq!(
+            cache
+                .get(tables.by_name("EntityNames").unwrap(), 1)
+                .as_deref(),
+            Some("c")
+        );
+
+        // ClearAllStringTables + recreate with same index 0 and different key "b":
+        tables.clear();
+        let create_b = vec![0x03 | (0x62 << 3), 0x62 >> 5, 0x00];
+        create_table(&mut tables, create_b, 1);
+        let table = tables.by_name("EntityNames").unwrap();
+        assert_eq!(table.index(), 0);
+        assert_eq!(cache.get(table, 0).as_deref(), Some("b"));
+        assert_eq!(
+            cache.first_non_empty(table, [Some(-1), Some(0)]).as_deref(),
+            Some("b")
+        );
     }
 }

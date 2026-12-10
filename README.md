@@ -197,15 +197,22 @@ for the details.
 
 ## Performance
 
-`gem.parse()` decodes replays and collects match data in Rust, then assembles
-the Python results. `gem.parse_many()` releases the GIL across worker threads, and
-bounded Parquet export keeps at most one replay outstanding per worker.
+`gem.parse()` runs binary decoding, collectors, and post-parse assembly in Rust,
+then constructs typed Python models and columnar DataFrames / streaming PyArrow
+Parquet exports. `gem.parse_many()` releases the GIL across worker threads, and
+`gem.parse_many_to_parquet()` scales across dedicated worker subprocesses while
+keeping at most one replay active per worker.
 
-On an Apple M2, complete replays ran **16.6×–20.4× faster** than the former
-pure-Python backend (**3.5–3.8 s** on typical 38-minute replays, down from 62–77 s)
-and used **11–17% less peak memory** with byte-identical output.
-See the [cutover benchmark](https://whanyu1212.github.io/gem-dota/deep-dives/parser-performance#rust-cutover)
-for end-to-end timings, peak memory, and output parity.
+Across a 63-match (`5.86 GiB`) corpus on GCE `c3-standard-8` (8 vCPUs):
+
+- Single-worker `gem.parse()`: **139.53 s** (`43.0 MiB/s`, `2.21 s` median per match, `433.4 MiB` peak RSS — **2.13×** faster with **53.9%** lower RSS than v0.16)
+- 8-worker `gem.parse_many()`: **44.27 s** (`135.5 MiB/s`, `85.4 matches/min` — **2.44×** faster than v0.16)
+- 8-worker `gem.parse_many_to_parquet()`: **38.83 s** (`154.4 MiB/s`, `97.3 matches/min`; 4-worker `44.95 s` is **5.09×** faster than v0.16's `228.80 s`)
+
+See [Parser Performance](https://whanyu1212.github.io/gem-dota/deep-dives/parser-performance)
+for the full GCE cross-parser study (`gem`, `source2-demo`, `manta`, `clarity`,
+and `odota/parser`) and the earlier
+[v0.16 Rust cutover benchmark](https://whanyu1212.github.io/gem-dota/deep-dives/parser-performance#rust-cutover).
 
 ## Documentation
 

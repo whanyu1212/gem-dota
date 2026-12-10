@@ -214,14 +214,29 @@ impl EntityManager {
     pub(crate) fn try_on_packet_entities<E: From<EntityError>>(
         &mut self,
         msg: &CsvcMsgPacketEntities,
+        notify: impl FnMut(&EntityManager, &Entity, EntityOp, Option<Box<Entity>>) -> Result<(), E>,
+    ) -> Result<(), E> {
+        self.try_on_packet_entities_raw(
+            msg.updated_entries(),
+            msg.legacy_is_delta(),
+            msg.entity_data(),
+            notify,
+        )
+    }
+
+    pub(crate) fn try_on_packet_entities_raw<E: From<EntityError>>(
+        &mut self,
+        updated_entries: i32,
+        legacy_is_delta: bool,
+        entity_data: &[u8],
         mut notify: impl FnMut(&EntityManager, &Entity, EntityOp, Option<Box<Entity>>) -> Result<(), E>,
     ) -> Result<(), E> {
-        if !msg.legacy_is_delta() && std::mem::replace(&mut self.full_packet_seen, true) {
+        if !legacy_is_delta && std::mem::replace(&mut self.full_packet_seen, true) {
             return Ok(());
         }
-        let mut reader = BitReader::new(msg.entity_data());
+        let mut reader = BitReader::new(entity_data);
         let mut next_index = 0_u64;
-        for entry in 0..msg.updated_entries() {
+        for entry in 0..updated_entries {
             let (offset, command) = Command::read(&mut reader, self.class_id_size)
                 .map_err(|source| EntityError::Header { entry, source })?;
             let index = next_index + u64::from(offset);
@@ -296,6 +311,15 @@ impl EntityManager {
             .ok_or(EntityError::UnknownClass { index, class_id })?;
         let slot = &mut self.slots[index as usize];
         let displaced = slot.take();
+        let initial_cap = class
+            .serializer
+            .and_then(|id| self.schema.serializers().get(id.index()))
+            .map_or(8, |serializer| {
+                (serializer.fields.len() + 1)
+                    .max(8)
+                    .next_power_of_two()
+                    .min(512)
+            });
         let entity = slot.insert(Box::new(Entity {
             index,
             serial,
@@ -303,7 +327,7 @@ impl EntityManager {
             class_name: class.name.clone(),
             serializer: class.serializer,
             active: true,
-            state: FieldState::new(),
+            state: FieldState::with_capacity(initial_cap),
         }));
         let baseline =
             self.baselines
@@ -313,14 +337,23 @@ impl EntityManager {
                     class_id,
                     name: class.name.clone(),
                 })?;
-        read_entity_fields(
+        // The creation delta overwrites `updated_paths` on success or value error;
+        // if delta path decoding fails instead, restore baseline paths below.
+        read_entity_baseline_fields(
             &mut self.fields,
             &self.schema,
             entity,
             &mut BitReader::new(baseline),
-            "baseline",
         )?;
-        read_entity_fields(&mut self.fields, &self.schema, entity, reader, "delta")?;
+        if let Err(err) =
+            read_entity_fields(&mut self.fields, &self.schema, entity, reader, "delta")
+        {
+            if entity.state.updated_paths().is_none() {
+                self.fields
+                    .commit_paths_from_reader(&mut BitReader::new(baseline), &mut entity.state);
+            }
+            return Err(err);
+        }
         Ok(displaced)
     }
 
@@ -348,6 +381,25 @@ impl EntityManager {
     pub fn entities(&self) -> impl Iterator<Item = &Entity> {
         self.slots.iter().filter_map(Option::as_deref)
     }
+}
+
+fn read_entity_baseline_fields(
+    fields: &mut FieldReader,
+    schema: &SendTableSchema,
+    entity: &mut Entity,
+    reader: &mut BitReader<'_>,
+) -> Result<(), EntityError> {
+    if let Some(serializer) = entity.serializer {
+        fields
+            .read_baseline_fields(reader, schema, serializer, &mut entity.state)
+            .map_err(|source| EntityError::Fields {
+                index: entity.index,
+                name: entity.class_name.clone(),
+                phase: "baseline",
+                source,
+            })?;
+    }
+    Ok(())
 }
 
 fn read_entity_fields(
@@ -379,14 +431,15 @@ enum Command {
 }
 
 impl Command {
+    #[inline]
     fn read(reader: &mut BitReader<'_>, width: u32) -> Result<(u32, Self), BinaryError> {
-        let offset = reader.read_ubit_var()?;
-        let command = match reader.read_bits(2)? {
+        let (offset, cmd) = reader.read_entity_header()?;
+        let command = match cmd {
             0 => Self::Update,
             1 => Self::Leave,
             2 => {
-                let class_id = reader.read_bits(width)? as i32;
-                let serial = reader.read_bits(17)?;
+                let class_id = reader.read_bits_known(width)? as i32;
+                let serial = reader.read_bits_known(17)?;
                 reader.read_varuint32()?; // Spawn-group handle.
                 Self::Create { class_id, serial }
             }

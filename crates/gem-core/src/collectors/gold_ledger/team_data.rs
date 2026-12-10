@@ -1,7 +1,9 @@
 //! Cached paths, minute frames and terminal counters from the HLTV team entities.
 
 use super::{SLOTS, team_slot_field};
-use crate::collectors::fields::{as_coordinate, read_integer, resolve};
+use crate::collectors::fields::{
+    as_coordinate, read_integer, resolve, sig_mask, updated_hits_sig_with,
+};
 use crate::schema::{FieldPath, SendTableSchema};
 use crate::state::entities::Entity;
 
@@ -149,11 +151,89 @@ struct TeamFrame {
     values: FrameValues,
 }
 
+pub(super) struct TeamPaths {
+    pub(super) data_team_root: Option<i32>,
+    pub(super) slots: [SlotPaths; SLOTS],
+    counter_sig: u64,
+    fast_counters: Option<(i32, [Option<i32>; COUNTER_FIELDS.len()])>,
+}
+
+fn build_fast_counters(
+    data_team_root: Option<i32>,
+    slots: &[SlotPaths; SLOTS],
+) -> Option<(i32, [Option<i32>; COUNTER_FIELDS.len()])> {
+    let root = data_team_root?;
+    let mut leaves = [None; COUNTER_FIELDS.len()];
+    for (c_idx, leaf_slot) in leaves.iter_mut().enumerate() {
+        let expected_leaf = match slots[0].counters[c_idx].as_ref() {
+            Some(p) => {
+                let (r, s, l) = p.components3()?;
+                if r != root || s != 0 {
+                    return None;
+                }
+                Some(l)
+            }
+            None => None,
+        };
+        for (slot_idx, slot) in slots.iter().enumerate().skip(1) {
+            match (slot.counters[c_idx].as_ref(), expected_leaf) {
+                (Some(p), Some(exp)) => {
+                    let (r, s, l) = p.components3()?;
+                    if r != root || s != slot_idx as i32 || l != exp {
+                        return None;
+                    }
+                }
+                (None, None) => {}
+                _ => return None,
+            }
+        }
+        *leaf_slot = expected_leaf;
+    }
+    Some((root, leaves))
+}
+
+impl TeamPaths {
+    pub(super) fn for_entity(schema: &SendTableSchema, entity: &Entity) -> Self {
+        let data_team_root = resolve(entity, schema, "m_vecDataTeam")
+            .and_then(|path| path.indices().first().copied());
+        let slots = std::array::from_fn(|slot| SlotPaths::for_slot(slot, schema, entity));
+        let counter_sig = sig_mask(slots.iter().flat_map(|slot| slot.counters.iter().flatten()));
+        let fast_counters = build_fast_counters(data_team_root, &slots);
+        Self {
+            data_team_root,
+            slots,
+            counter_sig,
+            fast_counters,
+        }
+    }
+
+    #[inline]
+    pub(super) fn watches_counters(&self, updated: &[FieldPath], path_sig: u64) -> bool {
+        if let Some((root, leaves)) = self.fast_counters {
+            return updated.iter().any(|p| {
+                let Some((r, s, l)) = p.components3() else {
+                    return false;
+                };
+                r == root && (s as u32) < SLOTS as u32 && leaves.contains(&Some(l))
+            });
+        }
+        if !updated_hits_sig_with(updated, path_sig, self.counter_sig) {
+            return false;
+        }
+        updated.iter().any(|path| {
+            self.slots
+                .iter()
+                .any(|slot| slot.counters.iter().any(|c| c.as_ref() == Some(path)))
+        })
+    }
+}
+
 #[derive(Default)]
 pub(super) struct TeamData {
     pub(super) counters: [[i64; 6]; SLOTS],
     pub(super) present: bool,
     last_entity: Option<(u32, u32)>,
+    dirty_tick: Option<u32>,
     current: Option<TeamFrame>,
     previous: Option<TeamFrame>,
 }
@@ -165,6 +245,31 @@ impl TeamData {
 
     pub(super) fn invalidate_entity(&mut self) {
         self.last_entity = None;
+        self.dirty_tick = None;
+    }
+
+    #[inline]
+    pub(super) fn last_entity(&self) -> Option<(u32, u32)> {
+        self.last_entity
+    }
+
+    #[inline]
+    pub(super) fn is_dirty(&self) -> bool {
+        self.dirty_tick.is_some()
+    }
+
+    #[inline]
+    pub(super) fn mark_dirty(&mut self, entity: (u32, u32), tick: u32) {
+        self.present = true;
+        self.last_entity = Some(entity);
+        self.dirty_tick = Some(tick);
+    }
+
+    #[inline]
+    pub(super) fn take_dirty(&mut self) -> Option<(u32, (u32, u32))> {
+        let tick = self.dirty_tick.take()?;
+        let entity = self.last_entity?;
+        Some((tick, entity))
     }
 
     pub(super) fn touch(&mut self, entity: (u32, u32), tick: u32, retain_previous: bool) -> bool {
@@ -188,6 +293,7 @@ impl TeamData {
     ) {
         self.present = true;
         self.last_entity = entity;
+        self.dirty_tick = None;
         let old = self.current.replace(TeamFrame { tick, values });
         if retain_previous {
             if let Some(old) = old.filter(|frame| frame.tick != tick) {

@@ -12,7 +12,7 @@ use crate::state::{
     string_table::StringTables,
 };
 
-use super::fields::{PositionPaths, as_unsigned32, read_integer};
+use super::fields::{PositionPaths, UNCOMPUTED_SIG, as_unsigned32, read_integer};
 use super::visibility::HERO_PREFIX;
 use identity::WardOwners;
 
@@ -152,7 +152,7 @@ pub(super) struct WardCollector {
     events: Vec<WardEvent>,
     /// The placement record for each slot whose previous life state was alive.
     active: HashMap<u32, usize>,
-    ward_paths: HashMap<SerializerId, WardPaths>,
+    ward_paths: Vec<Option<WardPaths>>,
     owners: WardOwners,
     pending: Vec<Departure>,
     deaths: [VecDeque<WardDeath>; 2],
@@ -172,12 +172,25 @@ impl WardCollector {
         entity: &Entity,
         op: EntityOp,
     ) {
+        self.on_entity_with_sig(tick, manager, tables, entity, op, UNCOMPUTED_SIG);
+    }
+
+    pub(super) fn on_entity_with_sig(
+        &mut self,
+        tick: u32,
+        manager: &EntityManager,
+        tables: Option<&StringTables>,
+        entity: &Entity,
+        op: EntityOp,
+        path_sig: u64,
+    ) {
         let schema = manager.schema();
         let ward_type = match entity.class_name.as_ref() {
             "CDOTA_NPC_Observer_Ward" => WardType::Observer,
             "CDOTA_NPC_Observer_Ward_TrueSight" => WardType::Sentry,
             name if name.starts_with(HERO_PREFIX) => {
-                self.owners.observe_hero(schema, tables, entity);
+                self.owners
+                    .observe_hero(schema, tables, entity, op, path_sig);
                 return;
             }
             _ => return,
@@ -188,9 +201,11 @@ impl WardCollector {
             return;
         }
         let paths = entity.serializer.map(|serializer| {
-            self.ward_paths
-                .entry(serializer)
-                .or_insert_with(|| WardPaths::resolve(schema, serializer))
+            let idx = serializer.index();
+            if idx >= self.ward_paths.len() {
+                self.ward_paths.resize_with(idx + 1, || None);
+            }
+            self.ward_paths[idx].get_or_insert_with(|| WardPaths::resolve(schema, serializer))
         });
         let life_state = paths
             .as_ref()

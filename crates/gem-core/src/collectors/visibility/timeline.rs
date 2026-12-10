@@ -85,7 +85,8 @@ pub(super) struct Timeline {
     tick: Option<u32>,
     previous_heroes: [Option<HeroSample>; PLAYERS],
     pub heroes: [Option<HeroSample>; PLAYERS],
-    previous_npcs: HashMap<Identity, NpcSample>,
+    previous_npcs: Vec<Option<(u32, NpcSample)>>,
+    previous_npcs_overflow: HashMap<Identity, NpcSample>,
     pub npcs: BTreeMap<Identity, NpcSample>,
     records: VisibilityRecords,
 }
@@ -128,11 +129,25 @@ impl Timeline {
         }
 
         for ((entity_index, entity_serial), current) in std::mem::take(&mut self.npcs) {
+            let idx = entity_index as usize;
             let identity = (entity_index, entity_serial);
             let changed = if current.active {
-                self.previous_npcs.get(&identity) != Some(&current)
+                let matches_slot = self
+                    .previous_npcs
+                    .get(idx)
+                    .and_then(Option::as_ref)
+                    .is_some_and(|(serial, sample)| *serial == entity_serial && *sample == current);
+                !matches_slot && self.previous_npcs_overflow.get(&identity) != Some(&current)
+            } else if self
+                .previous_npcs
+                .get(idx)
+                .and_then(Option::as_ref)
+                .is_some_and(|(serial, _)| *serial == entity_serial)
+            {
+                self.previous_npcs[idx] = None;
+                true
             } else {
-                self.previous_npcs.remove(&identity).is_some()
+                self.previous_npcs_overflow.remove(&identity).is_some()
             };
             if !changed {
                 continue;
@@ -150,7 +165,18 @@ impl Timeline {
                 dire_state,
             });
             if current.active {
-                self.previous_npcs.insert(identity, current);
+                if idx >= self.previous_npcs.len() {
+                    self.previous_npcs.resize(idx + 1, None);
+                }
+                if let Some((old_serial, old_sample)) =
+                    self.previous_npcs[idx].replace((entity_serial, current))
+                {
+                    if old_serial != entity_serial {
+                        self.previous_npcs_overflow
+                            .insert((entity_index, old_serial), old_sample);
+                    }
+                }
+                self.previous_npcs_overflow.remove(&identity);
             }
         }
     }

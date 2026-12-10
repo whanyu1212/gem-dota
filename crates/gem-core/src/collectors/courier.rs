@@ -3,7 +3,7 @@
 use crate::schema::{FieldPath, SendTableSchema, SerializerId};
 use crate::state::entities::{Entity, EntityManager, EntityOp, resolve_field};
 
-use super::fields::{PositionPaths, read_integer};
+use super::fields::{PositionPaths, UNCOMPUTED_SIG, read_integer, sig_mask, updated_hits_sig_with};
 
 /// One courier's state at a sampling tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -22,17 +22,46 @@ struct CourierPaths {
     state: Option<FieldPath>,
     flying: Option<FieldPath>,
     position: PositionPaths,
+    update_sig: u64,
 }
 
 impl CourierPaths {
     fn resolve(schema: &SendTableSchema, serializer: SerializerId) -> Self {
         let field = |name: &str| resolve_field(schema, serializer, name);
+        let team = field("m_iTeamNum");
+        let state = field("m_iCourierState");
+        let flying = field("m_bFlyingCourier");
+        let position = PositionPaths::resolve(schema, serializer);
+        let update_sig = sig_mask(
+            [&team, &state, &flying]
+                .into_iter()
+                .chain(position.paths())
+                .filter_map(|path| path.as_ref()),
+        );
         Self {
-            team: field("m_iTeamNum"),
-            state: field("m_iCourierState"),
-            flying: field("m_bFlyingCourier"),
-            position: PositionPaths::resolve(schema, serializer),
+            team,
+            state,
+            flying,
+            position,
+            update_sig,
         }
+    }
+
+    #[inline]
+    fn watches_update(&self, entity: &Entity, path_sig: u64) -> bool {
+        let Some(updated) = entity.state.updated_paths() else {
+            return true;
+        };
+        if !updated_hits_sig_with(updated, path_sig, self.update_sig) {
+            return false;
+        }
+        let pos = self.position.paths();
+        updated.iter().any(|path| {
+            self.team.as_ref() == Some(path)
+                || self.state.as_ref() == Some(path)
+                || self.flying.as_ref() == Some(path)
+                || pos.iter().any(|p| p.as_ref() == Some(path))
+        })
     }
 
     fn position(&self, entity: &Entity) -> Option<(f64, f64)> {
@@ -45,10 +74,10 @@ impl CourierPaths {
 pub struct CourierCollector {
     interval: u32,
     last_sample: Option<u32>,
-    cached_paths: Option<(SerializerId, CourierPaths)>,
+    paths: Vec<Option<CourierPaths>>,
     // At most a handful of couriers. Replacing in place preserves insertion order,
     // and retaining their last state preserves inactive or silently displaced couriers.
-    live: Vec<(u32, CourierSnapshot)>,
+    live: Vec<(u32, u32, CourierSnapshot)>,
     snapshots: Vec<CourierSnapshot>,
 }
 
@@ -59,7 +88,7 @@ impl CourierCollector {
         Self {
             interval: sample_interval,
             last_sample: None,
-            cached_paths: None,
+            paths: Vec::new(),
             live: Vec::new(),
             snapshots: Vec::new(),
         }
@@ -67,18 +96,29 @@ impl CourierCollector {
 
     /// Clear cached field paths whenever a new send-table schema is installed.
     pub fn on_schema(&mut self) {
-        self.cached_paths = None;
+        self.paths.clear();
     }
 
     /// Observe one entity at the point its packet entry was applied.
     pub fn on_entity(&mut self, tick: u32, manager: &EntityManager, entity: &Entity, op: EntityOp) {
+        self.on_entity_with_sig(tick, manager, entity, op, UNCOMPUTED_SIG);
+    }
+
+    pub(super) fn on_entity_with_sig(
+        &mut self,
+        tick: u32,
+        manager: &EntityManager,
+        entity: &Entity,
+        op: EntityOp,
+        path_sig: u64,
+    ) {
         if !entity.class_name.starts_with("CDOTA_Unit_Courier") {
             return;
         }
         let slot = self
             .live
             .iter()
-            .position(|(index, _)| *index == entity.index);
+            .position(|(index, _, _)| *index == entity.index);
         if op.has(EntityOp::DELETED) {
             if let Some(slot) = slot {
                 self.live.remove(slot);
@@ -87,42 +127,51 @@ impl CourierCollector {
         }
 
         let schema = manager.schema();
-        let snapshot = if let Some(serializer) = entity.serializer {
-            let paths = match &self.cached_paths {
-                Some((id, paths)) if *id == serializer => paths,
-                _ => {
-                    self.cached_paths =
-                        Some((serializer, CourierPaths::resolve(schema, serializer)));
-                    &self
-                        .cached_paths
-                        .as_ref()
-                        .expect("just populated courier paths")
-                        .1
+        let skip_read = op == EntityOp::UPDATED
+            && slot.is_some_and(|i| self.live[i].1 == entity.serial)
+            && entity.serializer.is_some_and(|serializer| {
+                let idx = serializer.index();
+                if idx >= self.paths.len() {
+                    self.paths.resize_with(idx + 1, || None);
+                }
+                let paths = self.paths[idx]
+                    .get_or_insert_with(|| CourierPaths::resolve(schema, serializer));
+                !paths.watches_update(entity, path_sig)
+            });
+
+        if !skip_read {
+            let snapshot = if let Some(serializer) = entity.serializer {
+                let idx = serializer.index();
+                if idx >= self.paths.len() {
+                    self.paths.resize_with(idx + 1, || None);
+                }
+                let paths = self.paths[idx]
+                    .get_or_insert_with(|| CourierPaths::resolve(schema, serializer));
+                let (x, y) = paths.position(entity).unzip();
+                CourierSnapshot {
+                    tick,
+                    team: read_integer(entity, &paths.team).unwrap_or(0),
+                    state: read_integer(entity, &paths.state).unwrap_or(0),
+                    flying: read_integer(entity, &paths.flying).unwrap_or(0) != 0,
+                    x,
+                    y,
+                }
+            } else {
+                CourierSnapshot {
+                    tick,
+                    team: 0,
+                    state: 0,
+                    flying: false,
+                    x: None,
+                    y: None,
                 }
             };
-            let (x, y) = paths.position(entity).unzip();
-            CourierSnapshot {
-                tick,
-                team: read_integer(entity, &paths.team).unwrap_or(0),
-                state: read_integer(entity, &paths.state).unwrap_or(0),
-                flying: read_integer(entity, &paths.flying).unwrap_or(0) != 0,
-                x,
-                y,
+            if let Some(slot) = slot {
+                self.live[slot].1 = entity.serial;
+                self.live[slot].2 = snapshot;
+            } else {
+                self.live.push((entity.index, entity.serial, snapshot));
             }
-        } else {
-            CourierSnapshot {
-                tick,
-                team: 0,
-                state: 0,
-                flying: false,
-                x: None,
-                y: None,
-            }
-        };
-        if let Some(slot) = slot {
-            self.live[slot].1 = snapshot;
-        } else {
-            self.live.push((entity.index, snapshot));
         }
 
         if self
@@ -135,7 +184,7 @@ impl CourierCollector {
         self.snapshots.extend(
             self.live
                 .iter()
-                .map(|(_, state)| CourierSnapshot { tick, ..*state }),
+                .map(|(_, _, state)| CourierSnapshot { tick, ..*state }),
         );
     }
 

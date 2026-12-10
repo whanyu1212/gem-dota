@@ -82,6 +82,7 @@ fn manager(other_class: &str) -> EntityManager {
 fn spawn(
     manager: &mut EntityManager,
     players: &mut PlayerIdentity,
+    canonical: &CanonicalHeroes,
     index: u8,
     primary: i8,
     secondary: i8,
@@ -91,10 +92,18 @@ fn spawn(
     // consecutive field paths then Finish precede the zigzag player IDs.
     let wire =
         u64::from(index) | 0x380 | (1 << 36) | (zigzag(primary) << 38) | (zigzag(secondary) << 46);
-    packet(manager, players, wire);
+    // No controller/resource spawned in this helper.
+    let mut unused = CanonicalHeroes::default();
+    let _ = canonical;
+    packet(manager, &mut unused, players, wire);
 }
 
-fn packet(manager: &mut EntityManager, players: &mut PlayerIdentity, wire: u64) {
+fn packet(
+    manager: &mut EntityManager,
+    canonical: &mut CanonicalHeroes,
+    players: &mut PlayerIdentity,
+    wire: u64,
+) {
     manager
         .try_on_packet_entities(
             &CsvcMsgPacketEntities {
@@ -107,14 +116,30 @@ fn packet(manager: &mut EntityManager, players: &mut PlayerIdentity, wire: u64) 
                 if let Some(old) = displaced {
                     players.displace(entity, old);
                 }
-                players.observe(manager, entity, op);
+                let slot = match entity.class_name.as_ref() {
+                    "CDOTAPlayerController" => {
+                        canonical.observe_controller(manager.schema(), entity, op).0
+                    }
+                    "CDOTA_PlayerResource" => {
+                        canonical.observe_resource(entity, op);
+                        None
+                    }
+                    _ => None,
+                };
+                players.observe(manager, canonical, slot, entity, op);
                 Ok::<_, EntityError>(())
             },
         )
         .unwrap();
 }
 
-fn assign(manager: &EntityManager, players: &mut PlayerIdentity, pid: i32, hero: u32) {
+fn assign(
+    manager: &EntityManager,
+    canonical: &mut CanonicalHeroes,
+    players: &mut PlayerIdentity,
+    pid: i32,
+    hero: u32,
+) {
     let mut controller = Entity {
         index: 50 + pid as u32,
         serial: 1,
@@ -134,13 +159,23 @@ fn assign(manager: &EntityManager, players: &mut PlayerIdentity, pid: i32, hero:
             .set(&path, FieldValue::Signed(value))
             .unwrap();
     }
-    assert!(players.observe(manager, &controller, EntityOp::CREATED_ENTERED));
+    let (slot, _) =
+        canonical.observe_controller(manager.schema(), &controller, EntityOp::CREATED_ENTERED);
+    assert!(players.observe(
+        manager,
+        canonical,
+        slot,
+        &controller,
+        EntityOp::CREATED_ENTERED
+    ));
 }
 
 #[test]
 fn selects_by_hero_id() {
     let mut manager = manager("CDOTA_Item_Blink");
+    let mut canonical = CanonicalHeroes::default();
     let mut players = PlayerIdentity::default();
+    canonical.on_schema(manager.schema());
     players.on_schema(manager.schema());
     for (index, primary, secondary) in [
         (2, 3, 4),
@@ -150,13 +185,20 @@ fn selects_by_hero_id() {
         (4, 5, 0),
         (8, -1, 2),
     ] {
-        spawn(&mut manager, &mut players, index, primary, secondary);
+        spawn(
+            &mut manager,
+            &mut players,
+            &canonical,
+            index,
+            primary,
+            secondary,
+        );
     }
-    assign(&manager, &mut players, 0, (1 << 14) | 2);
-    assign(&manager, &mut players, 1, (1 << 14) | 7);
-    assign(&manager, &mut players, 2, (2 << 14) | 9);
+    assign(&manager, &mut canonical, &mut players, 0, (1 << 14) | 2);
+    assign(&manager, &mut canonical, &mut players, 1, (1 << 14) | 7);
+    assign(&manager, &mut canonical, &mut players, 2, (2 << 14) | 9);
     let selected: Vec<_> = players
-        .selected(&manager)
+        .selected(&manager, &canonical)
         .into_iter()
         .map(|(pid, e)| (pid, e.index))
         .collect();
@@ -166,24 +208,26 @@ fn selects_by_hero_id() {
 #[test]
 fn attributes_persistent_combat_names() {
     let mut manager = manager("CDOTA_Item_Blink");
+    let mut canonical = CanonicalHeroes::default();
     let mut players = PlayerIdentity::default();
+    canonical.on_schema(manager.schema());
     players.on_schema(manager.schema());
     // The illusion claims both names provisionally. The real hero can take
     // them only once its controller supplies the matching serial and slot.
-    spawn(&mut manager, &mut players, 0, 7, 0);
-    spawn(&mut manager, &mut players, 1, -1, 13);
+    spawn(&mut manager, &mut players, &canonical, 0, 7, 0);
+    spawn(&mut manager, &mut players, &canonical, 1, -1, 13);
     let name = "npc_dota_hero_queenofpain";
     let alias = "NPC_DOTA_HERO_QUEEN_OF_PAIN";
     assert_eq!(players.hero_to_pid(name), Some(7));
     let real = manager.find(1).unwrap();
-    assign(&manager, &mut players, 13, (2 << 14) | 1);
-    players.observe(&manager, real, EntityOp::UPDATED);
+    assign(&manager, &mut canonical, &mut players, 13, (2 << 14) | 1);
+    players.observe(&manager, &canonical, None, real, EntityOp::UPDATED);
     assert_eq!(players.hero_to_pid(alias), Some(7));
-    assign(&manager, &mut players, 13, (1 << 14) | 1);
-    players.observe(&manager, real, EntityOp::UPDATED);
+    assign(&manager, &mut canonical, &mut players, 13, (1 << 14) | 1);
+    players.observe(&manager, &canonical, None, real, EntityOp::UPDATED);
     let illusion = manager.find(0).unwrap();
-    players.observe(&manager, illusion, EntityOp::UPDATED);
-    assert!(!players.observe(&manager, illusion, EntityOp::DELETED_LEFT));
+    players.observe(&manager, &canonical, None, illusion, EntityOp::UPDATED);
+    assert!(!players.observe(&manager, &canonical, None, illusion, EntityOp::DELETED_LEFT));
     assert_eq!(players.hero_to_pid(alias), Some(13));
     let mut entry = CombatLogEntry {
         attacker_name: name.into(),
@@ -200,19 +244,26 @@ fn attributes_persistent_combat_names() {
 #[test]
 fn retains_displaced_fallback_hero() {
     let mut manager = manager("CDOTA_Item_Blink");
+    let mut canonical = CanonicalHeroes::default();
     let mut players = PlayerIdentity::default();
+    canonical.on_schema(manager.schema());
     players.on_schema(manager.schema());
-    spawn(&mut manager, &mut players, 0, 4, 0);
+    spawn(&mut manager, &mut players, &canonical, 0, 4, 0);
     // CREATE an item at the hero's index, even reusing its serial.
-    packet(&mut manager, &mut players, 0x280);
+    packet(&mut manager, &mut canonical, &mut players, 0x280);
     assert_eq!(
         manager.find(0).unwrap().class_name.as_ref(),
         "CDOTA_Item_Blink"
     );
-    assert_eq!(players.selected(&manager)[&4].class_name.as_ref(), HERO);
-    spawn(&mut manager, &mut players, 0, 8, 0);
-    let selected = players.selected(&manager);
-    assert_eq!(selected.keys().copied().collect::<Vec<_>>(), [8]);
+    assert_eq!(
+        players.selected(&manager, &canonical)[&4]
+            .class_name
+            .as_ref(),
+        HERO
+    );
+    spawn(&mut manager, &mut players, &canonical, 0, 8, 0);
+    let selected = players.selected(&manager, &canonical);
+    assert_eq!(selected.keys().collect::<Vec<_>>(), [8]);
     assert!(std::ptr::eq(selected[&8], manager.find(0).unwrap()));
 }
 
@@ -224,13 +275,15 @@ fn retains_displaced_data_entities() {
         ("CDOTADataDire", Some(3)),
     ] {
         let mut manager = manager(class);
+        let mut canonical = CanonicalHeroes::default();
         let mut players = PlayerIdentity::default();
+        canonical.on_schema(manager.schema());
         players.on_schema(manager.schema());
         // Two data entities: the extractor observes and holds the second.
-        packet(&mut manager, &mut players, 0x280);
-        packet(&mut manager, &mut players, 0x281);
-        spawn(&mut manager, &mut players, 0, 4, 0);
-        spawn(&mut manager, &mut players, 1, 5, 0);
+        packet(&mut manager, &mut canonical, &mut players, 0x280);
+        packet(&mut manager, &mut canonical, &mut players, 0x281);
+        spawn(&mut manager, &mut players, &canonical, 0, 4, 0);
+        spawn(&mut manager, &mut players, &canonical, 1, 5, 0);
         let retained = if team.is_some() {
             players.team_data(&manager, team)
         } else {

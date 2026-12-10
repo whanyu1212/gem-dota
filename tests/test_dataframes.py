@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import fields
 from typing import Any
 
 import pandas as pd
@@ -1045,3 +1046,143 @@ class TestStableSchemas:
             empty = pq.read_schema(path).remove_metadata()
             full = pq.read_schema(tmp_path / "full" / path.name).remove_metadata()
             assert empty == full, path.stem
+
+
+class TestColumnarBuilders:
+    def test_fast_extractors_match_dataclass_fields(self):
+        """Explicit single-pass extractors stay in lockstep with dataclass fields."""
+        from gem.results.dataframes import (
+            _combat_log_columns,
+            _courier_snapshot_columns,
+            _entity_visibility_columns,
+            _hero_visibility_columns,
+        )
+
+        checks = [
+            (CombatLogEntry, _combat_log_columns([])),
+            (HeroVisibilityEvent, _hero_visibility_columns([])),
+            (EntityVisibilityEvent, _entity_visibility_columns([])),
+            (CourierSnapshot, _courier_snapshot_columns([])),
+        ]
+        for cls, cols in checks:
+            assert list(cols.keys()) == [f.name for f in fields(cls)], cls.__name__
+
+    @pytest.mark.parametrize("match_factory", [ParsedMatch, _populated_match])
+    def test_pandas_fallback_matches_arrow(self, monkeypatch, match_factory):
+        """NumPy/pandas fallback produces identical DataFrames to the PyArrow path."""
+        pytest.importorskip("pyarrow")
+        import gem.results.dataframes as df_mod
+
+        match = match_factory()
+        groups = list(OPTIONAL_GROUPS)
+        arrow_dfs = build_dataframes(match, include=groups)
+
+        monkeypatch.setattr(df_mod, "_import_pyarrow", lambda: None)
+        pandas_dfs = build_dataframes(match, include=groups)
+
+        assert list(pandas_dfs.keys()) == list(arrow_dfs.keys())
+        for name in arrow_dfs:
+            pd.testing.assert_frame_equal(
+                pandas_dfs[name], arrow_dfs[name], check_exact=True, check_dtype=True
+            )
+            for col in pandas_dfs[name].columns:
+                if str(pandas_dfs[name][col].dtype) == "string":
+                    assert all(type(v) is str for v in pandas_dfs[name][col].dropna()), (name, col)
+
+    @pytest.mark.parametrize("use_arrow", [True, False])
+    def test_coerces_edge_case_values(self, monkeypatch, use_arrow):
+        """Mixed scalars, NaN, plain-str enums, and None match_id coerce identically."""
+        import numpy as np
+
+        import gem.results.dataframes as df_mod
+
+        if use_arrow:
+            pytest.importorskip("pyarrow")
+        else:
+            monkeypatch.setattr(df_mod, "_import_pyarrow", lambda: None)
+
+        nan32 = np.float32("nan")
+        schema = {"i": "Int64", "f": "Float64", "b": "boolean", "s": "string"}
+        df = df_mod._columns_to_dataframe(
+            {
+                "i": [True, False, None, pd.NA, nan32, 7],
+                "f": [1, float("nan"), None, pd.NA, nan32, 2.5],
+                "b": [1, 0, None, pd.NA, nan32, True],
+                "s": [42, None, pd.NA, nan32, "ok", CombatLogType.DEATH.value],
+            },
+            schema,
+        )
+        assert list(df["i"].isna()) == [False, False, True, True, True, False]
+        assert df["i"].dropna().tolist() == [1, 0, 7]
+        assert list(df["f"].isna()) == [False, True, True, True, True, False]
+        assert df["f"].dropna().tolist() == [1.0, 2.5]
+        assert list(df["b"].isna()) == [False, False, True, True, True, False]
+        assert df["b"].dropna().tolist() == [True, False, True]
+        assert list(df["s"].isna()) == [False, True, True, True, False, False]
+        assert df["s"].dropna().tolist() == ["42", "ok", "DEATH"]
+
+        # Plain str passed in place of CombatLogType + None match_id
+        match = ParsedMatch(
+            match_id=None,  # type: ignore[arg-type]
+            combat_log=[
+                CombatLogEntry(
+                    tick=10,
+                    log_type="DAMAGE",  # type: ignore[arg-type]
+                    location_x=float("nan"),
+                    assist_players=None,  # type: ignore[arg-type]
+                )
+            ],
+        )
+        cl = build_dataframes(match)["combat_log"]
+        assert pd.isna(cl.loc[0, "match_id"])
+        assert cl.loc[0, "log_type"] == "DAMAGE"
+        assert type(cl.loc[0, "log_type"]) is str
+        assert pd.isna(cl.loc[0, "location_x"])
+        assert pd.isna(cl.loc[0, "assist_players"])
+
+    @pytest.mark.parametrize("use_arrow", [True, False])
+    def test_mismatched_timeseries_lengths(self, monkeypatch, use_arrow):
+        """Shorter series pad with defaults and longer series truncate to the time axis."""
+        import gem.results.dataframes as df_mod
+
+        if use_arrow:
+            pytest.importorskip("pyarrow")
+        else:
+            monkeypatch.setattr(df_mod, "_import_pyarrow", lambda: None)
+
+        pp = ParsedPlayer(
+            player_id=0,
+            times=[30, 60, 90],
+            gold_t=[100],
+            xp_t=[10, 20, 30, 40],
+            hp_t=[500],
+            times_min=[1800, 3600],
+            game_times_min=[0],
+            gold_t_min=[200, 400, 600],
+        )
+        match = ParsedMatch(
+            players=[pp],
+            radiant_gold_adv=[10, 20],
+            radiant_xp_adv=[5],
+            game_times_min=[0],
+        )
+        dfs = build_dataframes(match)
+
+        ts = dfs["player_timeseries"]
+        assert ts["gold"].tolist() == [100, 0, 0]
+        assert ts["xp"].tolist() == [10, 20, 30]
+        assert ts["hp"].iloc[0] == 500
+        assert ts["hp"].iloc[1:].isna().all()
+
+        pm = dfs["players_minute"]
+        assert pm["gold"].tolist() == [200, 400]
+        assert pm["game_time_s"].iloc[0] == 0
+        assert pd.isna(pm["game_time_s"].iloc[1])
+        assert pm["minute"].iloc[0] == 0
+        assert pd.isna(pm["minute"].iloc[1])
+
+        adv = dfs["radiant_advantage"]
+        assert adv["radiant_gold_adv"].tolist() == [10, 20]
+        assert adv["radiant_xp_adv"].tolist() == [5, 0]
+        assert adv["game_time_s"].tolist() == [0, 60]
+        assert adv["minute"].tolist() == [0, 1]

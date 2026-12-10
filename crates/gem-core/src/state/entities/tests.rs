@@ -374,10 +374,10 @@ fn resolves_nested_collection_names() {
 
 #[test]
 fn failed_creation_preserves_slot() {
-    for (baseline_data, expected_phase) in [
-        (None, None),
-        (Some(Vec::new()), Some("baseline")),
-        (Some(vec![1]), Some("delta")),
+    for (baseline_data, expected_phase, expected_empty_paths) in [
+        (None, None, false),
+        (Some(Vec::new()), Some("baseline"), false),
+        (Some(vec![1]), Some("delta"), true),
     ] {
         let mut manager = manager(&baseline(baseline_data.as_deref()));
         let mut create = Bits::default();
@@ -398,8 +398,42 @@ fn failed_creation_preserves_slot() {
             } => assert_eq!(Some(phase), expected_phase),
             other => panic!("unexpected create failure {other:?}"),
         }
-        assert_eq!(manager.find(3).unwrap().serial, 7);
+        let entity = manager.find(3).unwrap();
+        assert_eq!(entity.serial, 7);
+        if expected_empty_paths {
+            assert_eq!(entity.state.updated_paths(), Some(&[][..]));
+        } else {
+            assert_eq!(entity.state.updated_paths(), None);
+        }
     }
+}
+
+#[test]
+fn delta_path_error_preserves_baseline_paths() {
+    let mut defaults = Bits::default();
+    defaults.fields(&[7]);
+    let mut manager = manager(&baseline(Some(&defaults.bytes)));
+    let mut create = Bits::default();
+    create.create(3, 2, 7);
+    // Truncated delta stream fails during field-path decoding after baseline succeeds.
+    let error = manager
+        .on_packet_entities(&create.packet(1, true), |_, _| {
+            panic!("invalid entry dispatched")
+        })
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        EntityError::Fields {
+            index: 3,
+            phase: "delta",
+            ..
+        }
+    ));
+    let expected = [crate::schema::FieldPath::try_from(&[0][..]).unwrap()];
+    assert_eq!(
+        manager.find(3).unwrap().state.updated_paths(),
+        Some(&expected[..])
+    );
 }
 
 #[test]

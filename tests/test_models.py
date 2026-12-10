@@ -181,6 +181,172 @@ class TestParsedMatchFieldOrder:
         assert match.banner_plants == []
 
 
+class TestParsedPlayerFieldOrder:
+    """``ParsedPlayer`` is a public dataclass that supports positional
+    construction, so additive fields must stay at the end of the declaration
+    order — inserting one in the middle silently shifts every later positional
+    argument by one slot.
+    """
+
+    _POSITIONAL_ORDER = [
+        "player_id",
+        "hero_name",
+        "player_name",
+        "steam_id",
+        "account_id",
+        "team",
+        "times",
+        "gold_t",
+        "total_earned_gold_t",
+        "net_worth_t",
+        "lh_t",
+        "dn_t",
+        "xp_t",
+        "times_min",
+        "gold_t_min",
+        "total_earned_gold_t_min",
+        "total_earned_xp_t_min",
+        "net_worth_t_min",
+        "lh_t_min",
+        "dn_t_min",
+        "xp_t_min",
+        "total_hero_damage_t_min",
+        "total_hero_healing_t_min",
+        "total_deaths_t_min",
+        "total_stuns_t_min",
+        "obs_log",
+        "sen_log",
+        "obs_left_log",
+        "sen_left_log",
+        "obs",
+        "sen",
+        "damage",
+        "damage_taken",
+        "damage_by_type",
+        "damage_taken_by_type",
+        "damage_inflictor",
+        "damage_inflictor_received",
+        "damage_targets",
+        "ability_targets",
+        "hero_hits",
+        "max_hero_hit",
+        "healing",
+        "ability_uses",
+        "ability_upgrades_arr",
+        "item_uses",
+        "final_items",
+        "gold_reasons",
+        "xp_reasons",
+        "kills_log",
+        "purchase_log",
+        "runes_log",
+        "buyback_log",
+        "buybacks",
+        "lane_pos",
+        "position_log",
+        "stuns_dealt",
+        "kills",
+        "deaths",
+        "assists",
+        "lane",
+        "lane_role",
+        "is_roaming",
+        "lane_last_hits",
+        "lane_denies",
+        "lane_total_gold",
+        "lane_total_xp",
+        "lane_efficiency_pct",
+        "lane_gold_adv",
+        "lane_xp_adv",
+        "net_worth",
+        "last_hits",
+        "denies",
+        "camps_stacked",
+        "creeps_stacked",
+        "obs_placed",
+        "sen_placed",
+        "rune_pickups",
+        "tower_kills",
+        "kda",
+        "buyback_count",
+        "is_radiant",
+        "win",
+        "kills_per_min",
+        "hero_damage",
+        "tower_damage",
+        "hero_healing",
+        "gold_per_min",
+        "xp_per_min",
+        "total_gold",
+        "total_xp",
+        "killed",
+        "ancient_kills",
+        "neutral_kills",
+        "lane_kills",
+        "courier_kills",
+        "observer_kills",
+        "sentry_kills",
+        "roshan_kills",
+        "hero_id",
+        "level",
+        "gold_spent",
+        "life_state_dead",
+        "firstblood_claimed",
+        "teamfight_participation",
+        "purchase",
+        "purchase_time",
+        "first_purchase_time",
+        "purchase_tpscroll",
+        "purchase_ward_observer",
+        "purchase_ward_sentry",
+        "observer_uses",
+        "sentry_uses",
+        "observers_placed",
+        "_ability_snapshots",
+        "game_times_min",
+        "aghanims_scepter",
+        "aghanims_shard",
+        "moonshard",
+        "total_earned_xp_t",
+        "gold",
+        "gold_ledger",
+        "multi_kills",
+        "kill_streaks",
+        "killed_by",
+        "hp_t",
+        "max_hp_t",
+        "mana_t",
+        "max_mana_t",
+        "assists_log",
+        "tower_damage_t_min",
+        "camps_stacked_t_min",
+    ]
+
+    def test_positional_order_is_append_only(self):
+        import dataclasses
+
+        fields = [f.name for f in dataclasses.fields(ParsedPlayer) if f.init]
+        assert fields == self._POSITIONAL_ORDER, (
+            "new constructor fields must be appended to preserve positional "
+            f"construction; current order: {fields}"
+        )
+
+    def test_positional_total_hero_damage_t_min_is_not_shifted(self):
+        import dataclasses
+
+        defaults = []
+        for f in dataclasses.fields(ParsedPlayer):
+            if f.name == "total_hero_damage_t_min":
+                break
+            defaults.append(
+                f.default_factory() if f.default_factory is not dataclasses.MISSING else f.default
+            )
+        player = ParsedPlayer(*defaults, [1234])
+        assert player.total_hero_damage_t_min == [1234]
+        assert player.tower_damage_t_min == []
+        assert player.camps_stacked_t_min == []
+
+
 class TestPublicExports:
     """``ParsedMatch.banner_plants`` is a public parse-result field whose value
     type is documented as ``gem.BannerPlant``, so the package must re-export it

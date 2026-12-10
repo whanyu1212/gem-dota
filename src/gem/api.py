@@ -277,8 +277,9 @@ def parse_to_dataframe(path: str | Path, *, include: Iterable[str] = ()) -> dict
     Args:
         path: Path to the ``.dem`` replay file.
         include: Optional table groups to add: ``"analysis"`` (farming,
-            Roshan and fight-positioning tables)
-            and/or ``"opendota"`` (OpenDota-shaped objective/teamfight views).
+            Roshan and fight-positioning tables), ``"gold_ledger"``
+            (per-player earned/spent gold breakdown), and/or ``"opendota"``
+            (OpenDota-shaped objective/teamfight views).
 
     Returns:
         Dictionary of DataFrames, each led by a ``match_id`` column. The core
@@ -293,7 +294,7 @@ def parse_to_dataframe(path: str | Path, *, include: Iterable[str] = ()) -> dict
           ``"smoke_members"``, ``"courier_snapshots"``, ``"neutral_item_finds"``
         - ``"hero_visibility_events"``, ``"entity_visibility"``,
           ``"vision_modifiers"``, ``"vision_modifier_pairing_issues"``
-        - per-player event logs (kills/purchases/runes/buybacks)
+        - per-player event logs (kills/assists/purchases/runes/buybacks)
 
     Raises:
         ValueError: If ``include`` names an unknown group.
@@ -327,20 +328,20 @@ def to_parquet(
         ImportError: If no parquet engine (``pyarrow``/``fastparquet``) is installed.
         ValueError: If ``include`` names an unknown group.
     """
-    from gem.results.dataframes import build_dataframes
+    from gem.results.dataframes import (
+        _iter_table_columns,
+        _resolve_include,
+        _write_parquet_table,
+    )
 
+    resolved_include = tuple(sorted(_resolve_include(include)))
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
 
     written: list[Path] = []
-    for key, df in build_dataframes(match, include=include).items():
+    for key, cols, schema in _iter_table_columns(match, include=resolved_include):
         file_path = out / f"{key}.parquet"
-        try:
-            df.to_parquet(file_path, index=index)
-        except ImportError as exc:
-            raise ImportError(
-                "Parquet export requires an optional engine. Install 'pyarrow' or 'fastparquet'."
-            ) from exc
+        _write_parquet_table(cols, schema, file_path, index=index)
         written.append(file_path)
     return written
 

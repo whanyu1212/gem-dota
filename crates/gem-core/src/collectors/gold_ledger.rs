@@ -11,14 +11,18 @@ use std::collections::HashMap;
 use crate::replay::Replay;
 use crate::schema::{FieldPath, SendTableSchema, SerializerId};
 use crate::state::entities::{Entity, EntityManager, EntityOp};
+#[cfg(test)]
 use crate::state::string_table::StringTable;
+use crate::state::string_table::StringTables;
 
+#[cfg(test)]
+use super::fields::UNCOMPUTED_SIG;
 use super::fields::{as_coordinate, read_integer, resolve};
 pub use buybacks::BuybackSpend;
 use buybacks::BuybackTracker;
-use hero_names::HeroNames;
+use hero_names::{EntityNamesSource, HeroNames};
 pub use team_data::GoldLedger;
-use team_data::{FrameValues, SlotPaths, TeamData};
+use team_data::{FrameValues, TeamData, TeamPaths};
 
 const SLOTS: usize = 5;
 const TEAM_RADIANT: u8 = 2;
@@ -184,8 +188,8 @@ pub(super) struct GoldLedgerCollector {
     hero_names: HeroNames,
     pub(super) final_ledgers: Vec<LedgerSample>,
     resource: Option<ResourceIdentity>,
-    player_paths: HashMap<SerializerId, [ResourcePaths; RESOURCE_ROWS]>,
-    team_paths: HashMap<SerializerId, (Option<i32>, [SlotPaths; SLOTS])>,
+    player_paths: Vec<Option<[ResourcePaths; RESOURCE_ROWS]>>,
+    team_paths: Vec<Option<TeamPaths>>,
     players: Vec<PlayerSlot>,
     teams: [TeamData; 2],
     zero_candidates: HashMap<i64, Vec<IntervalSnapshot>>,
@@ -224,6 +228,32 @@ impl GoldLedgerCollector {
         }
     }
 
+    pub(super) fn on_displaced(&mut self, schema: &SendTableSchema, displaced: &Entity) {
+        let Some(team) = data_team(&displaced.class_name) else {
+            return;
+        };
+        let tracked = &mut self.teams[team_index(team)];
+        let identity = (displaced.index, displaced.serial);
+        if tracked.last_entity() != Some(identity) {
+            return;
+        }
+        let Some((tick, _)) = tracked.take_dirty() else {
+            return;
+        };
+        let Some(serializer) = displaced.serializer else {
+            return;
+        };
+        let idx = serializer.index();
+        if idx >= self.team_paths.len() {
+            self.team_paths.resize_with(idx + 1, || None);
+        }
+        let team_paths =
+            self.team_paths[idx].get_or_insert_with(|| TeamPaths::for_entity(schema, displaced));
+        let values = std::array::from_fn(|slot| team_paths.slots[slot].read(displaced));
+        tracked.observe(Some(identity), tick, values, false);
+    }
+
+    #[cfg(test)]
     pub(super) fn on_entity(
         &mut self,
         tick: u32,
@@ -231,8 +261,20 @@ impl GoldLedgerCollector {
         entity: &Entity,
         op: EntityOp,
     ) {
+        self.on_entity_with_sig(tick, manager, entity, op, UNCOMPUTED_SIG);
+    }
+
+    pub(super) fn on_entity_with_sig(
+        &mut self,
+        tick: u32,
+        manager: &EntityManager,
+        entity: &Entity,
+        op: EntityOp,
+        path_sig: u64,
+    ) {
         let schema = manager.schema();
-        self.buybacks.on_entity(tick, schema, entity, op);
+        self.buybacks
+            .on_entity_with_sig(tick, schema, entity, op, path_sig);
         if entity.class_name.as_ref() == RESOURCE {
             self.resource = (!op.has(EntityOp::DELETED)).then(|| entity.into());
             self.players.clear();
@@ -262,27 +304,47 @@ impl GoldLedgerCollector {
         }
         let identity = (entity.index, entity.serial);
         if let Some(serializer) = entity.serializer {
-            let (data_team_root, paths) = self.team_paths.entry(serializer).or_insert_with(|| {
-                let root = resolve(entity, schema, "m_vecDataTeam")
-                    .and_then(|path| path.indices().first().copied());
-                let slots = std::array::from_fn(|slot| SlotPaths::for_slot(slot, schema, entity));
-                (root, slots)
-            });
-            if op == EntityOp::UPDATED && tracked.present {
-                if let (Some(root), Some(updated)) = (*data_team_root, entity.state.updated_paths())
-                {
-                    if !updated.iter().any(|p| p.indices().first() == Some(&root))
-                        && tracked.touch(identity, tick, self.last_emitted_s.is_none())
-                    {
-                        return;
-                    }
+            let idx = serializer.index();
+            if idx >= self.team_paths.len() {
+                self.team_paths.resize_with(idx + 1, || None);
+            }
+            let team_paths =
+                self.team_paths[idx].get_or_insert_with(|| TeamPaths::for_entity(schema, entity));
+            let updated = entity.state.updated_paths();
+            let counters_changed = op != EntityOp::UPDATED
+                || updated.is_none_or(|paths| team_paths.watches_counters(paths, path_sig));
+            if counters_changed {
+                for (slot, slot_paths) in team_paths.slots.iter().enumerate() {
+                    slot_paths.update_counters(entity, &mut tracked.counters[slot]);
                 }
             }
-            let values = std::array::from_fn(|slot| {
-                paths[slot].update_counters(entity, &mut tracked.counters[slot]);
-                paths[slot].read(entity)
+            let data_team_changed = team_paths.data_team_root.is_none_or(|root| {
+                updated.is_none_or(|paths| paths.iter().any(|p| p.first_component() == Some(root)))
             });
-            tracked.observe(Some(identity), tick, values, self.last_emitted_s.is_none());
+            let retain_previous = self.last_emitted_s.is_none();
+            if op == EntityOp::UPDATED
+                && tracked.present
+                && !data_team_changed
+                && tracked.last_entity() == Some(identity)
+            {
+                if tracked.is_dirty() {
+                    tracked.mark_dirty(identity, tick);
+                    return;
+                }
+                if tracked.touch(identity, tick, retain_previous) {
+                    return;
+                }
+            }
+            if !retain_previous
+                && manager
+                    .find(entity.index)
+                    .is_some_and(|live| std::ptr::eq(live, entity))
+            {
+                tracked.mark_dirty(identity, tick);
+            } else {
+                let values = std::array::from_fn(|slot| team_paths.slots[slot].read(entity));
+                tracked.observe(Some(identity), tick, values, retain_previous);
+            }
         } else {
             tracked.observe(
                 None,
@@ -297,7 +359,11 @@ impl GoldLedgerCollector {
         let Some(serializer) = entity.serializer else {
             return;
         };
-        let paths = self.player_paths.entry(serializer).or_insert_with(|| {
+        let idx = serializer.index();
+        if idx >= self.player_paths.len() {
+            self.player_paths.resize_with(idx + 1, || None);
+        }
+        let paths = self.player_paths[idx].get_or_insert_with(|| {
             std::array::from_fn(|row| ResourcePaths::for_row(row, schema, entity))
         });
         self.players.extend(
@@ -328,7 +394,12 @@ impl GoldLedgerCollector {
             if *identity != ResourceIdentity::from(entity) {
                 return None;
             }
-            Some((entity, self.player_paths.get(&entity.serializer?)?))
+            Some((
+                entity,
+                self.player_paths
+                    .get(entity.serializer?.index())?
+                    .as_ref()?,
+            ))
         });
         std::array::from_fn(|id| {
             let Some(player) = self.players.get(id) else {
@@ -362,6 +433,7 @@ impl GoldLedgerCollector {
         })
     }
 
+    #[cfg(test)]
     pub(super) fn on_hero_entity(
         &mut self,
         schema: &SendTableSchema,
@@ -369,7 +441,26 @@ impl GoldLedgerCollector {
         entity: &Entity,
         op: EntityOp,
     ) {
-        self.hero_names.observe(schema, names, entity, op);
+        let source = names.map_or(EntityNamesSource::None, EntityNamesSource::Table);
+        self.hero_names
+            .observe_with_sig(schema, source, entity, op, UNCOMPUTED_SIG);
+    }
+
+    pub(super) fn on_hero_tables_with_sig(
+        &mut self,
+        schema: &SendTableSchema,
+        tables: &StringTables,
+        entity: &Entity,
+        op: EntityOp,
+        path_sig: u64,
+    ) {
+        self.hero_names.observe_with_sig(
+            schema,
+            EntityNamesSource::Tables(tables),
+            entity,
+            op,
+            path_sig,
+        );
     }
 
     pub(super) fn on_tick_start(&mut self, replay: &Replay, net_tick: u32) {
@@ -389,7 +480,7 @@ impl GoldLedgerCollector {
             }) {
                 self.last_queued_s = Some(time_s);
                 if time_s == 0 && self.last_emitted_s.is_none() {
-                    self.try_emit(replay.tick, time_s, true);
+                    self.try_emit(replay.entity_manager.as_ref(), replay.tick, time_s, true);
                     if self.last_emitted_s == Some(0) {
                         return;
                     }
@@ -402,6 +493,7 @@ impl GoldLedgerCollector {
         };
         if net_tick > queued_tick {
             self.try_emit(
+                replay.entity_manager.as_ref(),
                 replay.tick,
                 time_s,
                 time_s == 0 && self.last_emitted_s.is_none(),
@@ -460,7 +552,47 @@ impl GoldLedgerCollector {
                 .all(|player| self.teams[team_index(player.team)].present)
     }
 
-    fn try_emit(&mut self, tick: u32, time_s: i64, prefer_previous: bool) {
+    fn materialize_dirty_teams(&mut self, manager: Option<&EntityManager>) {
+        let Some(manager) = manager else {
+            return;
+        };
+        for (slot_idx, tracked) in self.teams.iter_mut().enumerate() {
+            let expected_team = if slot_idx == 0 {
+                TEAM_RADIANT
+            } else {
+                TEAM_DIRE
+            };
+            let Some((tick, (index, serial))) = tracked.take_dirty() else {
+                continue;
+            };
+            let Some(entity) = manager
+                .find(index)
+                .filter(|e| e.serial == serial && data_team(&e.class_name) == Some(expected_team))
+            else {
+                continue;
+            };
+            let Some(serializer) = entity.serializer else {
+                continue;
+            };
+            let Some(team_paths) = self
+                .team_paths
+                .get(serializer.index())
+                .and_then(Option::as_ref)
+            else {
+                continue;
+            };
+            let values = std::array::from_fn(|slot| team_paths.slots[slot].read(entity));
+            tracked.observe(Some((index, serial)), tick, values, false);
+        }
+    }
+
+    fn try_emit(
+        &mut self,
+        manager: Option<&EntityManager>,
+        tick: u32,
+        time_s: i64,
+        prefer_previous: bool,
+    ) {
         if time_s == 0 && self.last_emitted_s.is_none() {
             self.initial_pending = true;
         }
@@ -472,6 +604,7 @@ impl GoldLedgerCollector {
         if boundary % INTERVAL_S != 0 || self.last_emitted_s.is_some_and(|last| boundary <= last) {
             return;
         }
+        self.materialize_dirty_teams(manager);
         let batch = self.build_batch(tick, boundary, prefer_previous);
         if !batch.is_empty() {
             self.intervals.extend(batch);
@@ -489,6 +622,7 @@ impl GoldLedgerCollector {
     }
 
     pub(super) fn on_game_end(&mut self, replay: &Replay) {
+        self.materialize_dirty_teams(replay.entity_manager.as_ref());
         let end_time_s = replay.clock.combat_log_time_s.or(replay.clock.game_time_s);
         if let Some((last, end)) = self.last_emitted_s.zip(end_time_s) {
             if let Some(next) = last.checked_add(INTERVAL_S) {

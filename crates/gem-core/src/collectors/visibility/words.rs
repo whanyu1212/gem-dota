@@ -74,8 +74,11 @@ impl TeamWords {
         let same_entity = self.teams[side] == Some(identity);
         let admitted = op != EntityOp::UPDATED
             || updated.is_none_or(|paths| paths.iter().any(|p| fields.word(p).is_some()));
-        let whole_array =
-            updated.is_some_and(|paths| paths.iter().any(|p| p.indices() == [fields.root]));
+        let whole_array = updated.is_some_and(|paths| {
+            paths
+                .iter()
+                .any(|p| p.first_component() == Some(fields.root) && p.indices().len() == 1)
+        });
         // A root-only write bypasses the registration's field gate, but a
         // previously tracked team's live array can shrink. Retain that value
         // for the next packet that actually requests a sample of this word.

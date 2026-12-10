@@ -104,3 +104,55 @@ fn samples_in_insertion_order() {
             .all(|r| r.flying && r.x.is_none() && r.y.is_none())
     );
 }
+
+#[test]
+fn unrelated_update_reuses_state_across_interval() {
+    use crate::binary::BitReader;
+    use crate::schema::FieldReader;
+
+    let manager = manager();
+    let mut collector = CourierCollector::new(10);
+    let mut entity = Entity {
+        index: 4,
+        serial: 1,
+        active: true,
+        class_id: 1,
+        serializer: manager.schema().serializer_id("CDOTA_Unit_Courier"),
+        class_name: "CDOTA_Unit_Courier".into(),
+        state: FieldState::new(),
+    };
+    for (i, value) in [2u64, 10, 0].into_iter().enumerate() {
+        entity
+            .state
+            .set(
+                &FieldPath::try_from(&[i as i32][..]).unwrap(),
+                FieldValue::Unsigned(value),
+            )
+            .unwrap();
+    }
+    collector.on_entity(1, &manager, &entity, EntityOp::CREATED_ENTERED);
+
+    // Mutate state in memory while recording an empty `updated_paths()` delta.
+    entity
+        .state
+        .set(
+            &FieldPath::try_from(&[1i32][..]).unwrap(),
+            FieldValue::Unsigned(99),
+        )
+        .unwrap();
+    let mut reader = BitReader::new(&[0x01]);
+    FieldReader::new()
+        .read_fields(
+            &mut reader,
+            manager.schema(),
+            entity.serializer.unwrap(),
+            &mut entity.state,
+        )
+        .unwrap();
+    collector.on_entity(12, &manager, &entity, EntityOp::UPDATED);
+
+    let records = collector.finish();
+    assert_eq!(records.len(), 2);
+    assert_eq!((records[0].tick, records[0].state), (1, 10));
+    assert_eq!((records[1].tick, records[1].state), (12, 10));
+}

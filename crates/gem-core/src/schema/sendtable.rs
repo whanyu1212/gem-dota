@@ -12,10 +12,10 @@ use crate::proto::{
     ProtoFlattenedSerializerFieldT, QuantizedFloatEncoderAliasT,
 };
 
-use super::decoder::{Decoder, FloatParameters, PRECISE_ANGLE_BITS};
+use super::decoder::{Decoder, FloatParameters, HotCodec, PRECISE_ANGLE_BITS};
 use super::model::{
-    Field, FieldDeclaration, FieldId, FieldShape, FieldType, SendTableSchema, Serializer,
-    SerializerId,
+    Field, FieldDeclaration, FieldId, FieldShape, FieldType, HotField, HotShapeKind,
+    SendTableSchema, Serializer, SerializerId,
 };
 use super::patches::apply_patches;
 use super::quantized_float::QuantizedFloatError;
@@ -181,7 +181,63 @@ pub fn parse_send_tables(
         serializer.fields = slots.into_boxed_slice();
     }
 
+    build_hot_tables(&mut schema);
     Ok(schema)
+}
+
+fn build_hot_tables(schema: &mut SendTableSchema) {
+    let mut hot_fields = Vec::new();
+    let mut hot_spans = Vec::with_capacity(schema.serializers.len());
+    let mut hot_quantized = Vec::new();
+    let mut hot_cold_decoders = Vec::new();
+    for serializer in &schema.serializers {
+        let start = hot_fields.len() as u32;
+        for &field_id in &serializer.fields {
+            let hf = match schema.fields[field_id.index()].shape {
+                FieldShape::Simple(dec) => {
+                    let (codec, arg) = dec.compile_hot(&mut hot_quantized, &mut hot_cold_decoders);
+                    HotField {
+                        shape: HotShapeKind::Simple,
+                        codec,
+                        arg,
+                    }
+                }
+                FieldShape::FixedArray(dec) => {
+                    let (codec, arg) = dec.compile_hot(&mut hot_quantized, &mut hot_cold_decoders);
+                    HotField {
+                        shape: HotShapeKind::FixedArray,
+                        codec,
+                        arg,
+                    }
+                }
+                FieldShape::VariableArray(dec) => {
+                    let (codec, arg) = dec.compile_hot(&mut hot_quantized, &mut hot_cold_decoders);
+                    HotField {
+                        shape: HotShapeKind::VariableArray,
+                        codec,
+                        arg,
+                    }
+                }
+                FieldShape::FixedTable(sid) => HotField {
+                    shape: HotShapeKind::FixedTable,
+                    codec: HotCodec::Bool,
+                    arg: sid.index() as u32,
+                },
+                FieldShape::VariableTable(sid) => HotField {
+                    shape: HotShapeKind::VariableTable,
+                    codec: HotCodec::VarU32,
+                    arg: sid.index() as u32,
+                },
+            };
+            hot_fields.push(hf);
+        }
+        let end = hot_fields.len() as u32;
+        hot_spans.push((start, end));
+    }
+    schema.hot_fields = hot_fields.into_boxed_slice();
+    schema.hot_spans = hot_spans.into_boxed_slice();
+    schema.hot_quantized = hot_quantized.into_boxed_slice();
+    schema.hot_cold_decoders = hot_cold_decoders.into_boxed_slice();
 }
 
 struct FieldCompiler<'schema> {

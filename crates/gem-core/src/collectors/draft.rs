@@ -4,7 +4,7 @@
 use std::array;
 use std::collections::{HashMap, HashSet, hash_map::Entry};
 
-use super::fields::{as_unsigned32, read_integer};
+use super::fields::{UNCOMPUTED_SIG, as_unsigned32, read_integer, sig_mask, updated_hits_sig_with};
 use crate::schema::{FieldPath, SendTableSchema};
 use crate::state::entities::{Entity, EntityManager, EntityOp, resolve_field};
 
@@ -33,6 +33,29 @@ struct DraftFields {
     bans: [Option<FieldPath>; BAN_SLOTS],
     picks: [Option<FieldPath>; PICK_SLOTS],
     players: [(Option<FieldPath>, Option<FieldPath>); PICK_SLOTS],
+    slots_sig: u64,
+    players_sig: u64,
+}
+
+impl DraftFields {
+    #[inline]
+    fn watches_slots(&self, updated: &[FieldPath], path_sig: u64) -> bool {
+        updated_hits_sig_with(updated, path_sig, self.slots_sig)
+            && updated.iter().any(|path| {
+                self.bans.iter().any(|f| f.as_ref() == Some(path))
+                    || self.picks.iter().any(|f| f.as_ref() == Some(path))
+            })
+    }
+
+    #[inline]
+    fn watches_players(&self, updated: &[FieldPath], path_sig: u64) -> bool {
+        updated_hits_sig_with(updated, path_sig, self.players_sig)
+            && updated.iter().any(|path| {
+                self.players
+                    .iter()
+                    .any(|(id, h)| id.as_ref() == Some(path) || h.as_ref() == Some(path))
+            })
+    }
 }
 
 /// Records draft assignments and resolves their hero names at the end of the replay.
@@ -43,6 +66,7 @@ pub struct DraftCollector {
     seen: HashSet<(bool, usize, i64)>,
     events: Vec<DraftEvent>,
     fields: DraftFields,
+    pending_handle_resolve: bool,
 }
 
 impl DraftCollector {
@@ -58,6 +82,7 @@ impl DraftCollector {
             seen: HashSet::new(),
             events: Vec::new(),
             fields: DraftFields::default(),
+            pending_handle_resolve: false,
         }
     }
 
@@ -73,13 +98,21 @@ impl DraftCollector {
                 &format!("m_vecPlayerTeamData.{slot:04}.{name}"),
             )
         };
+        let bans: [Option<FieldPath>; BAN_SLOTS] =
+            array::from_fn(|i| rule(&format!("m_pGameRules.m_BannedHeroes.{i:04}")));
+        let picks: [Option<FieldPath>; PICK_SLOTS] =
+            array::from_fn(|i| rule(&format!("m_pGameRules.m_SelectedHeroes.{i:04}")));
+        let players: [(Option<FieldPath>, Option<FieldPath>); PICK_SLOTS] =
+            array::from_fn(|i| (player(i, "m_nSelectedHeroID"), player(i, "m_hSelectedHero")));
+        let slots_sig = sig_mask(bans.iter().flatten().chain(picks.iter().flatten()));
+        let players_sig = sig_mask(players.iter().flat_map(|(id, h)| id.iter().chain(h.iter())));
         self.fields = DraftFields {
             team: rule("m_pGameRules.m_iActiveTeam"),
-            bans: array::from_fn(|i| rule(&format!("m_pGameRules.m_BannedHeroes.{i:04}"))),
-            picks: array::from_fn(|i| rule(&format!("m_pGameRules.m_SelectedHeroes.{i:04}"))),
-            players: array::from_fn(|i| {
-                (player(i, "m_nSelectedHeroID"), player(i, "m_hSelectedHero"))
-            }),
+            bans,
+            picks,
+            players,
+            slots_sig,
+            players_sig,
         };
     }
 
@@ -92,14 +125,41 @@ impl DraftCollector {
         entity: &Entity,
         op: EntityOp,
     ) {
+        self.on_entity_with_sig(tick, game_start_tick, manager, entity, op, UNCOMPUTED_SIG);
+    }
+
+    pub(super) fn on_entity_with_sig(
+        &mut self,
+        tick: u32,
+        game_start_tick: Option<u32>,
+        manager: &EntityManager,
+        entity: &Entity,
+        op: EntityOp,
+        path_sig: u64,
+    ) {
         if op.has(EntityOp::DELETED) {
             return;
         }
         match entity.class_name.as_ref() {
-            RULES_CLASS if game_start_tick.is_none_or(|start| tick <= start) => {
+            RULES_CLASS
+                if game_start_tick.is_none_or(|start| tick <= start)
+                    && (op != EntityOp::UPDATED
+                        || entity.state.updated_paths().is_none_or(|updated| {
+                            self.fields.watches_slots(updated, path_sig)
+                        })) =>
+            {
                 self.observe_slots(tick, entity);
             }
-            RESOURCE_CLASS => self.observe_handles(manager, entity),
+            RESOURCE_CLASS
+                if op != EntityOp::UPDATED
+                    || self.pending_handle_resolve
+                    || entity
+                        .state
+                        .updated_paths()
+                        .is_none_or(|updated| self.fields.watches_players(updated, path_sig)) =>
+            {
+                self.observe_handles(manager, entity);
+            }
             _ => {}
         }
     }
@@ -129,6 +189,7 @@ impl DraftCollector {
     }
 
     fn observe_handles(&mut self, manager: &EntityManager, entity: &Entity) {
+        let mut pending = false;
         for (id, handle) in &self.fields.players {
             let Some(id) = read_integer(entity, id).filter(|id| *id > 0) else {
                 continue;
@@ -144,8 +205,11 @@ impl DraftCollector {
                 .and_then(|hero| hero.class_name.strip_prefix(HERO_PREFIX));
             if let Some(ending) = ending {
                 entry.insert(npc_name(ending, &self.catalog));
+            } else {
+                pending = true;
             }
         }
+        self.pending_handle_resolve = pending;
     }
 
     /// Return events in detection order with final live names taking precedence over the catalog.

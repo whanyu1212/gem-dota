@@ -8,6 +8,41 @@ This page is a curated narrative summary of the parser, validation, and site cha
 
 It is intentionally short-range. The full per-release SemVer history lives in the canonical [CHANGELOG.md](https://github.com/whanyu1212/gem-dota/blob/main/CHANGELOG.md).
 
+## December 2026 — Rust post-parse, columnar Parquet, and assists log (v0.17.0)
+
+Four optimization passes cut both parse and export overhead across the full
+stack while keeping identical `ParsedMatch`, DataFrame, Parquet, and JSON
+output:
+
+- **Faster native collector dispatch** (`gem-core`) with precomputed serializer
+  masks, cached `FieldPath` lookups, stack visibility bitsets, and guarded
+  `m_vecDataTeam` updates.
+- **Rust post-parse pipeline (`gem-core::post_parse`) and direct PyO3 record
+  materialization**: moves combat aggregation, kill/assist pairing, smoke/vision
+  modifiers, player series, advantage curves, buybacks, gold ledgers, ward maps,
+  objectives, and fight detection into Rust under `py.detach()`.
+- **Subprocess worker pools for `parse_many_to_parquet()`**: runs parse and
+  Parquet export in dedicated worker processes when `workers > 1` so batches
+  scale across cores without GIL contention.
+- **Columnar DataFrame builders and streaming PyArrow Parquet export**: replaces
+  per-row `asdict()`/`deepcopy()` materialization with single-pass columnar
+  extractors and table-by-table `pyarrow.parquet.write_table()`.
+
+Across a 63-match (`5.86 GiB`) corpus on GCE `c3-standard-8`, single-worker
+`gem.parse()` improved **2.13×** (`297.66 s → 139.53 s`, `43.0 MiB/s`, peak
+RSS `-53.9%`), 8-worker `gem.parse_many()` reached `135.5 MiB/s` (`44.27 s`,
+`2.44×`), and 4-worker `gem.parse_many_to_parquet()` improved **5.09×**
+(`228.80 s → 44.95 s`, `133.4 MiB/s`), reaching **154.4 MiB/s**
+(`97.3 matches/min`, `38.83 s` total) with 8 Parquet workers.
+
+On the schema side, `0.17.0` adds `ParsedPlayer.assists_log` (`AssistLogEntry`,
+`player_assists_log` DataFrame table), per-minute `tower_damage_t_min` and
+`camps_stacked_t_min` series plus counter-backed `total_hero_damage_t_min`, and
+non-finite float guards at entity and combat-log ingestion.
+
+See [Parser Performance](./deep-dives/parser-performance.md) and
+[Full Match Data](./guides/04_match_data.md).
+
 ## December 2026 — Bundled Rust engine (v0.16.0)
 
 `gem.parse()`, `parse_to_*()`, `parse_many()`, and the CLI now ingest replays

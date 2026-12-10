@@ -3,11 +3,15 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use crate::collectors::fields::read_integer;
+#[cfg(test)]
+use crate::collectors::fields::UNCOMPUTED_SIG;
+use crate::collectors::fields::{read_integer, sig_mask, updated_hits_sig_with};
 use crate::collectors::visibility::{CanonicalHeroes, HERO_PREFIX, PLAYERS};
-use crate::schema::{FieldPath, SendTableSchema, SerializerId};
+use crate::schema::{FieldPath, SendTableSchema};
 use crate::state::combat_log::CombatLogEntry;
 use crate::state::entities::{Entity, EntityManager, EntityOp, resolve_field};
+
+const DIRECT_PLAYERS: usize = 32;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct EntityRef {
@@ -53,61 +57,201 @@ impl TrackedEntity {
     }
 }
 
+struct HeroSchemaInfo {
+    class_name: Arc<str>,
+    fields: [Option<FieldPath>; 2],
+    pid_sig: u64,
+    aliases: [String; 2],
+}
+
+#[derive(Clone, Copy)]
+struct HeroObserveCache {
+    identity: EntityRef,
+    alias_generation: u64,
+    canonical_generation: u64,
+}
+
+pub(in crate::collectors::players) struct SelectedHeroes<'a> {
+    slots: [Option<&'a Entity>; PLAYERS],
+    extra: Vec<(usize, &'a Entity)>,
+}
+
+impl<'a> SelectedHeroes<'a> {
+    #[inline]
+    fn insert(&mut self, pid: usize, hero: &'a Entity) {
+        if pid < PLAYERS {
+            self.slots[pid] = Some(hero);
+        } else {
+            self.insert_extra(pid, hero);
+        }
+    }
+
+    #[inline]
+    fn insert_if_absent(&mut self, pid: usize, hero: &'a Entity) {
+        if pid < PLAYERS {
+            if self.slots[pid].is_none() {
+                self.slots[pid] = Some(hero);
+            }
+        } else if !self.extra.iter().any(|(existing, _)| *existing == pid) {
+            self.insert_extra(pid, hero);
+        }
+    }
+
+    fn insert_extra(&mut self, pid: usize, hero: &'a Entity) {
+        match self.extra.binary_search_by_key(&pid, |&(k, _)| k) {
+            Ok(pos) => self.extra[pos].1 = hero,
+            Err(pos) => self.extra.insert(pos, (pid, hero)),
+        }
+    }
+
+    #[cfg(test)]
+    pub(in crate::collectors::players) fn keys(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..PLAYERS)
+            .filter(|&pid| self.slots[pid].is_some())
+            .chain(self.extra.iter().map(|&(pid, _)| pid))
+    }
+}
+
+impl<'a> IntoIterator for SelectedHeroes<'a> {
+    type Item = (usize, &'a Entity);
+    type IntoIter = std::iter::Chain<
+        std::iter::FilterMap<
+            std::iter::Enumerate<std::array::IntoIter<Option<&'a Entity>, PLAYERS>>,
+            fn((usize, Option<&'a Entity>)) -> Option<(usize, &'a Entity)>,
+        >,
+        std::vec::IntoIter<(usize, &'a Entity)>,
+    >;
+
+    fn into_iter(self) -> Self::IntoIter {
+        fn some_slot((pid, hero): (usize, Option<&Entity>)) -> Option<(usize, &Entity)> {
+            hero.map(|h| (pid, h))
+        }
+        self.slots
+            .into_iter()
+            .enumerate()
+            .filter_map(some_slot as fn(_) -> _)
+            .chain(self.extra)
+    }
+}
+
+#[cfg(test)]
+impl<'a> std::ops::Index<&usize> for SelectedHeroes<'a> {
+    type Output = &'a Entity;
+
+    fn index(&self, pid: &usize) -> &Self::Output {
+        if *pid < PLAYERS {
+            if let Some(hero) = &self.slots[*pid] {
+                return hero;
+            }
+        }
+        self.extra
+            .iter()
+            .find(|(id, _)| id == pid)
+            .map(|(_, hero)| hero)
+            .expect("missing selected hero")
+    }
+}
+
 #[derive(Default)]
 pub(super) struct PlayerIdentity {
-    canonical: CanonicalHeroes,
-    player_fields: HashMap<SerializerId, [Option<FieldPath>; 2]>,
+    hero_schemas: Vec<Option<HeroSchemaInfo>>,
+    hero_cache: Vec<Option<HeroObserveCache>>,
     heroes: BTreeMap<u32, TrackedEntity>,
     resource: Option<TrackedEntity>,
     teams: [Option<TrackedEntity>; 2],
     aliases: HashMap<Arc<str>, [String; 2]>,
     player_by_name: HashMap<String, usize>,
     name_updates: Vec<(String, usize)>,
-    named_heroes: HashMap<usize, EntityRef>,
+    direct_named_heroes: [Option<EntityRef>; DIRECT_PLAYERS],
+    extra_named_heroes: HashMap<usize, EntityRef>,
+    alias_generation: u64,
+    has_extra_pid_hero: bool,
 }
 
 impl PlayerIdentity {
     pub(super) fn on_schema(&mut self, schema: &SendTableSchema) {
-        self.canonical.on_schema(schema);
-        self.player_fields = schema
-            .serializers()
-            .iter()
-            .filter(|serializer| serializer.name.starts_with(HERO_PREFIX))
-            .filter_map(|serializer| schema.serializer_id(&serializer.name))
-            .map(|id| {
-                (
-                    id,
-                    ["m_nPlayerID", "m_iPlayerID"].map(|name| resolve_field(schema, id, name)),
-                )
-            })
-            .collect();
+        self.hero_schemas.clear();
+        self.hero_schemas
+            .resize_with(schema.serializers().len(), || None);
+        self.hero_cache.clear();
+        for serializer in schema.serializers() {
+            if !serializer.name.starts_with(HERO_PREFIX) {
+                continue;
+            }
+            let Some(id) = schema.serializer_id(&serializer.name) else {
+                continue;
+            };
+            let fields = ["m_nPlayerID", "m_iPlayerID"].map(|name| resolve_field(schema, id, name));
+            let pid_sig = sig_mask(fields.iter().flatten());
+            let aliases = hero_aliases(&serializer.name);
+            self.hero_schemas[id.index()] = Some(HeroSchemaInfo {
+                class_name: Arc::clone(&serializer.name),
+                fields,
+                pid_sig,
+                aliases,
+            });
+        }
+    }
+
+    #[inline]
+    fn named_hero(&self, pid: usize) -> Option<EntityRef> {
+        if pid < DIRECT_PLAYERS {
+            self.direct_named_heroes[pid]
+        } else {
+            self.extra_named_heroes.get(&pid).copied()
+        }
+    }
+
+    #[inline]
+    fn set_named_hero(&mut self, pid: usize, identity: EntityRef) {
+        if pid < DIRECT_PLAYERS {
+            self.direct_named_heroes[pid] = Some(identity);
+        } else {
+            self.extra_named_heroes.insert(pid, identity);
+        }
     }
 
     /// Apply identity updates and report whether the sampler should check this tick.
+    #[cfg(test)]
     pub(super) fn observe(
         &mut self,
         manager: &EntityManager,
+        canonical: &CanonicalHeroes,
+        controller_slot: Option<usize>,
         entity: &Entity,
         op: EntityOp,
+    ) -> bool {
+        self.observe_with_sig(
+            manager,
+            canonical,
+            controller_slot,
+            entity,
+            op,
+            UNCOMPUTED_SIG,
+        )
+    }
+
+    pub(super) fn observe_with_sig(
+        &mut self,
+        manager: &EntityManager,
+        canonical: &CanonicalHeroes,
+        controller_slot: Option<usize>,
+        entity: &Entity,
+        op: EntityOp,
+        path_sig: u64,
     ) -> bool {
         let deleted = op.has(EntityOp::DELETED);
         let live = (!deleted).then(|| TrackedEntity::Live(entity.into()));
         match entity.class_name.as_ref() {
             "CDOTAGamerulesProxy" => {}
-            "CDOTAPlayerController" => {
-                let (slot, _) = self
-                    .canonical
-                    .observe_controller(manager.schema(), entity, op);
-                return slot.is_some() && !deleted;
-            }
+            "CDOTAPlayerController" => return controller_slot.is_some() && !deleted,
             "CDOTA_PlayerResource" => {
                 self.resource = live;
-                self.canonical.observe_resource(entity, op);
             }
             "CDOTADataRadiant" | "CDOTA_DataRadiant" => self.teams[0] = live,
             "CDOTADataDire" | "CDOTA_DataDire" => self.teams[1] = live,
             class if class.starts_with(HERO_PREFIX) => {
-                self.observe_hero(manager, entity, op);
+                self.observe_hero(manager, canonical, entity, op, path_sig);
             }
             _ => return false,
         }
@@ -120,7 +264,12 @@ impl PlayerIdentity {
             "CDOTA_PlayerResource" => self.resource.as_mut(),
             "CDOTADataRadiant" | "CDOTA_DataRadiant" => self.teams[0].as_mut(),
             "CDOTADataDire" | "CDOTA_DataDire" => self.teams[1].as_mut(),
-            class if class.starts_with(HERO_PREFIX) => self.heroes.get_mut(&replacement.index),
+            class if class.starts_with(HERO_PREFIX) => {
+                if let Some(slot) = self.hero_cache.get_mut(replacement.index as usize) {
+                    *slot = None;
+                }
+                self.heroes.get_mut(&replacement.index)
+            }
             _ => None,
         };
         if let Some(binding) = binding.filter(|binding| binding.is_live(displaced.as_ref().into()))
@@ -129,9 +278,121 @@ impl PlayerIdentity {
         }
     }
 
-    fn observe_hero(&mut self, manager: &EntityManager, entity: &Entity, op: EntityOp) {
+    #[inline]
+    fn can_skip_hero_update(
+        &self,
+        canonical: &CanonicalHeroes,
+        entity: &Entity,
+        identity: EntityRef,
+        schema_info: Option<&HeroSchemaInfo>,
+        path_sig: u64,
+    ) -> bool {
+        let Some(cache) = self
+            .hero_cache
+            .get(entity.index as usize)
+            .and_then(Option::as_ref)
+        else {
+            return false;
+        };
+        if cache.identity != identity
+            || cache.alias_generation != self.alias_generation
+            || cache.canonical_generation != canonical.generation()
+        {
+            return false;
+        }
+        let (Some(info), Some(updated)) = (schema_info, entity.state.updated_paths()) else {
+            return false;
+        };
+        !updated_hits_sig_with(updated, path_sig, info.pid_sig)
+            || !updated.iter().any(|path| {
+                info.fields[0].as_ref() == Some(path) || info.fields[1].as_ref() == Some(path)
+            })
+    }
+
+    fn clear_named_hero_index(&mut self, entity_index: u32) {
+        let mut cleared = false;
+        for slot in &mut self.direct_named_heroes {
+            if slot.is_some_and(|old| old.index == entity_index) {
+                *slot = None;
+                cleared = true;
+            }
+        }
+        let before_extra = self.extra_named_heroes.len();
+        self.extra_named_heroes
+            .retain(|_, old| old.index != entity_index);
+        if cleared || self.extra_named_heroes.len() != before_extra {
+            self.alias_generation = self.alias_generation.wrapping_add(1);
+        }
+    }
+
+    fn record_hero_aliases(
+        &mut self,
+        manager: &EntityManager,
+        canonical: &CanonicalHeroes,
+        entity: &Entity,
+        identity: EntityRef,
+        pid: usize,
+    ) {
+        let schema_idx = entity.serializer.map(|id| id.index()).filter(|&i| {
+            self.hero_schemas
+                .get(i)
+                .and_then(Option::as_ref)
+                .is_some_and(|info| info.class_name == entity.class_name)
+        });
+        if schema_idx.is_none() && !self.aliases.contains_key(&entity.class_name) {
+            self.aliases
+                .insert(entity.class_name.clone(), hero_aliases(&entity.class_name));
+        }
+        let aliases = if let Some(idx) = schema_idx {
+            &self.hero_schemas[idx]
+                .as_ref()
+                .expect("checked above")
+                .aliases
+        } else {
+            &self.aliases[&entity.class_name]
+        };
+        if self.named_hero(pid) == Some(identity)
+            && self.player_by_name.get(&aliases[0]) == Some(&pid)
+        {
+            return;
+        }
+
+        let canonical_ok = if let Some(handle) = canonical.handle(pid) {
+            manager
+                .find_by_handle(handle)
+                .is_some_and(|hero| std::ptr::eq(hero, entity))
+        } else {
+            !aliases
+                .iter()
+                .any(|name| self.player_by_name.contains_key(name))
+        };
+        if !canonical_ok {
+            return;
+        }
+        let aliases = aliases.clone();
+        for alias in aliases {
+            if self.player_by_name.insert(alias.clone(), pid) != Some(pid) {
+                self.name_updates.push((alias, pid));
+            }
+        }
+        self.set_named_hero(pid, identity);
+        self.alias_generation = self.alias_generation.wrapping_add(1);
+    }
+
+    fn observe_hero(
+        &mut self,
+        manager: &EntityManager,
+        canonical: &CanonicalHeroes,
+        entity: &Entity,
+        op: EntityOp,
+        path_sig: u64,
+    ) {
         let identity = EntityRef::from(entity);
+        let idx = entity.index as usize;
         if op.has(EntityOp::DELETED) {
+            if let Some(slot) = self.hero_cache.get_mut(idx) {
+                *slot = None;
+            }
             if self
                 .heroes
                 .get(&entity.index)
@@ -142,54 +403,56 @@ impl PlayerIdentity {
             // Combat-log names survive deletion, including the death of an enemy illusion.
             return;
         }
+        if op == EntityOp::UPDATED {
+            let schema_info = entity
+                .serializer
+                .and_then(|id| self.hero_schemas.get(id.index()).and_then(Option::as_ref));
+            if self.can_skip_hero_update(canonical, entity, identity, schema_info, path_sig) {
+                return;
+            }
+        }
         if op.has(EntityOp::CREATED) {
             // A newly allocated hero may reuse both the index and the serial.
-            self.named_heroes.retain(|_, old| old.index != entity.index);
+            self.clear_named_hero_index(entity.index);
         }
-        self.heroes
-            .insert(entity.index, TrackedEntity::Live(identity));
-        let Some(pid) = self
+        if !self
+            .heroes
+            .get(&entity.index)
+            .is_some_and(|existing| existing.is_live(identity))
+        {
+            self.heroes
+                .insert(entity.index, TrackedEntity::Live(identity));
+        }
+
+        if let Some(pid) = self
             .player_ids(entity)
             .into_iter()
             .flatten()
             .find_map(|value| usize::try_from(value).ok())
-        else {
-            return;
-        };
-        let aliases = self
-            .aliases
-            .entry(entity.class_name.clone())
-            .or_insert_with(|| hero_aliases(&entity.class_name));
-        if self.named_heroes.get(&pid) == Some(&identity)
-            && self.player_by_name.get(&aliases[0]) == Some(&pid)
         {
-            return;
-        }
-        if let Some(handle) = self.canonical.handle(pid) {
-            if !manager
-                .find_by_handle(handle)
-                .is_some_and(|hero| std::ptr::eq(hero, entity))
-            {
-                return;
+            if pid >= PLAYERS {
+                self.has_extra_pid_hero = true;
             }
-        } else if aliases
-            .iter()
-            .any(|name| self.player_by_name.contains_key(name))
-        {
-            return;
+            self.record_hero_aliases(manager, canonical, entity, identity, pid);
         }
-        for alias in aliases {
-            if self.player_by_name.insert(alias.clone(), pid) != Some(pid) {
-                self.name_updates.push((alias.clone(), pid));
-            }
+        if idx >= self.hero_cache.len() {
+            self.hero_cache.resize_with(idx + 1, || None);
         }
-        self.named_heroes.insert(pid, identity);
+        self.hero_cache[idx] = Some(HeroObserveCache {
+            identity,
+            alias_generation: self.alias_generation,
+            canonical_generation: canonical.generation(),
+        });
     }
 
     fn player_ids(&self, hero: &Entity) -> [Option<i64>; 2] {
         hero.serializer
-            .and_then(|id| self.player_fields.get(&id))
-            .map(|fields| fields.each_ref().map(|field| read_integer(hero, field)))
+            .and_then(|id| self.hero_schemas.get(id.index()).and_then(Option::as_ref))
+            .map(|info| {
+                info.fields
+                    .each_ref()
+                    .map(|field| read_integer(hero, field))
+            })
             .unwrap_or_default()
     }
 
@@ -202,16 +465,22 @@ impl PlayerIdentity {
     pub(super) fn selected<'a>(
         &'a self,
         manager: &'a EntityManager,
-    ) -> BTreeMap<usize, &'a Entity> {
-        let mut selected = BTreeMap::new();
-        for hero in (0..PLAYERS).filter_map(|slot| self.canonical.hero(manager, slot)) {
+        canonical: &CanonicalHeroes,
+    ) -> SelectedHeroes<'a> {
+        let mut selected = SelectedHeroes {
+            slots: [None; PLAYERS],
+            extra: Vec::new(),
+        };
+        for hero in (0..PLAYERS).filter_map(|slot| canonical.hero(manager, slot)) {
             if let Some(pid) = self.snapshot_player(hero) {
                 selected.insert(pid, hero);
             }
         }
-        for hero in self.heroes.values().filter_map(|id| id.resolve(manager)) {
-            if let Some(pid) = self.snapshot_player(hero) {
-                selected.entry(pid).or_insert(hero);
+        if self.has_extra_pid_hero || selected.slots.iter().any(Option::is_none) {
+            for hero in self.heroes.values().filter_map(|id| id.resolve(manager)) {
+                if let Some(pid) = self.snapshot_player(hero) {
+                    selected.insert_if_absent(pid, hero);
+                }
             }
         }
         selected
@@ -231,16 +500,16 @@ impl PlayerIdentity {
             .resolve(manager)
     }
 
-    pub(super) fn resource_indices(&self) -> Option<[usize; PLAYERS]> {
-        self.canonical.resource_indices()
+    pub(super) fn resource_indices(&self, canonical: &CanonicalHeroes) -> Option<[usize; PLAYERS]> {
+        canonical.resource_indices()
     }
 
-    pub(super) fn resource_index(&self, pid: usize) -> usize {
-        self.canonical.resource_index(pid)
+    pub(super) fn resource_index(&self, canonical: &CanonicalHeroes, pid: usize) -> usize {
+        canonical.resource_index(pid)
     }
 
-    pub(super) fn team_slot(&self, pid: usize) -> usize {
-        self.canonical.team_slot(pid)
+    pub(super) fn team_slot(&self, canonical: &CanonicalHeroes, pid: usize) -> usize {
+        canonical.team_slot(pid)
     }
 
     pub(super) fn hero_to_pid(&self, name: &str) -> Option<usize> {

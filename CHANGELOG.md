@@ -7,7 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Across the 63-match (`5.86 GiB`) GCE `c3-standard-8` cross-parser corpus (`9f4c509b` vs `v0.17.0` `f29cb650`), the four `gem-core` optimization passes below (#396–#399) cut single-worker `gem-core-minimal` by **31.8%** (`78.39 s → 53.46 s`, **1.47×**, `112.2 MiB/s` — ahead of `manta` at `59.12 s`), `gem-core-full` by **43.4%** (`118.14 s → 66.82 s`, **1.77×**, `89.7 MiB/s`), `gem.parse()` by **38.9%** (`139.53 s → 85.22 s`, **1.64×**, `70.4 MiB/s` — ahead of warm `odota/parser` single-worker CLI/HTTP at `120.26`/`130.41 s`), 8-worker `gem.parse_many()` by **26.1%** (`44.27 s → 32.73 s`, **1.35×**, `183.2 MiB/s`), and 8-worker `gem.parse_many_to_parquet()` by **34.1%** (`38.83 s → 25.59 s`, **1.52×**, `234.3 MiB/s`, `147.7 matches/min`).
+
+### Changed
+
+- Optimized `gem-core` `FieldState` storage, access paths, and collector update signatures (depth-1–3 specialized `FieldState::set`/`set_hot` with compact `HotValue` scalar writes and in-place same-variant slot overwrites, non-ping-ponging `FieldReader` `updated_paths` swap without baseline copies, serializer-sized initial root capacity, 3-component `FieldPath` signature hashing with single-register `path_sig` prefiltering, and exact 6-leaf `TeamPaths` counter matching) while preserving `#![forbid(unsafe_code)]`, public APIs, and exact output parity.
+- Reduced `gem-core` outer/inner wire copying and field-path decoding overhead (`BitReader` lazy-refill fast paths and fused entity-header reads, register-local `FieldPath` Huffman loop with 16 inlined real-world opcodes, zero-copy `CDemoPacket`/`CDemoFullPacket`/`CsvcMsgPacketEntities`/`CnetMsgTick` wire slicers with `prost` fallback, zero-memset reusable slab/frame buffers with aligned inner-message borrowing, `SerializerId` `GameRules` lookup, depth-3 `FieldReader` fast paths, and batched `AnglePitchYaw` decoding) without altering `FieldState` layout or output parity.
+- Optimized the `gem-core` core decode hot loop (`BitReader` single-load 57–64-bit refill and direct bit-buffer varint/`UBitVar` decoding, 10-bit `FieldPath` Huffman prefix table and inline opcode dispatch, compact 8-byte `HotField` schema tables with depth-1/2 `FieldReader` fast paths and inline `HotCodec` decoding, and reusable `InnerMessageBuffer` slab unpacking) without altering `FieldState` layout or output parity.
+- Reduced `gem-core` entity-collector overhead across dispatch, visibility, neutral camps, gold ledger, ward owners, player snapshots, couriers, and draft tracking using serializer-indexed tables, 64-bit `FieldPath` update signature prefilters, deduplicated canonical-hero state, direct `EntityNames` table caching, and lazy post-horn team materialization while preserving output parity.
+
+## [0.17.0] - 2026-12-09
+
+End-to-end throughput, memory, and OpenDota-parity release. Four coordinated
+optimization passes — precomputed collector dispatch masks and stack bitsets in
+`gem-core` (#390), moving the post-parse assembly/combat/fight pipeline into
+`gem-core::post_parse` with direct PyO3 entry materialization (#392),
+subprocess worker pools for `parse_many_to_parquet()` (#391), and columnar
+DataFrame builders with streaming PyArrow Parquet export (#394) — cut
+single-worker `gem.parse()` wall time across a 63-match (`5.86 GiB`) GCE
+`c3-standard-8` corpus by **53.1%** (`297.66 s → 139.53 s`, **2.13×** faster at
+`43.0 MiB/s`, peak RSS `-53.9%` from `940.2` to `433.4 MiB`), 8-worker
+`gem.parse_many()` by **59.0%** (`108.01 s → 44.27 s`, **2.44×** faster at
+`135.5 MiB/s`, `85.4 matches/min`), and 4-worker `gem.parse_many_to_parquet()`
+by **80.4%** (`228.80 s → 44.95 s`, **5.09×** faster at `133.4 MiB/s`, aggregate
+tree RSS `-17.2%` from `2109.1` to `1746.2 MiB`), reaching **154.4 MiB/s**
+(`97.3 matches/min`, `38.83 s` total) with 8 Parquet workers.
+
+On the schema and correctness side, 0.17.0 adds `ParsedPlayer.assists_log`
+(`AssistLogEntry` and the `player_assists_log` core DataFrame table), per-minute
+`tower_damage_t_min` and `camps_stacked_t_min` counter series plus
+counter-backed `total_hero_damage_t_min`, non-finite float filtering at
+ingestion, the reproducible GCE + GCS cross-parser benchmark suite
+(`benchmarks/cross_parser/`), and landing-page / docs polish.
+
+Upgrading from 0.16: no breaking API or schema changes. JSON `schema_version`
+remains `4`; additions are additive (`assists_log`, `tower_damage_t_min`,
+`camps_stacked_t_min`, `player_assists_log`, and new `players_minute` columns).
+
 ### Added
+
+- **Cross-parser GCS+GCE benchmark suite** (`benchmarks/cross_parser/`, #389):
+  reproducible GCE `c3-standard-8` harness comparing `gem` (single- and
+  multi-worker parse and Parquet) and `gem-core` against `source2-demo`, `manta`,
+  `clarity`, and `odota/parser` across micro and 63-match corpus tiers.
 
 - **Landing-page install command switcher (`pip` / `poetry` / `uv`)**: replace
   the single `pip install gem-dota` copy pill on `site/src/pages/index.astro`
@@ -39,6 +81,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   interactive fight player in `README.md`.
 
 ### Changed
+
+- **Columnar DataFrame builders and streaming PyArrow Parquet export**: replace
+  per-row `dataclasses.asdict()` / `deepcopy()` materialization in
+  `gem.results.dataframes` with direct columnar extractors (single-pass
+  extractors for `combat_log`, `entity_visibility`, `hero_visibility_events`,
+  and `courier_snapshots`; cached `attrgetter` column extraction for flat
+  dataclass tables; direct list-extend builders for series tables) feeding a
+  PyArrow `pa.Table` fast path with a NumPy/pandas nullable extension-array
+  fallback when `pyarrow` is absent, and stream `gem.to_parquet()` one table at
+  a time directly via `pyarrow.parquet.write_table()` with exact `b"pandas"`
+  schema metadata. Cuts `build_dataframes()` and `to_parquet()` by ~92%
+  (~13× faster), end-to-end `parse_to_dataframe()` / `parse_to_parquet()` by
+  ~67% (~3.1× faster) with up to ~37% lower peak RSS, and 4-worker
+  `parse_many_to_parquet()` wall time by ~68% (3.1× faster) with identical
+  schemas, dtypes, and cell values.
 
 - **Rust post-parse pipeline and direct PyO3 record materialization**: move the
   post-parse replay pipeline (combat-log starting-item interleaving, pre-horn
@@ -75,6 +132,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   native collector overhead by ~76% and end-to-end `gem.parse()` wall time by
   ~23–30% with byte-identical output.
 
+- **Upstream reference pin bump (`odota/parser`)**: advance the pinned
+  `odota/parser` revision in `upstream-refs.lock.json` and `CLAUDE.md` to
+  `3ed84066`.
+
 - **Landing page copy and favicon cache-busting**: tightened wording across the
   Astro docs home page (hero lede/facts rail, chapter intros, Figure 1–3
   captions and camp legend, recipe cards, and Chapter 04 start cards) and
@@ -96,14 +157,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fixtures` ahead of `## The recipe` across the ten cookbook recipe pages so
   readers see the match findings before the full Python script.
 
-### Changed
-
-- **README and docs-site sync for v0.16.0**: update `README.md`, `index.astro`,
-  and the Quickstart / Match Data / JSON guides with the shipped Rust engine's
-  measured timings (3.5–3.8 s on typical 38-minute replays, 16.6×–20.4× faster
-  and 11–17% lower peak RSS than Python) and prebuilt wheel support, and add
-  narrative December 2026 (`v0.16.0`) and November 2026 (`v0.15.0`) sections to
-  `site/src/content/docs/changelog.md`.
+- **README and docs-site sync for v0.17.0**: refresh `README.md`,
+  `site/src/pages/index.astro`, `site/src/content/docs/architecture.md`,
+  `site/src/content/docs/deep-dives/parser-performance.md`,
+  `site/src/content/docs/deep-dives/rust-kernel-plan.md`,
+  `site/src/content/docs/deep-dives/index.md`, `src/gem/replays/README.md`,
+  `site/src/content/docs/reference/batch.md`,
+  `site/src/content/docs/reference/dataframes.md`, the Quickstart / Match Data /
+  Time-Series / JSON guides, and `site/src/content/docs/changelog.md` with the
+  Rust `post_parse` / subprocess Parquet / columnar DataFrame pipeline,
+  `assists_log`, `gold_ledger`, and verified GCE `c3-standard-8` benchmark
+  numbers, and fix `scripts/generate_api_reference.py` to retain inherited
+  public methods (`PlayerExtractor.time_series` / `minute_time_series`).
 
 ### Fixed
 
@@ -2770,7 +2835,8 @@ combat-log layers. The supported top-level API (`gem.parse`, `gem.ParsedMatch`,
 - CLI and example scripts, including HTML match report.
 - Validation, fuzzing, and parser robustness foundations.
 
-[Unreleased]: https://github.com/whanyu1212/gem-dota/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/whanyu1212/gem-dota/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/whanyu1212/gem-dota/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/whanyu1212/gem-dota/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/whanyu1212/gem-dota/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/whanyu1212/gem-dota/compare/v0.13.0...v0.14.0

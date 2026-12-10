@@ -259,3 +259,50 @@ fn prefers_direct_hero_names() {
         ]
     );
 }
+
+#[test]
+fn gates_unrelated_rules_and_resolves_late_handles() {
+    use crate::binary::BitReader;
+    use crate::schema::FieldReader;
+
+    let mut manager = manager();
+    let mut collector = DraftCollector::new([]);
+    collector.on_schema(manager.schema());
+
+    let mut rules = entity(&manager, RULES_CLASS);
+    set(&mut rules, &[0, 2, 0], 7);
+    let mut reader = BitReader::new(&[0x01]); // empty updated_paths
+    FieldReader::new()
+        .read_fields(
+            &mut reader,
+            manager.schema(),
+            rules.serializer.unwrap(),
+            &mut rules.state,
+        )
+        .unwrap();
+    collector.on_entity(1, None, &manager, &rules, EntityOp::UPDATED);
+    assert!(collector.events.is_empty());
+
+    collector.on_entity(2, None, &manager, &rules, EntityOp::CREATED_ENTERED);
+    assert_eq!(collector.events.len(), 1);
+
+    let mut resource = entity(&manager, RESOURCE_CLASS);
+    set(&mut resource, &[0, 0, 0], 7);
+    set(&mut resource, &[0, 0, 1], 1 << 14);
+    collector.on_entity(3, None, &manager, &resource, EntityOp::UPDATED);
+    assert!(collector.pending_handle_resolve);
+
+    spawn_hero(&mut manager, "CDOTA_Unit_Hero_Axe");
+    let mut reader = BitReader::new(&[0x01]);
+    FieldReader::new()
+        .read_fields(
+            &mut reader,
+            manager.schema(),
+            resource.serializer.unwrap(),
+            &mut resource.state,
+        )
+        .unwrap();
+    collector.on_entity(4, None, &manager, &resource, EntityOp::UPDATED);
+    assert!(!collector.pending_handle_resolve);
+    assert_eq!(collector.finish()[0].hero_name, "npc_dota_hero_axe");
+}

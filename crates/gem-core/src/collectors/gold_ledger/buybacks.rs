@@ -5,6 +5,8 @@ use std::collections::HashMap;
 use crate::schema::{FieldPath, SendTableSchema, SerializerId};
 use crate::state::entities::{Entity, EntityFieldFilter, EntityOp};
 
+#[cfg(test)]
+use crate::collectors::fields::UNCOMPUTED_SIG;
 use crate::collectors::fields::{read_integer, resolve};
 
 use super::{SLOTS, TEAM_DIRE, TEAM_RADIANT, team_slot_field};
@@ -53,6 +55,7 @@ impl BuybackTracker {
             .is_some_and(|filter| filter.matches_serializer(serializer))
     }
 
+    #[cfg(test)]
     pub(super) fn on_entity(
         &mut self,
         tick: u32,
@@ -60,10 +63,21 @@ impl BuybackTracker {
         entity: &Entity,
         op: EntityOp,
     ) {
+        self.on_entity_with_sig(tick, schema, entity, op, UNCOMPUTED_SIG);
+    }
+
+    pub(super) fn on_entity_with_sig(
+        &mut self,
+        tick: u32,
+        schema: &SendTableSchema,
+        entity: &Entity,
+        op: EntityOp,
+        path_sig: u64,
+    ) {
         let Some(filter) = &self.filter else {
             return;
         };
-        if !filter.accepts(entity, op) {
+        if !filter.accepts_with_sig(entity, op, path_sig) {
             return;
         }
         let radiant = entity.class_name.contains("Radiant");

@@ -21,6 +21,7 @@ use crate::state::{
     entities::{Entity, EntityManager, EntityOp},
     game_clock::GameClockTracker,
 };
+use fields::{UNCOMPUTED_SIG, paths_sig_mask};
 
 pub use advantage::AdvantageSample;
 pub use courier::{CourierCollector, CourierSnapshot};
@@ -43,7 +44,7 @@ pub use players::{
 };
 pub use postgame::{BuildingStatus, PermanentBuffFlags, PostgameRecords};
 pub use runes::{Rune, RuneCollector, RuneOutcome};
-use visibility::VisibilityCollector;
+use visibility::{CanonicalHeroes, VisibilityCollector};
 pub use visibility::{
     EntityVisibilityEvent, HeroVisibilityEvent, VisibilityRecords, VisibilityState,
 };
@@ -100,10 +101,19 @@ const MASK_NEUTRAL_CAMPS: u16 = 1 << 6;
 const MASK_WARDS: u16 = 1 << 7;
 const MASK_HERO: u16 = 1 << 8;
 const MASK_PLAYERS: u16 = 1 << 9;
-const MASK_ALL: u16 = (1 << 10) - 1;
+const MASK_CONTROLLER: u16 = 1 << 10;
+const MASK_RESOURCE: u16 = 1 << 11;
+const MASK_ALL: u16 = (1 << 12) - 1;
+
+#[derive(Debug, Clone, Copy, Default)]
+struct DispatchEntry {
+    mask: u16,
+    update_sig: u64,
+}
 
 /// Collects match records from entity, combat log, and chat callbacks in one replay.
 pub struct EntityCollectors {
+    canonical: CanonicalHeroes,
     draft: DraftCollector,
     courier: CourierCollector,
     runes: RuneCollector,
@@ -114,13 +124,14 @@ pub struct EntityCollectors {
     visibility: VisibilityCollector,
     players: PlayerCollector,
     /// Per-serializer bitmask built in `on_schema` to skip uninterested collectors.
-    dispatch: Vec<u16>,
+    dispatch: Vec<DispatchEntry>,
 }
 
 impl EntityCollectors {
     /// Uses the host's hero catalog and sets the courier sample gap in replay ticks.
     pub fn new(catalog: impl IntoIterator<Item = (i32, String)>, courier_interval: u32) -> Self {
         Self {
+            canonical: CanonicalHeroes::default(),
             draft: DraftCollector::new(catalog),
             courier: CourierCollector::new(courier_interval),
             runes: RuneCollector::default(),
@@ -212,25 +223,35 @@ impl EntityCollectors {
     }
 
     #[inline]
-    fn entity_mask(&self, entity: &Entity) -> u16 {
+    fn entity_dispatch(&self, entity: &Entity) -> DispatchEntry {
         entity
             .serializer
             .and_then(|id| self.dispatch.get(id.index()).copied())
-            .unwrap_or(MASK_ALL)
+            .unwrap_or(DispatchEntry {
+                mask: MASK_ALL,
+                update_sig: u64::MAX,
+            })
     }
 
     fn build_dispatch(&mut self, schema: &SendTableSchema) {
         self.dispatch.clear();
-        self.dispatch.resize(schema.serializers().len(), 0);
+        self.dispatch
+            .resize(schema.serializers().len(), DispatchEntry::default());
         for &id in schema.roots() {
             let name = schema.serializers()[id.index()].name.as_ref();
             let mut mask = 0u16;
             match name {
                 "CDOTAGamerulesProxy" => mask |= MASK_DRAFT | MASK_PLAYERS,
                 "CDOTA_PlayerResource" => {
-                    mask |= MASK_DRAFT | MASK_GOLD_LEDGER | MASK_VISIBILITY | MASK_PLAYERS;
+                    mask |= MASK_DRAFT
+                        | MASK_GOLD_LEDGER
+                        | MASK_VISIBILITY
+                        | MASK_PLAYERS
+                        | MASK_RESOURCE;
                 }
-                "CDOTAPlayerController" => mask |= MASK_VISIBILITY | MASK_PLAYERS,
+                "CDOTAPlayerController" => {
+                    mask |= MASK_VISIBILITY | MASK_PLAYERS | MASK_CONTROLLER;
+                }
                 "CDOTA_DataRadiant" | "CDOTADataRadiant" | "CDOTA_DataDire" | "CDOTADataDire" => {
                     mask |= MASK_GOLD_LEDGER | MASK_VISIBILITY | MASK_PLAYERS;
                 }
@@ -266,10 +287,30 @@ impl EntityCollectors {
             {
                 mask |= MASK_NEUTRAL_CAMPS;
             }
-            self.dispatch[id.index()] = mask;
+            let update_sig = if mask == 0 {
+                0
+            } else if mask & !(MASK_VISIBILITY | MASK_NEUTRAL_CAMPS) == 0 {
+                let vis_sig = if mask & MASK_VISIBILITY != 0 {
+                    self.visibility.npc_update_sig(id)
+                } else {
+                    Some(0)
+                };
+                let creep_sig = if mask & MASK_NEUTRAL_CAMPS != 0 {
+                    self.neutral_camps
+                        .as_ref()
+                        .and_then(|nc| nc.creep_update_sig(id))
+                } else {
+                    Some(0)
+                };
+                vis_sig.zip(creep_sig).map_or(u64::MAX, |(v, c)| v | c)
+            } else {
+                u64::MAX
+            };
+            self.dispatch[id.index()] = DispatchEntry { mask, update_sig };
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn collect_entity(
         &mut self,
         mask: u16,
@@ -278,19 +319,28 @@ impl EntityCollectors {
         manager: &EntityManager,
         entity: &Entity,
         op: EntityOp,
+        path_sig: u64,
     ) {
         if mask & MASK_DRAFT != 0 {
-            self.draft
-                .on_entity(tick, clock.clock.game_start_tick, manager, entity, op);
+            self.draft.on_entity_with_sig(
+                tick,
+                clock.clock.game_start_tick,
+                manager,
+                entity,
+                op,
+                path_sig,
+            );
         }
         if mask & MASK_COURIER != 0 {
-            self.courier.on_entity(tick, manager, entity, op);
+            self.courier
+                .on_entity_with_sig(tick, manager, entity, op, path_sig);
         }
         if mask & MASK_RUNE != 0 {
             self.runes.on_entity(tick, manager, entity, op);
         }
         if mask & MASK_GOLD_LEDGER != 0 {
-            self.gold_ledger.on_entity(tick, manager, entity, op);
+            self.gold_ledger
+                .on_entity_with_sig(tick, manager, entity, op, path_sig);
         } else if op.has(EntityOp::CREATED) {
             self.gold_ledger.clear_resource_if_at(entity.index);
         }
@@ -298,11 +348,12 @@ impl EntityCollectors {
             self.objectives.on_entity(tick, manager, entity, op);
         }
         if mask & MASK_VISIBILITY != 0 {
-            self.visibility.on_entity(tick, manager, entity, op);
+            self.visibility
+                .on_entity_with_sig(tick, entity, op, path_sig);
         }
         if mask & MASK_NEUTRAL_CAMPS != 0 {
             if let Some(neutral_camps) = &mut self.neutral_camps {
-                neutral_camps.on_entity(tick, manager.schema(), entity, op);
+                neutral_camps.on_entity_with_sig(tick, manager.schema(), entity, op, path_sig);
             }
         }
     }
@@ -310,6 +361,7 @@ impl EntityCollectors {
 
 impl ReplayObserver for EntityCollectors {
     fn on_schema(&mut self, schema: &SendTableSchema) {
+        self.canonical.on_schema(schema);
         self.courier.on_schema();
         self.wards.on_schema();
         self.draft.on_schema(schema);
@@ -330,38 +382,102 @@ impl ReplayObserver for EntityCollectors {
         op: EntityOp,
         displaced: Option<Box<Entity>>,
     ) {
-        let mask = self.entity_mask(entity);
+        let entry = self.entity_dispatch(entity);
+        let path_sig = if op == EntityOp::UPDATED && entry.mask != 0 {
+            entity
+                .state
+                .updated_paths()
+                .map_or(UNCOMPUTED_SIG, paths_sig_mask)
+        } else {
+            UNCOMPUTED_SIG
+        };
+        if op == EntityOp::UPDATED && displaced.is_none() && self.players.sampling_started() {
+            if entry.mask == 0 {
+                return;
+            }
+            if entry.update_sig != u64::MAX
+                && path_sig != UNCOMPUTED_SIG
+                && (path_sig & entry.update_sig) == 0
+            {
+                return;
+            }
+        } else {
+            if let Some(displaced) = displaced.as_deref() {
+                self.gold_ledger
+                    .on_displaced(state.manager.schema(), displaced);
+            }
+            self.players
+                .observe_start_or_displace(state, entity, displaced, &self.canonical);
+        }
+        let mask = entry.mask;
         if mask == 0 {
             if op.has(EntityOp::CREATED) {
                 self.gold_ledger.clear_resource_if_at(entity.index);
             }
-            self.players
-                .observe_start_or_displace(state, entity, displaced);
             return;
         }
-        self.collect_entity(mask, state.tick, state.clock, state.manager, entity, op);
+        let exact = mask != MASK_ALL;
+        let controller_slot = if mask & MASK_CONTROLLER != 0
+            && (exact || entity.class_name.as_ref() == "CDOTAPlayerController")
+        {
+            let (slot, changed) = self.canonical.observe_controller_with_sig(
+                state.manager.schema(),
+                entity,
+                op,
+                path_sig,
+            );
+            if changed {
+                self.visibility.mark_dirty();
+            }
+            slot
+        } else if mask & MASK_RESOURCE != 0
+            && (exact || entity.class_name.as_ref() == "CDOTA_PlayerResource")
+        {
+            self.canonical.observe_resource(entity, op);
+            self.visibility.mark_dirty();
+            None
+        } else {
+            None
+        };
+        self.collect_entity(
+            mask,
+            state.tick,
+            state.clock,
+            state.manager,
+            entity,
+            op,
+            path_sig,
+        );
         if mask & MASK_WARDS != 0 {
-            self.wards.on_entity(
+            self.wards.on_entity_with_sig(
                 state.tick,
                 state.manager,
                 Some(state.string_tables),
                 entity,
                 op,
+                path_sig,
             );
         }
-        if mask & MASK_HERO != 0 && entity.class_name.starts_with(visibility::HERO_PREFIX) {
-            self.gold_ledger.on_hero_entity(
+        if mask & MASK_HERO != 0
+            && (exact || entity.class_name.starts_with(visibility::HERO_PREFIX))
+        {
+            self.gold_ledger.on_hero_tables_with_sig(
                 state.manager.schema(),
-                state.string_tables.by_name("EntityNames"),
+                state.string_tables,
                 entity,
                 op,
+                path_sig,
             );
         }
         if mask & MASK_PLAYERS != 0 {
-            self.players.on_entity(state, entity, op, displaced);
-        } else {
-            self.players
-                .observe_start_or_displace(state, entity, displaced);
+            self.players.on_entity_with_sig(
+                state,
+                &self.canonical,
+                controller_slot,
+                entity,
+                op,
+                path_sig,
+            );
         }
     }
 
@@ -373,14 +489,30 @@ impl ReplayObserver for EntityCollectors {
         entity: &Entity,
         op: EntityOp,
     ) {
-        let mask = self.entity_mask(entity);
+        let mask = self.entity_dispatch(entity).mask;
         if mask == 0 {
             if op.has(EntityOp::CREATED) {
                 self.gold_ledger.clear_resource_if_at(entity.index);
             }
             return;
         }
-        self.collect_entity(mask, tick, clock, manager, entity, op);
+        let exact = mask != MASK_ALL;
+        if mask & MASK_CONTROLLER != 0
+            && (exact || entity.class_name.as_ref() == "CDOTAPlayerController")
+        {
+            let (_, changed) = self
+                .canonical
+                .observe_controller(manager.schema(), entity, op);
+            if changed {
+                self.visibility.mark_dirty();
+            }
+        } else if mask & MASK_RESOURCE != 0
+            && (exact || entity.class_name.as_ref() == "CDOTA_PlayerResource")
+        {
+            self.canonical.observe_resource(entity, op);
+            self.visibility.mark_dirty();
+        }
+        self.collect_entity(mask, tick, clock, manager, entity, op, UNCOMPUTED_SIG);
         if mask & MASK_WARDS != 0 {
             self.wards.on_entity(tick, manager, None, entity, op);
         }
@@ -389,7 +521,7 @@ impl ReplayObserver for EntityCollectors {
     fn on_tick_start(&mut self, replay: &Replay, net_tick: u32) {
         self.gold_ledger.on_tick_start(replay, net_tick);
         if let Some(state) = replay.entity_state() {
-            self.players.on_tick_start(state);
+            self.players.on_tick_start(state, &self.canonical);
         }
     }
 
@@ -404,11 +536,139 @@ impl ReplayObserver for EntityCollectors {
     }
 
     fn on_packet_end(&mut self, replay: &Replay) {
-        self.visibility.on_packet_end(replay);
+        self.visibility.on_packet_end(replay, &self.canonical);
     }
 
     fn on_game_end(&mut self, replay: &Replay) {
         self.gold_ledger.on_game_end(replay);
-        self.players.on_game_end(replay.entity_state());
+        self.players
+            .on_game_end(replay.entity_state(), &self.canonical);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::proto::{
+        CDemoSendTables, CsvcMsgFlattenedSerializer, ProtoFlattenedSerializerFieldT,
+        ProtoFlattenedSerializerT,
+    };
+    use crate::schema::{FieldPath, FieldState, FieldValue, parse_send_tables};
+    use crate::state::string_table::StringTables;
+    use prost::Message;
+
+    fn resource_schema() -> SendTableSchema {
+        let symbols = [
+            "CDOTA_PlayerResource",
+            "m_vecPlayerData",
+            "PlayerData*",
+            "m_vecPlayerTeamData",
+            "PlayerTeamData*",
+            "PlayerData",
+            "m_iPlayerTeam",
+            "int32",
+            "PlayerTeamData",
+            "m_iTeamSlot",
+            "m_iKills",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        let field = |name, ty, nested| ProtoFlattenedSerializerFieldT {
+            var_name_sym: Some(name),
+            var_type_sym: Some(ty),
+            field_serializer_name_sym: nested,
+            ..Default::default()
+        };
+        let flat = CsvcMsgFlattenedSerializer {
+            symbols,
+            serializers: vec![
+                ProtoFlattenedSerializerT {
+                    serializer_name_sym: Some(0),
+                    fields_index: vec![0, 1],
+                    ..Default::default()
+                },
+                ProtoFlattenedSerializerT {
+                    serializer_name_sym: Some(5),
+                    fields_index: vec![2],
+                    ..Default::default()
+                },
+                ProtoFlattenedSerializerT {
+                    serializer_name_sym: Some(8),
+                    fields_index: vec![3, 4],
+                    ..Default::default()
+                },
+            ],
+            fields: vec![
+                field(1, 2, Some(5)),
+                field(3, 4, Some(8)),
+                field(6, 7, None),
+                field(9, 7, None),
+                field(10, 7, None),
+            ],
+            ..Default::default()
+        };
+        let tables = CDemoSendTables {
+            data: Some(flat.encode_length_delimited_to_vec()),
+        };
+        parse_send_tables(&tables.encode_to_vec(), 7000, &[]).unwrap()
+    }
+
+    #[test]
+    fn scoreboard_resets_when_player_resource_remaps_rows() {
+        let manager = EntityManager::new(resource_schema());
+        let schema = manager.schema();
+        let tables = StringTables::default();
+        let clock = GameClockTracker::default();
+        let mut collectors = EntityCollectors::new(std::iter::empty::<(i32, String)>(), 30);
+        collectors.on_schema(schema);
+
+        let mut resource = Entity {
+            index: 1,
+            serial: 1,
+            class_id: 0,
+            class_name: "CDOTA_PlayerResource".into(),
+            serializer: schema.serializer_id("CDOTA_PlayerResource"),
+            active: true,
+            state: FieldState::new(),
+        };
+        let set_i32 = |entity: &mut Entity, path: &[i32], value: i64| {
+            entity
+                .state
+                .set(
+                    &FieldPath::try_from(path).unwrap(),
+                    FieldValue::Signed(value),
+                )
+                .unwrap();
+        };
+        for row in 0..10 {
+            set_i32(&mut resource, &[0, row, 0], if row < 5 { 2 } else { 3 });
+            set_i32(&mut resource, &[1, row, 0], i64::from(row % 5));
+        }
+        set_i32(&mut resource, &[1, 0, 1], 2);
+
+        let state = EntityReplayState {
+            tick: 10,
+            clock: &clock,
+            manager: &manager,
+            string_tables: &tables,
+        };
+        collectors.on_entity_in_replay(state, &resource, EntityOp::CREATED_ENTERED, None);
+
+        // Shift rows up by 1 (row 0 becomes spectator team 1) with new row 1 kills = 5.
+        set_i32(&mut resource, &[0, 0, 0], 1);
+        for row in 1..=10 {
+            set_i32(&mut resource, &[0, row, 0], if row <= 5 { 2 } else { 3 });
+            set_i32(&mut resource, &[1, row, 0], i64::from((row - 1) % 5));
+        }
+        set_i32(&mut resource, &[1, 1, 1], 5);
+        let state = EntityReplayState {
+            tick: 20,
+            clock: &clock,
+            manager: &manager,
+            string_tables: &tables,
+        };
+        collectors.on_entity_in_replay(state, &resource, EntityOp::UPDATED, None);
+        assert!(collectors.players.finish_for_match().kill_ticks.is_empty());
     }
 }

@@ -12,16 +12,33 @@ pub const COORD_FRACTIONAL_BITS: u32 = 5;
 /// Magnitude bit width for compressed normalized floats.
 pub const NORMAL_FRACTIONAL_BITS: u32 = 11;
 
-const BIT_MASKS: [u64; 65] = {
-    let mut masks = [0u64; 65];
-    let mut i = 0;
-    while i < 64 {
-        masks[i] = (1u64 << i) - 1;
-        i += 1;
-    }
-    masks[64] = u64::MAX;
-    masks
-};
+#[cold]
+#[inline(never)]
+fn err_insufficient_bits(n: u32, pos: usize, size: usize) -> BinaryError {
+    BinaryError::BufferRead(format!(
+        "insufficient buffer: need {n} bits at pos {pos}, size {size}"
+    ))
+}
+
+#[cold]
+#[inline(never)]
+fn err_insufficient_bytes(n: usize, pos: String, size: usize) -> BinaryError {
+    BinaryError::BufferRead(format!(
+        "insufficient buffer: need {n} bytes at pos {pos}, size {size}"
+    ))
+}
+
+#[cold]
+#[inline(never)]
+fn err_invalid_width(n: u32) -> BinaryError {
+    BinaryError::InvalidBitWidth(n)
+}
+
+#[cold]
+#[inline(never)]
+fn err_varint64_overflow() -> BinaryError {
+    BinaryError::VarintOverflow("varuint64 overflows uint64".to_string())
+}
 
 /// Stateful reader for Source 2's LSB-first bitstreams and network primitives.
 #[derive(Debug, Clone)]
@@ -61,66 +78,70 @@ impl<'a> BitReader<'a> {
         (self.pos, self.bit_val, self.bit_count)
     }
 
+    #[inline(always)]
+    pub(crate) const fn buf(&self) -> &'a [u8] {
+        self.buf
+    }
+
+    #[inline(always)]
+    pub(crate) fn set_parts(&mut self, pos: usize, bit_val: u64, bit_count: u32) {
+        self.pos = pos;
+        self.bit_val = bit_val;
+        self.bit_count = bit_count;
+    }
+
+    #[inline(always)]
+    pub(crate) const fn is_byte_aligned(&self) -> bool {
+        (self.bit_count & 7) == 0
+    }
+
+    #[inline]
+    pub(crate) fn read_aligned_range(&mut self, n: usize) -> Result<(usize, usize), BinaryError> {
+        debug_assert!(self.is_byte_aligned());
+        if self.bit_count != 0 {
+            self.realign();
+        }
+        let end = self
+            .pos
+            .checked_add(n)
+            .filter(|&e| e <= self.buf.len())
+            .ok_or_else(|| {
+                BinaryError::BufferRead(format!(
+                    "insufficient buffer: need {n} bytes at pos {}, size {}",
+                    self.pos,
+                    self.buf.len()
+                ))
+            })?;
+        let start = self.pos;
+        self.pos = end;
+        Ok((start, end))
+    }
+
     /// Returns the total length of the backing buffer in bytes.
     #[must_use]
     pub const fn size(&self) -> usize {
         self.buf.len()
     }
 
-    fn next_byte(&mut self) -> Result<u8, BinaryError> {
-        if self.pos >= self.buf.len() {
-            return Err(BinaryError::BufferRead(format!(
-                "insufficient buffer: need 1 byte at pos {}, size {}",
-                self.pos,
-                self.buf.len()
-            )));
+    #[inline(always)]
+    pub(crate) fn refill_fast(&mut self) {
+        let byte_pos = self.pos - ((self.bit_count as usize + 7) >> 3);
+        if let Some(chunk) = self.buf.get(byte_pos..byte_pos + 8) {
+            let mut word = [0u8; 8];
+            word.copy_from_slice(chunk);
+            let shift = self.bit_count.wrapping_neg() & 7;
+            self.bit_val = u64::from_le_bytes(word) >> shift;
+            self.bit_count = 64 - shift;
+            self.pos = byte_pos + 8;
+        } else {
+            self.fill_tail();
         }
-        let b = self.buf[self.pos];
-        self.pos += 1;
-        Ok(b)
     }
 
+    #[cold]
     #[inline(never)]
-    fn fill(&mut self, n: u32) -> Result<(), BinaryError> {
-        while n > self.bit_count && self.pos + 8 <= self.buf.len() {
-            let mut word = [0u8; 8];
-            word.copy_from_slice(&self.buf[self.pos..self.pos + 8]);
-            let w = u64::from_le_bytes(word);
-            let free = (64 - self.bit_count) >> 3;
-            let bits = free * 8;
-            self.bit_val |= (w & BIT_MASKS[bits as usize]) << self.bit_count;
-            self.pos += free as usize;
-            self.bit_count += bits;
-        }
-        while n > self.bit_count {
-            if self.pos < self.buf.len() {
-                self.bit_val |= u64::from(self.buf[self.pos]) << self.bit_count;
-                self.pos += 1;
-                self.bit_count += 8;
-            } else {
-                return Err(BinaryError::BufferRead(format!(
-                    "insufficient buffer: need {n} bits at pos {}, size {}",
-                    self.pos,
-                    self.buf.len()
-                )));
-            }
-        }
-        Ok(())
-    }
-
-    #[inline(never)]
-    fn fill_peek(&mut self, n: u32) {
-        while n > self.bit_count && self.pos + 8 <= self.buf.len() {
-            let mut word = [0u8; 8];
-            word.copy_from_slice(&self.buf[self.pos..self.pos + 8]);
-            let w = u64::from_le_bytes(word);
-            let free = (64 - self.bit_count) >> 3;
-            let bits = free * 8;
-            self.bit_val |= (w & BIT_MASKS[bits as usize]) << self.bit_count;
-            self.pos += free as usize;
-            self.bit_count += bits;
-        }
-        while n > self.bit_count && self.pos < self.buf.len() {
+    pub(crate) fn fill_tail(&mut self) {
+        while self.bit_count <= 56 && self.pos < self.buf.len() {
             self.bit_val |= u64::from(self.buf[self.pos]) << self.bit_count;
             self.pos += 1;
             self.bit_count += 8;
@@ -133,26 +154,38 @@ impl<'a> BitReader<'a> {
         self.bit_count = 0;
     }
 
+    #[inline]
+    pub(crate) fn read_bits_known(&mut self, n: u32) -> Result<u32, BinaryError> {
+        debug_assert!(n <= 32);
+        if n > self.bit_count {
+            self.refill_fast();
+            if n > self.bit_count {
+                return Err(err_insufficient_bits(n, self.pos, self.buf.len()));
+            }
+        }
+        let x = (self.bit_val & ((1u64 << n) - 1)) as u32;
+        self.bit_val >>= n;
+        self.bit_count -= n;
+        Ok(x)
+    }
+
     /// Reads `n` (`0..=32`) bits in LSB-first order.
     #[inline]
     pub fn read_bits(&mut self, n: u32) -> Result<u32, BinaryError> {
         if n > 32 {
-            return Err(BinaryError::InvalidBitWidth(n));
+            return Err(err_invalid_width(n));
         }
-        if n > self.bit_count {
-            self.fill(n)?;
-        }
-        let x = (self.bit_val & BIT_MASKS[n as usize]) as u32;
-        self.bit_val = self.bit_val.checked_shr(n).unwrap_or(0);
-        self.bit_count -= n;
-        Ok(x)
+        self.read_bits_known(n)
     }
 
     /// Reads 1 bit and interprets it as a boolean.
     #[inline]
     pub fn read_boolean(&mut self) -> Result<bool, BinaryError> {
         if self.bit_count == 0 {
-            self.fill(1)?;
+            self.refill_fast();
+            if self.bit_count == 0 {
+                return Err(err_insufficient_bits(1, self.pos, self.buf.len()));
+            }
         }
         let bit = (self.bit_val & 1) != 0;
         self.bit_val >>= 1;
@@ -163,13 +196,16 @@ impl<'a> BitReader<'a> {
     /// Reads one logical byte from the current bit position.
     #[inline]
     pub fn read_byte(&mut self) -> Result<u8, BinaryError> {
-        if self.bit_count & 7 == 0 {
-            if self.bit_count != 0 {
-                self.realign();
+        if self.bit_count < 8 {
+            self.refill_fast();
+            if self.bit_count < 8 {
+                return Err(err_insufficient_bits(8, self.pos, self.buf.len()));
             }
-            return self.next_byte();
         }
-        Ok(self.read_bits(8)? as u8)
+        let b = (self.bit_val & 0xFF) as u8;
+        self.bit_val >>= 8;
+        self.bit_count -= 8;
+        Ok(b)
     }
 
     /// Reads `dst.len()` logical bytes into `dst`.
@@ -179,23 +215,9 @@ impl<'a> BitReader<'a> {
             return Ok(());
         }
 
-        if self.bit_count & 7 == 0 {
-            if self.bit_count != 0 {
-                self.realign();
-            }
-            let end = self
-                .pos
-                .checked_add(n)
-                .filter(|&e| e <= self.buf.len())
-                .ok_or_else(|| {
-                    BinaryError::BufferRead(format!(
-                        "insufficient buffer: need {n} bytes at pos {}, size {}",
-                        self.pos,
-                        self.buf.len()
-                    ))
-                })?;
-            dst.copy_from_slice(&self.buf[self.pos..end]);
-            self.pos = end;
+        if self.is_byte_aligned() {
+            let (start, end) = self.read_aligned_range(n)?;
+            dst.copy_from_slice(&self.buf[start..end]);
             return Ok(());
         }
 
@@ -260,22 +282,8 @@ impl<'a> BitReader<'a> {
             return Ok(());
         }
 
-        if self.bit_count & 7 == 0 {
-            if self.bit_count != 0 {
-                self.realign();
-            }
-            let end = self
-                .pos
-                .checked_add(n)
-                .filter(|&e| e <= self.buf.len())
-                .ok_or_else(|| {
-                    BinaryError::BufferRead(format!(
-                        "insufficient buffer: need {n} bytes at pos {}, size {}",
-                        self.pos,
-                        self.buf.len()
-                    ))
-                })?;
-            self.pos = end;
+        if self.is_byte_aligned() {
+            let _ = self.read_aligned_range(n)?;
             return Ok(());
         }
 
@@ -333,21 +341,82 @@ impl<'a> BitReader<'a> {
     }
 
     /// Reads a little-endian unsigned 32-bit integer.
+    #[inline]
     pub fn read_le_uint32(&mut self) -> Result<u32, BinaryError> {
-        let mut buf = [0u8; 4];
-        self.read_bytes_into(&mut buf)?;
-        Ok(u32::from_le_bytes(buf))
+        self.read_bits_known(32)
     }
 
     /// Reads a little-endian unsigned 64-bit integer.
+    #[inline]
     pub fn read_le_uint64(&mut self) -> Result<u64, BinaryError> {
-        let mut buf = [0u8; 8];
-        self.read_bytes_into(&mut buf)?;
-        Ok(u64::from_le_bytes(buf))
+        if self.rem_bits() < 64 {
+            return Err(err_insufficient_bytes(8, self.position(), self.buf.len()));
+        }
+        let lo = u64::from(self.read_bits_known(32)?);
+        let hi = u64::from(self.read_bits_known(32)?);
+        Ok(lo | (hi << 32))
     }
 
     /// Reads an unsigned 32-bit protobuf-style varint with Valve's 5-byte / 32-bit wrap semantics.
+    #[inline]
     pub fn read_varuint32(&mut self) -> Result<u32, BinaryError> {
+        if self.bit_count < 8 {
+            self.refill_fast();
+            if self.bit_count < 8 {
+                return Err(err_insufficient_bits(8, self.pos, self.buf.len()));
+            }
+        }
+        let v = self.bit_val;
+        let b0 = (v & 0xFF) as u32;
+        if b0 < 0x80 {
+            self.bit_val = v >> 8;
+            self.bit_count -= 8;
+            return Ok(b0);
+        }
+        self.read_varuint32_multi()
+    }
+
+    #[inline(never)]
+    fn read_varuint32_multi(&mut self) -> Result<u32, BinaryError> {
+        if self.bit_count < 40 {
+            self.refill_fast();
+            if self.bit_count < 40 {
+                return self.read_varuint32_slow();
+            }
+        }
+        let v = self.bit_val;
+        let mut x = (v as u32) & 0x7F;
+        let b1 = ((v >> 8) & 0xFF) as u32;
+        x |= (b1 & 0x7F) << 7;
+        if b1 < 0x80 {
+            self.bit_val = v >> 16;
+            self.bit_count -= 16;
+            return Ok(x);
+        }
+        let b2 = ((v >> 16) & 0xFF) as u32;
+        x |= (b2 & 0x7F) << 14;
+        if b2 < 0x80 {
+            self.bit_val = v >> 24;
+            self.bit_count -= 24;
+            return Ok(x);
+        }
+        let b3 = ((v >> 24) & 0xFF) as u32;
+        x |= (b3 & 0x7F) << 21;
+        if b3 < 0x80 {
+            self.bit_val = v >> 32;
+            self.bit_count -= 32;
+            return Ok(x);
+        }
+        let b4 = ((v >> 32) & 0xFF) as u32;
+        x |= (b4 & 0x7F).wrapping_shl(28);
+        self.bit_val = v >> 40;
+        self.bit_count -= 40;
+        Ok(x)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn read_varuint32_slow(&mut self) -> Result<u32, BinaryError> {
         let mut x: u32 = 0;
         let mut s: u32 = 0;
         loop {
@@ -361,6 +430,7 @@ impl<'a> BitReader<'a> {
     }
 
     /// Reads a signed 32-bit zigzag-encoded varint.
+    #[inline]
     pub fn read_varint32(&mut self) -> Result<i32, BinaryError> {
         let ux = self.read_varuint32()?;
         Ok(((ux >> 1) as i32) ^ -((ux & 1) as i32))
@@ -374,18 +444,14 @@ impl<'a> BitReader<'a> {
             let b = u64::from(self.read_byte()?);
             if b < 0x80 {
                 if i == 9 && b > 1 {
-                    return Err(BinaryError::VarintOverflow(
-                        "varuint64 overflows uint64".to_string(),
-                    ));
+                    return Err(err_varint64_overflow());
                 }
                 return Ok(x | (b << s));
             }
             x |= (b & 0x7F) << s;
             s += 7;
         }
-        Err(BinaryError::VarintOverflow(
-            "varuint64 overflows uint64".to_string(),
-        ))
+        Err(err_varint64_overflow())
     }
 
     /// Reads a signed 64-bit zigzag-encoded varint.
@@ -398,11 +464,80 @@ impl<'a> BitReader<'a> {
     /// Reads Source 2's `UBitVar` unsigned integer encoding.
     #[inline]
     pub fn read_ubit_var(&mut self) -> Result<u32, BinaryError> {
-        let mut ret = self.read_bits(6)?;
+        if self.bit_count < 14 {
+            self.refill_fast();
+            if self.bit_count < 14 {
+                return self.read_ubit_var_slow();
+            }
+        }
+        let v = self.bit_val;
+        let ret = (v as u32) & 0x3F;
+        let (val, consumed) = match ret & 0x30 {
+            0x00 => (ret, 6),
+            0x10 => ((ret & 0x0F) | ((((v >> 6) as u32) & 0xF) << 4), 10),
+            0x20 => ((ret & 0x0F) | ((((v >> 6) as u32) & 0xFF) << 4), 14),
+            _ => return self.read_ubit_var_34(),
+        };
+        self.bit_val = v >> consumed;
+        self.bit_count -= consumed;
+        Ok(val)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn read_ubit_var_34(&mut self) -> Result<u32, BinaryError> {
+        if self.bit_count < 34 {
+            self.refill_fast();
+            if self.bit_count < 34 {
+                return self.read_ubit_var_slow();
+            }
+        }
+        let v = self.bit_val;
+        let val = ((v as u32) & 0x0F) | ((((v >> 6) as u32) & 0x0FFF_FFFF) << 4);
+        self.bit_val = v >> 34;
+        self.bit_count -= 34;
+        Ok(val)
+    }
+
+    #[inline]
+    pub(crate) fn read_entity_header(&mut self) -> Result<(u32, u32), BinaryError> {
+        if self.bit_count < 16 {
+            self.refill_fast();
+        }
+        if self.bit_count >= 16 {
+            let v = self.bit_val;
+            let ret = (v as u32) & 0x3F;
+            let (offset, off_bits) = match ret & 0x30 {
+                0x00 => (ret, 6),
+                0x10 => ((ret & 0x0F) | ((((v >> 6) as u32) & 0xF) << 4), 10),
+                0x20 => ((ret & 0x0F) | ((((v >> 6) as u32) & 0xFF) << 4), 14),
+                _ => return self.read_entity_header_slow(),
+            };
+            let cmd = ((v >> off_bits) as u32) & 0x3;
+            let total = off_bits + 2;
+            self.bit_val = v >> total;
+            self.bit_count -= total;
+            return Ok((offset, cmd));
+        }
+        self.read_entity_header_slow()
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn read_entity_header_slow(&mut self) -> Result<(u32, u32), BinaryError> {
+        let offset = self.read_ubit_var()?;
+        let cmd = self.read_bits_known(2)?;
+        Ok((offset, cmd))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn read_ubit_var_slow(&mut self) -> Result<u32, BinaryError> {
+        let mut ret = self.read_bits_known(6)?;
         match ret & 0x30 {
-            0x10 => ret = (ret & 0x0F) | (self.read_bits(4)? << 4),
-            0x20 => ret = (ret & 0x0F) | (self.read_bits(8)? << 4),
-            0x30 => ret = (ret & 0x0F) | (self.read_bits(28)? << 4),
+            0x10 => ret = (ret & 0x0F) | (self.read_bits_known(4)? << 4),
+            0x20 => ret = (ret & 0x0F) | (self.read_bits_known(8)? << 4),
+            0x30 => ret = (ret & 0x0F) | (self.read_bits_known(28)? << 4),
             _ => {}
         }
         Ok(ret)
@@ -411,22 +546,64 @@ impl<'a> BitReader<'a> {
     /// Reads Source 2's field-path variable-width integer encoding.
     #[inline]
     pub fn read_ubit_var_fp(&mut self) -> Result<u32, BinaryError> {
+        if self.bit_count < 13 {
+            self.refill_fast();
+            if self.bit_count < 13 {
+                return self.read_ubit_var_fp_slow();
+            }
+        }
+        let v = self.bit_val;
+        let (val, consumed) = match v.trailing_zeros() {
+            0 => (((v >> 1) as u32) & 0x3, 3),
+            1 => (((v >> 2) as u32) & 0xF, 6),
+            2 => (((v >> 3) as u32) & 0x3FF, 13),
+            _ => return self.read_ubit_var_fp_wide(),
+        };
+        self.bit_val = v >> consumed;
+        self.bit_count -= consumed;
+        Ok(val)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn read_ubit_var_fp_wide(&mut self) -> Result<u32, BinaryError> {
+        if self.bit_count < 35 {
+            self.refill_fast();
+            if self.bit_count < 35 {
+                return self.read_ubit_var_fp_slow();
+            }
+        }
+        let v = self.bit_val;
+        let (val, consumed) = if v.trailing_zeros() == 3 {
+            (((v >> 4) as u32) & 0x1_FFFF, 21)
+        } else {
+            (((v >> 4) as u32) & 0x7FFF_FFFF, 35)
+        };
+        self.bit_val = v >> consumed;
+        self.bit_count -= consumed;
+        Ok(val)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn read_ubit_var_fp_slow(&mut self) -> Result<u32, BinaryError> {
         if self.read_boolean()? {
-            return self.read_bits(2);
+            return self.read_bits_known(2);
         }
         if self.read_boolean()? {
-            return self.read_bits(4);
+            return self.read_bits_known(4);
         }
         if self.read_boolean()? {
-            return self.read_bits(10);
+            return self.read_bits_known(10);
         }
         if self.read_boolean()? {
-            return self.read_bits(17);
+            return self.read_bits_known(17);
         }
-        self.read_bits(31)
+        self.read_bits_known(31)
     }
 
     /// Reads a little-endian IEEE 754 single-precision float.
+    #[inline]
     pub fn read_float(&mut self) -> Result<f32, BinaryError> {
         Ok(f32::from_bits(self.read_le_uint32()?))
     }
@@ -508,24 +685,27 @@ impl<'a> BitReader<'a> {
     #[inline]
     pub fn peek_bits(&mut self, n: u32) -> Result<u32, BinaryError> {
         if n > 32 {
-            return Err(BinaryError::InvalidBitWidth(n));
+            return Err(err_invalid_width(n));
         }
         if n > self.bit_count {
-            self.fill(n)?;
+            self.refill_fast();
+            if n > self.bit_count {
+                return Err(err_insufficient_bits(n, self.pos, self.buf.len()));
+            }
         }
-        Ok((self.bit_val & BIT_MASKS[n as usize]) as u32)
+        Ok((self.bit_val & ((1u64 << n) - 1)) as u32)
     }
 
     /// Returns the next `n` (`0..=32`) bits without consuming them, zero-padding past EOF.
     #[inline]
     pub fn peek_bits_padded(&mut self, n: u32) -> Result<u32, BinaryError> {
         if n > 32 {
-            return Err(BinaryError::InvalidBitWidth(n));
+            return Err(err_invalid_width(n));
         }
         if n > self.bit_count {
-            self.fill_peek(n);
+            self.refill_fast();
         }
-        Ok((self.bit_val & BIT_MASKS[n as usize]) as u32)
+        Ok((self.bit_val & ((1u64 << n) - 1)) as u32)
     }
 
     /// Discards `n` bits already buffered in the bit cache.
@@ -838,5 +1018,160 @@ mod tests {
         skip64.skip_bits(64).unwrap();
         assert_eq!(skip64.position(), "8");
         assert_eq!(skip64.read_bits(8).unwrap(), 9);
+    }
+
+    #[test]
+    fn fast_and_tail_boundaries_match_across_lengths() {
+        for len in 0..=16usize {
+            let data: Vec<u8> = (0..len).map(|i| ((i * 53 + 7) & 0xFF) as u8).collect();
+            for start_bits in [0u32, 1, 5, 7, 8] {
+                if u64::from(start_bits) > (len as u64) * 8 {
+                    continue;
+                }
+                let mut r_byte = BitReader::new(&data);
+                if start_bits > 0 {
+                    r_byte.read_bits(start_bits).unwrap();
+                }
+                let (p, bv, bc) = r_byte.parts();
+                let mut r_bits = BitReader::from_parts(&data, p, bv, bc);
+                while r_bits.rem_bits() >= 8 {
+                    assert_eq!(
+                        r_byte.read_byte().unwrap(),
+                        r_bits.read_bits(8).unwrap() as u8
+                    );
+                }
+                assert!(matches!(
+                    r_byte.read_byte(),
+                    Err(BinaryError::BufferRead(_))
+                ));
+
+                let mut r_u32 = BitReader::new(&data);
+                if start_bits > 0 {
+                    r_u32.read_bits(start_bits).unwrap();
+                }
+                if r_u32.rem_bits() >= 32 {
+                    let expected_u32 = u32::from_le_bytes(
+                        r_u32.clone().read_bytes(4).unwrap().try_into().unwrap(),
+                    );
+                    assert_eq!(r_u32.read_le_uint32().unwrap(), expected_u32);
+                } else {
+                    assert!(matches!(
+                        r_u32.read_le_uint32(),
+                        Err(BinaryError::BufferRead(_))
+                    ));
+                }
+
+                let mut r_u64 = BitReader::new(&data);
+                if start_bits > 0 {
+                    r_u64.read_bits(start_bits).unwrap();
+                }
+                let rem_before = r_u64.rem_bits();
+                if rem_before >= 64 {
+                    let expected_u64 = u64::from_le_bytes(
+                        r_u64.clone().read_bytes(8).unwrap().try_into().unwrap(),
+                    );
+                    assert_eq!(r_u64.read_le_uint64().unwrap(), expected_u64);
+                } else {
+                    assert!(matches!(
+                        r_u64.read_le_uint64(),
+                        Err(BinaryError::BufferRead(_))
+                    ));
+                    assert_eq!(r_u64.rem_bits(), rem_before);
+                }
+            }
+        }
+
+        // Varint, ubit_var, and ubit_var_fp across 1..=8 byte buffers near EOF.
+        let mut r_var = BitReader::new(&[0x03, 0x81, 0x02, 0x80, 0x80, 0x80, 0x80, 0x01]);
+        assert_eq!(r_var.read_varuint32().unwrap(), 3);
+        assert_eq!(r_var.read_varuint32().unwrap(), 1 | (2 << 7));
+        assert_eq!(r_var.read_varuint32().unwrap(), 1 << 28);
+        assert_eq!(r_var.rem_bits(), 0);
+
+        let mut r_var_tail = BitReader::new(&[0x81, 0x02]);
+        assert_eq!(r_var_tail.read_varuint32().unwrap(), 1 | (2 << 7));
+        assert_eq!(r_var_tail.rem_bits(), 0);
+
+        let mut r_trunc = BitReader::new(&[0x81]);
+        assert!(matches!(
+            r_trunc.read_varuint32(),
+            Err(BinaryError::BufferRead(_))
+        ));
+
+        // Unaligned ubit_var_fp across all 5 tiers inside a >8-byte buffer (fast path)
+        // and inside short buffers (slow path).
+        let fp_bits = format!(
+            "1 110 010101 0011000000000 00011{} 00001{}",
+            "0".repeat(16),
+            "0".repeat(30)
+        );
+        let fp_bytes = reader_from_bits(&fp_bits);
+        let mut r_fp = BitReader::new(&fp_bytes);
+        assert!(r_fp.read_boolean().unwrap()); // unalign to bit 1
+        assert_eq!(r_fp.read_ubit_var_fp().unwrap(), 1);
+        assert_eq!(r_fp.read_ubit_var_fp().unwrap(), 10);
+        assert_eq!(r_fp.read_ubit_var_fp().unwrap(), 1);
+        assert_eq!(r_fp.read_ubit_var_fp().unwrap(), 1);
+        assert_eq!(r_fp.read_ubit_var_fp().unwrap(), 1);
+
+        let mut r_uv = BitReader::new(&[0x05]);
+        assert_eq!(r_uv.read_ubit_var().unwrap(), 5);
+        assert_eq!(r_uv.rem_bits(), 2);
+    }
+
+    #[test]
+    fn lazy_refill_and_entity_header_boundaries() {
+        // Multi-byte varuint32 across unaligned + padded buffers and empty/truncated errors.
+        for val in [
+            0u32,
+            1,
+            127,
+            128,
+            16_383,
+            16_384,
+            1 << 21,
+            1 << 28,
+            u32::MAX,
+        ] {
+            let encoded = pack_varuint32(val);
+            let mut padded = encoded.clone();
+            padded.extend([0u8; 16]);
+            assert_eq!(BitReader::new(&encoded).read_varuint32().unwrap(), val);
+            assert_eq!(BitReader::new(&padded).read_varuint32().unwrap(), val);
+        }
+        assert!(matches!(
+            BitReader::new(&[]).read_varuint32(),
+            Err(BinaryError::BufferRead(_))
+        ));
+
+        // Fused read_entity_header across 6/10/14/34-bit offsets and short/unaligned/truncated buffers.
+        let mut hdr_bits = String::new();
+        hdr_bits.push_str("101000 00"); // offset=5 (6b), cmd=0 (Update)
+        hdr_bits.push_str("100010 0100 10"); // offset=1|(2<<4)=33 (10b), cmd=1 (Leave)
+        hdr_bits.push_str("100001 11000000 01"); // offset=1|(3<<4)=49 (14b), cmd=2 (Create)
+        hdr_bits.push_str(&format!("100011 101{} 11", "0".repeat(25))); // offset=1|(5<<4)=81 (34b), cmd=3 (Delete)
+        let short = reader_from_bits(&hdr_bits);
+        let mut long = short.clone();
+        long.extend([0u8; 16]);
+
+        for buf in [&short, &long] {
+            let mut r = BitReader::new(buf);
+            assert_eq!(r.read_entity_header().unwrap(), (5, 0));
+            assert_eq!(r.read_entity_header().unwrap(), (33, 1));
+            assert_eq!(r.read_entity_header().unwrap(), (49, 2));
+            assert_eq!(r.read_entity_header().unwrap(), (81, 3));
+        }
+
+        // Truncated inside offset or command bits fails cleanly.
+        assert!(matches!(
+            BitReader::new(&[0x15]).read_entity_header(),
+            Err(BinaryError::BufferRead(_))
+        ));
+        let mut r_trunc_cmd = BitReader::new(&[0x0A]); // 0 + 000101 + 0 (7 bits left after 1 bit)
+        assert!(!r_trunc_cmd.read_boolean().unwrap());
+        assert!(matches!(
+            r_trunc_cmd.read_entity_header(),
+            Err(BinaryError::BufferRead(_))
+        ));
     }
 }

@@ -18,7 +18,7 @@ class CombatLogProcessor
 
 Parses and dispatches combat log entries.
 
-Source: [src/gem/combat/log.py:349](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/combat/log.py#L349)
+Source: [src/gem/combat/log.py:363](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/combat/log.py#L363)
 
 #### Methods
 
@@ -28,7 +28,7 @@ Signature: `def CombatLogProcessor.on_combat_log_entry(self, handler: CombatLogH
 
 Register a handler to receive decoded CombatLogEntry objects.
 
-Source: [src/gem/combat/log.py:359](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/combat/log.py#L359)
+Source: [src/gem/combat/log.py:373](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/combat/log.py#L373)
 
 ##### `process_rune_pickup`
 
@@ -36,7 +36,7 @@ Signature: `def CombatLogProcessor.process_rune_pickup(self, player_slot: int, r
 
 Emit a PICKUP_RUNE CombatLogEntry from a CDOTAUserMsg_ChatEvent.
 
-Source: [src/gem/combat/log.py:367](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/combat/log.py#L367)
+Source: [src/gem/combat/log.py:381](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/combat/log.py#L381)
 
 ##### `process_s1_event`
 
@@ -44,7 +44,7 @@ Signature: `def CombatLogProcessor.process_s1_event(self, game_event: Any, name_
 
 Parse a ``dota_combatlog`` S1 game event and emit a CombatLogEntry.
 
-Source: [src/gem/combat/log.py:394](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/combat/log.py#L394)
+Source: [src/gem/combat/log.py:408](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/combat/log.py#L408)
 
 ##### `process_s2_bulk`
 
@@ -52,7 +52,7 @@ Signature: `def CombatLogProcessor.process_s2_bulk(self, msg: Any, name_table: A
 
 Parse a CDOTAUserMsg_CombatLogBulkData and emit CombatLogEntry per entry.
 
-Source: [src/gem/combat/log.py:465](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/combat/log.py#L465)
+Source: [src/gem/combat/log.py:479](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/combat/log.py#L479)
 
 ##### `process_s2_entry`
 
@@ -60,7 +60,7 @@ Signature: `def CombatLogProcessor.process_s2_entry(self, msg: Any, name_table: 
 
 Parse a CMsgDOTACombatLogEntry and emit a CombatLogEntry.
 
-Source: [src/gem/combat/log.py:482](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/combat/log.py#L482)
+Source: [src/gem/combat/log.py:496](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/combat/log.py#L496)
 
 ## `gem.combat.log.CombatLogEntry`
 
@@ -72,7 +72,7 @@ class CombatLogEntry
 
 One decoded combat log entry.
 
-Source: [src/gem/combat/log.py:152](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/combat/log.py#L152)
+Source: [src/gem/combat/log.py:153](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/combat/log.py#L153)
 
 #### Dataclass fields
 
@@ -117,6 +117,7 @@ Source: [src/gem/combat/log.py:152](https://github.com/whanyu1212/gem-dota/blob/
 | `target_is_hero_present` | `bool` | `False` |
 | `attacker_is_illusion_present` | `bool` | `False` |
 | `target_is_illusion_present` | `bool` | `False` |
+| `assist_players` | `tuple[int, ...]` | `()` |
 
 #### Methods
 
@@ -126,4 +127,4 @@ Signature: `def CombatLogEntry.visible_to(self, team: int) -> bool | None`
 
 Return this event's S2 visibility flag for a playing team.
 
-Source: [src/gem/combat/log.py:269](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/combat/log.py#L269)
+Source: [src/gem/combat/log.py:273](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/combat/log.py#L273)

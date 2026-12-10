@@ -1,7 +1,8 @@
 # Architecture
 
-`gem` reads the `.dem` with Rust in a single pass. Python assembles the
-native records into structured objects and provides analysis and exports.
+`gem` runs replay decoding, collectors, and post-parse assembly in Rust. PyO3
+materializes the structured Python `ParsedMatch`, and Python handles columnar
+DataFrames, Parquet/JSON export, and post-parse analysis.
 
 ## Pipeline
 
@@ -47,7 +48,7 @@ assembly.
 
   <div class="arch-flow-node arch-flow--assemble">
     <span class="arch-flow-title">Assembly</span>
-    <span class="arch-flow-desc">Combat aggregation → typed result assembly</span>
+    <span class="arch-flow-desc">Rust post-parse pipeline → PyO3 model materialization</span>
   </div>
 
   <div class="arch-flow-arrow" aria-hidden="true">↓</div>
@@ -61,8 +62,11 @@ assembly.
 
 ## Layers at a glance
 
-The decoding, state, and collector paths are relative to `crates/gem-core/src/`.
-The assembly and output paths are relative to `src/gem/`.
+The decoding, state, collector, and post-parse paths are relative to
+`crates/gem-core/src/`. PyO3 materialization lives in `crates/gem-py/src/`,
+and the model, export, and optional analysis paths live in `src/gem/`.
+(Python `combat/aggregator.py` and `results/assembly.py` remain for
+`ReplayParser` custom-callback workflows.)
 
 <div class="arch-layers">
 
@@ -119,9 +123,9 @@ The assembly and output paths are relative to `src/gem/`.
   <div class="arch-layer arch-layer--assemble">
     <span class="arch-layer-label">Assembly</span>
     <div class="arch-layer-modules">
-      <span class="arch-badge">combat/aggregator.py</span>
-      <span class="arch-badge">results/assembly.py</span>
-      <span class="arch-badge">extractors/fights.py</span>
+      <span class="arch-badge">post_parse/mod.rs</span>
+      <span class="arch-badge">assembled_bridge.rs</span>
+      <span class="arch-badge">results/_native_parse.py</span>
     </div>
   </div>
 

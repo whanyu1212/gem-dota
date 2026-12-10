@@ -4,6 +4,7 @@ use std::collections::btree_map::Entry;
 use std::ops::Range;
 use std::sync::Arc;
 
+use crate::collectors::visibility::CanonicalHeroes;
 use crate::replay::EntityReplayState;
 
 use super::{ENTITY_NAMES, PlayerIdentity, PlayerRecords, SnapshotReader};
@@ -70,6 +71,7 @@ impl TickStart {
         &mut self,
         state: EntityReplayState<'_>,
         identity: &PlayerIdentity,
+        canonical: &CanonicalHeroes,
         reader: &mut SnapshotReader,
         game_ended: bool,
         records: &mut PlayerRecords,
@@ -92,12 +94,12 @@ impl TickStart {
         self.lane_closed |= time.is_some_and(|s| s > LANE_WINDOW_S);
         let schema = manager.schema();
         let names = state.string_tables.by_name(ENTITY_NAMES);
-        for (player, hero) in identity.selected(manager) {
+        for (player, hero) in identity.selected(manager, canonical) {
             let position = reader.position(schema, hero);
             let team = reader.team(schema, hero);
-            let total_earned_xp = identity
-                .team_data(manager, team)
-                .and_then(|data| reader.total_earned_xp(schema, data, identity.team_slot(player)));
+            let total_earned_xp = identity.team_data(manager, team).and_then(|data| {
+                reader.total_earned_xp(schema, data, identity.team_slot(canonical, player))
+            });
             let (x, y) = position.unzip();
             let interval = IntervalSample {
                 tick: state.tick,
