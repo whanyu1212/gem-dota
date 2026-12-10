@@ -2315,6 +2315,20 @@ class CMsgSteamLearnAbilitySkill(_message.Message):
     is_using_dota_plus: bool
     def __init__(self, ability_id: _Optional[int] = ..., skilled_abilities: _Optional[_Iterable[int]] = ..., game_time: _Optional[float] = ..., is_using_dota_plus: bool = ...) -> None: ...
 
+class CMsgSteamLearnTalentSkill(_message.Message):
+    __slots__ = ("talent_id", "skilled_talents", "skilled_abilities", "game_time", "is_using_dota_plus")
+    TALENT_ID_FIELD_NUMBER: _ClassVar[int]
+    SKILLED_TALENTS_FIELD_NUMBER: _ClassVar[int]
+    SKILLED_ABILITIES_FIELD_NUMBER: _ClassVar[int]
+    GAME_TIME_FIELD_NUMBER: _ClassVar[int]
+    IS_USING_DOTA_PLUS_FIELD_NUMBER: _ClassVar[int]
+    talent_id: int
+    skilled_talents: _containers.RepeatedScalarFieldContainer[int]
+    skilled_abilities: _containers.RepeatedScalarFieldContainer[int]
+    game_time: float
+    is_using_dota_plus: bool
+    def __init__(self, talent_id: _Optional[int] = ..., skilled_talents: _Optional[_Iterable[int]] = ..., skilled_abilities: _Optional[_Iterable[int]] = ..., game_time: _Optional[float] = ..., is_using_dota_plus: bool = ...) -> None: ...
+
 class CMsgSteamLearnWardPlacement(_message.Message):
     __slots__ = ("ward_loc", "existing_ward_locs", "team")
     class Location(_message.Message):
