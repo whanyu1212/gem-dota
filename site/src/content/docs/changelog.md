@@ -8,6 +8,41 @@ This page is a curated narrative summary of the parser, validation, and site cha
 
 It is intentionally short-range. The full per-release SemVer history lives in the canonical [CHANGELOG.md](https://github.com/whanyu1212/gem-dota/blob/main/CHANGELOG.md).
 
+## December 2026 — Core decode & FieldState optimizations (v0.17.1)
+
+Four `gem-core` Rust engine optimization passes (#396–#399) tighten the inner
+bit-reader, field-path, wire-slicing, `FieldState`, and collector hot paths
+with `#![forbid(unsafe_code)]` and exact byte-identical output parity:
+
+- **Entity-collector hot paths** (#396): serializer-indexed dispatch tables,
+  64-bit `FieldPath` update signature prefilters, deduplicated canonical-hero
+  state, direct `EntityNames` table caching, and lazy post-horn team
+  materialization.
+- **Core decode hot loop** (#397): single-load 57–64-bit `BitReader` refill,
+  10-bit `FieldPath` Huffman prefix table, compact 8-byte `HotField` schema
+  tables with inline `HotCodec` decoding, and reusable `InnerMessageBuffer`
+  slab unpacking.
+- **Register-local field-path loop and zero-copy wire slicing** (#398): lazy
+  `BitReader` refills, 16 inlined real-world `FieldPath` opcodes, zero-copy
+  `CDemoPacket`/`CDemoFullPacket`/`CsvcMsgPacketEntities`/`CnetMsgTick` wire
+  slicers with `prost` fallback, and batched `AnglePitchYaw` decoding.
+- **`FieldState` layout and update signatures** (#399): depth-1–3 specialized
+  `FieldState::set`/`set_hot` with compact 16-byte `HotValue` writes, O(1)
+  `updated_paths` swaps without baseline copies, and single-register `path_sig`
+  prefiltering.
+
+Across the 63-match (`5.86 GiB`) GCE `c3-standard-8` corpus, `gem-core-minimal`
+improved **1.47×** (`78.39 s → 53.46 s`, `112.2 MiB/s` — ahead of `manta` at
+`59.12 s`), `gem-core-full` improved **1.77×** (`118.14 s → 66.82 s`,
+`89.7 MiB/s`), single-worker `gem.parse()` improved **1.64×**
+(`139.53 s → 85.22 s`, `70.4 MiB/s`, `1.33 s` median — ahead of warm
+`odota/parser` single-worker CLI/HTTP), 8-worker `gem.parse_many()` reached
+`183.2 MiB/s` (`32.73 s`, **1.35×**), and 8-worker
+`gem.parse_many_to_parquet()` reached **234.3 MiB/s** (`147.7 matches/min`,
+`25.59 s` total, **1.52×**).
+
+See [Parser Performance](./deep-dives/parser-performance.md).
+
 ## December 2026 — Rust post-parse, columnar Parquet, and assists log (v0.17.0)
 
 Four optimization passes cut both parse and export overhead across the full

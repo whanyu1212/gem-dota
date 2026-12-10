@@ -7,9 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Across the 63-match (`5.86 GiB`) GCE `c3-standard-8` cross-parser corpus (`9f4c509b` vs `v0.17.0` `f29cb650`), the four `gem-core` optimization passes below (#396–#399) cut single-worker `gem-core-minimal` by **31.8%** (`78.39 s → 53.46 s`, **1.47×**, `112.2 MiB/s` — ahead of `manta` at `59.12 s`), `gem-core-full` by **43.4%** (`118.14 s → 66.82 s`, **1.77×**, `89.7 MiB/s`), `gem.parse()` by **38.9%** (`139.53 s → 85.22 s`, **1.64×**, `70.4 MiB/s` — ahead of warm `odota/parser` single-worker CLI/HTTP at `120.26`/`130.41 s`), 8-worker `gem.parse_many()` by **26.1%** (`44.27 s → 32.73 s`, **1.35×**, `183.2 MiB/s`), and 8-worker `gem.parse_many_to_parquet()` by **34.1%** (`38.83 s → 25.59 s`, **1.52×**, `234.3 MiB/s`, `147.7 matches/min`).
+## [0.17.1] - 2026-12-10
+
+Core Rust engine performance release. Across the 63-match (`5.86 GiB`) GCE `c3-standard-8` cross-parser corpus (`9f4c509b` vs `v0.17.0` `f29cb650`), the four `gem-core` optimization passes below (#396–#399) cut single-worker `gem-core-minimal` by **31.8%** (`78.39 s → 53.46 s`, **1.47×**, `112.2 MiB/s` — ahead of `manta` at `59.12 s`), `gem-core-full` by **43.4%** (`118.14 s → 66.82 s`, **1.77×**, `89.7 MiB/s`), `gem.parse()` by **38.9%** (`139.53 s → 85.22 s`, **1.64×**, `70.4 MiB/s` — ahead of warm `odota/parser` single-worker CLI/HTTP at `120.26`/`130.41 s`), 8-worker `gem.parse_many()` by **26.1%** (`44.27 s → 32.73 s`, **1.35×**, `183.2 MiB/s`), and 8-worker `gem.parse_many_to_parquet()` by **34.1%** (`38.83 s → 25.59 s`, **1.52×**, `234.3 MiB/s`, `147.7 matches/min`). No public API or schema changes; `schema_version` remains `4` with byte-identical output parity.
 
 ### Changed
+
+- Updated Dota 2 protobuf definitions (`proto-upstream.lock.json`, `dota_gcmessages_server_pb2`, and generated proto-field reference docs) to `SteamTracking/Protobufs@9c04e168fd09` (#393).
 
 - Optimized `gem-core` `FieldState` storage, access paths, and collector update signatures (depth-1–3 specialized `FieldState::set`/`set_hot` with compact `HotValue` scalar writes and in-place same-variant slot overwrites, non-ping-ponging `FieldReader` `updated_paths` swap without baseline copies, serializer-sized initial root capacity, 3-component `FieldPath` signature hashing with single-register `path_sig` prefiltering, and exact 6-leaf `TeamPaths` counter matching) while preserving `#![forbid(unsafe_code)]`, public APIs, and exact output parity.
 - Reduced `gem-core` outer/inner wire copying and field-path decoding overhead (`BitReader` lazy-refill fast paths and fused entity-header reads, register-local `FieldPath` Huffman loop with 16 inlined real-world opcodes, zero-copy `CDemoPacket`/`CDemoFullPacket`/`CsvcMsgPacketEntities`/`CnetMsgTick` wire slicers with `prost` fallback, zero-memset reusable slab/frame buffers with aligned inner-message borrowing, `SerializerId` `GameRules` lookup, depth-3 `FieldReader` fast paths, and batched `AnglePitchYaw` decoding) without altering `FieldState` layout or output parity.
@@ -2835,7 +2839,8 @@ combat-log layers. The supported top-level API (`gem.parse`, `gem.ParsedMatch`,
 - CLI and example scripts, including HTML match report.
 - Validation, fuzzing, and parser robustness foundations.
 
-[Unreleased]: https://github.com/whanyu1212/gem-dota/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/whanyu1212/gem-dota/compare/v0.17.1...HEAD
+[0.17.1]: https://github.com/whanyu1212/gem-dota/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/whanyu1212/gem-dota/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/whanyu1212/gem-dota/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/whanyu1212/gem-dota/compare/v0.14.0...v0.15.0
