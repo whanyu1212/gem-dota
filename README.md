@@ -205,9 +205,9 @@ keeping at most one replay active per worker.
 
 Across a 63-match (`5.86 GiB`) corpus on GCE `c3-standard-8` (8 vCPUs):
 
-- Single-worker `gem.parse()`: **139.53 s** (`43.0 MiB/s`, `2.21 s` median per match, `433.4 MiB` peak RSS — **2.13×** faster with **53.9%** lower RSS than v0.16)
-- 8-worker `gem.parse_many()`: **44.27 s** (`135.5 MiB/s`, `85.4 matches/min` — **2.44×** faster than v0.16)
-- 8-worker `gem.parse_many_to_parquet()`: **38.83 s** (`154.4 MiB/s`, `97.3 matches/min`; 4-worker `44.95 s` is **5.09×** faster than v0.16's `228.80 s`)
+- Single-worker `gem.parse()`: **85.22 s** (`70.4 MiB/s`, `1.33 s` median per match, `434.2 MiB` peak RSS — **1.64×** faster than v0.17.0 and **3.49×** faster than v0.16)
+- 8-worker `gem.parse_many()`: **32.73 s** (`183.2 MiB/s`, `115.5 matches/min` — **1.35×** faster than v0.17.0 and **3.30×** faster than v0.16)
+- 8-worker `gem.parse_many_to_parquet()`: **25.59 s** (`234.3 MiB/s`, `147.7 matches/min`; 4-worker `30.76 s` is **7.44×** faster than v0.16's `228.80 s`)
 
 See [Parser Performance](https://whanyu1212.github.io/gem-dota/deep-dives/parser-performance)
 for the full GCE cross-parser study (`gem`, `source2-demo`, `manta`, `clarity`,

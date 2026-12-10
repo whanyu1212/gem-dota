@@ -4,7 +4,7 @@ Runtime builds, dependencies, replay duration, patch, entity volume, and enabled
 extractors all affect parse time. This page records measured results and their
 limits; historical optimization measurements are preserved below.
 
-## Post-v0.17.0 GCE cross-parser & throughput benchmark
+## v0.17.1 GCE cross-parser & throughput benchmark
 
 Measured on an ephemeral GCE `c3-standard-8` VM (`us-central1-a`, 8 vCPUs,
 Intel Xeon Platinum 8481C @ 2.70 GHz, 32 GiB RAM,
@@ -18,14 +18,14 @@ The progression contrasts the pre-optimization `0.16.x` baseline (`802ba5d4`),
 the `0.17.0` release tree (`f29cb650`: collector dispatch masks, Rust
 `gem-core::post_parse` + direct PyO3 entry materialization, subprocess worker
 pools for `parse_many_to_parquet()`, and columnar DataFrame builders with
-streaming PyArrow Parquet export), and `main` (`9f4c509b`, PRs #396–#399:
+streaming PyArrow Parquet export), and the `0.17.1` release tree (`9f4c509b`, PRs #396–#399:
 entity-collector hot paths, single-load `BitReader` + 10-bit `FieldPath` Huffman
 table + `HotField`/`HotCodec` decode loop, register-local field-path loop +
 zero-copy wire slicing, and `FieldState` layout/access optimization).
 
 ### 63-match corpus progression (`5.86 GiB`, `6,288,175,942` bytes)
 
-| Workload | `802ba5d4` (0.16.x) | `f29cb650` (0.17.0) | `9f4c509b` (`main`) | vs 0.17.0 (Δ Wall) | vs 0.16.x | Throughput | Peak RSS (MiB) |
+| Workload | `802ba5d4` (0.16.x) | `f29cb650` (0.17.0) | `9f4c509b` (0.17.1) | vs 0.17.0 (Δ Wall) | vs 0.16.x | Throughput | Peak RSS (MiB) |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | `gem-core-minimal-1w` | 79.52 s | 78.39 s | **53.46 s** | **1.47×** (−31.8%) | **1.49×** | **112.2 MiB/s** (70.7 m/m) | **122.3** |
 | `gem-core-full-1w` | 195.26 s | 118.14 s | **66.82 s** | **1.77×** (−43.4%) | **2.92×** | **89.7 MiB/s** (56.6 m/m) | 228.0 |
