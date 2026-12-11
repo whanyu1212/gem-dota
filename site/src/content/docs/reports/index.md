@@ -21,11 +21,10 @@ Where each part of the report went:
 | Smoke Operations | [How often did a smoke lead to a kill?](../cookbook/smoke-to-kill.md) |
 | Buybacks | [Did buybacks save the fight or the base — or end in a dieback?](../cookbook/buybacks.md) |
 | Draft | [Which draft phase carried the lanes in Captains Mode?](../cookbook/draft.md) |
+| Purchases and neutral items | [Did power-spike items convert into won fights and objectives?](../cookbook/power-spikes.md) |
 
-Purchases and neutral items don't have a recipe yet. Until they do,
-the facts behind them are `ParsedPlayer.purchase_log` and
-`ParsedMatch.neutral_item_finds`. The scoreboard, the kill
-feed, the per-minute combat charts and the Movement tab were dropped.
+The scoreboard, the kill feed, the per-minute combat charts and the Movement
+tab were dropped.
 
 To keep generating the old report, pin the last release that has it:
 

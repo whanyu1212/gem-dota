@@ -54,6 +54,9 @@ describe("sidebar state", () => {
     expect(prevNext("/cookbook/lanes", recipes.groups).next?.link).toBe("/cookbook/draft");
     expect(prevNext("/cookbook/draft", recipes.groups).next?.link).toBe("/cookbook/runes");
     expect(groupOf("/cookbook/draft", recipes.groups)?.text).toBe("Vision, lanes and map");
+    expect(prevNext("/cookbook/core-farm", recipes.groups).next?.link).toBe("/cookbook/power-spikes");
+    expect(prevNext("/cookbook/power-spikes", recipes.groups).next?.link).toBe("/cookbook/wards");
+    expect(groupOf("/cookbook/power-spikes", recipes.groups)?.text).toBe("Economy and farming");
     expect(prevNext("/cookbook/proto-fields/demo", internals.groups)).toEqual({});
   });
 });
