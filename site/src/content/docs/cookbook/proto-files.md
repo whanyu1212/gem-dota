@@ -75,7 +75,7 @@ In the tables below:
 - **—**: not needed for replays.
 
 This split was measured by importing the used modules and listing what Python
-loaded, not by hand: 8 used and 16 loaded, 24 in total.
+loaded, not by hand: 9 used and 17 loaded, 26 in total.
 
 ### Replay container (1 file)
 
@@ -301,7 +301,9 @@ in the same replay). gem skips them.
 Most `UM_*` messages in `usermessages.proto` are client effects (particles,
 sounds, screen shake) that gem skips. The one message gem decodes is
 **`CUserMessageSayText2`** (`UM_SayText2`, 118), which carries Source 2
-in-game text chat (all-chat and team-chat lines) into `ParsedMatch.chat`.
+text chat into `ParsedMatch.chat` (both Python `_emit_say_text2()` and Rust
+`on_say_text()` record these entries with `channel="all"` rather than reading
+the message's `chat`/`textallchat` flags).
 
 ## `dota_shared_enums.proto`: the combat-log entry and Dota's shared vocabulary
 
@@ -446,15 +448,15 @@ management, and `base_gcmessages`) that gem never uses directly.
 
 ## Files loaded only as dependencies
 
-Importing the files above loads 24 generated modules in total, because proto files
-import each other:
+Importing the 9 files above loads 26 generated modules in total (9 used, 17 loaded
+as transitive dependencies), because proto files import each other:
 
 | Directly used | Modules loaded so far |
 |---|---:|
-| The seven in-game files (`demo` through `dota_usermessages`, plus `usermessages`) | 12 |
-| + `dota_gcmessages_common` | 16 |
-| + `dota_match_metadata` | 24 |
+| The seven in-game files (`demo` through `dota_usermessages`, plus `usermessages`) | 13 |
+| + `dota_gcmessages_common` | 18 |
+| + `dota_match_metadata` | 26 |
 
 `parser.py` also imports `network_connection_pb2` and `dota_commonmessages_pb2` by
-name, without using anything from them. Both are among the 11 above, imported by
+name, without using anything from them. Both are among the 13 above, imported by
 `networkbasetypes.proto` and `dota_usermessages.proto`.
