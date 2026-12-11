@@ -29,9 +29,13 @@ It does not change replay parsing or add extractor state.
 Samples before `ParsedMatch.game_start_tick` are excluded, so pre-horn movement
 does not become a farming segment.
 
-gem 0.13 removed the comparative "context" and tags that 0.12 attached to each
-segment. Join the facts you need yourself: `gem.region_of`, the wards, towers and
-Aegis events on `ParsedMatch`, and the players' positions.
+To add surrounding match context (regions, wards, towers, Aegis events), join the
+facts directly from `ParsedMatch` and `gem.region_of`.
+
+::: details Removed in v0.13
+gem 0.13 removed the comparative "context" and tags that v0.12 attached to each
+segment.
+:::
 
 ## Public API
 
@@ -163,11 +167,11 @@ Each `FarmingRoute` has one of three statuses:
 - `unavailable`: camp geometry or player position samples are unavailable.
 
 The corresponding `status_reasons` and per-segment `evidence_gaps` are public.
-The bundled catalog reports version `4`, 7.41 map geometry, and 7.41
-camp-family/topology annotations. Each zone is centred on its camp's
-`CDOTA_NeutralSpawner` entity, which sits at the same position in every 7.41
-fixture replay; neutral creeps spawn within about 100 units of it. Geometry and
-topology provenance remain separate fields.
+The bundled catalog reports version `5`, `7.42` map geometry and camp-family/topology
+annotations, and carries patch-tagged entries for both `7.41` and `7.42` (each replay
+uses only the camps its own spawners produced). Each zone is centred on its camp's
+`CDOTA_NeutralSpawner` entity; neutral creeps spawn within about 100 units of it.
+Geometry and topology provenance remain separate fields.
 
 ## DataFrames
 

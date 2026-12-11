@@ -4,9 +4,6 @@ This page records the reproducible regression corpus behind farming-route
 reconstruction. It asserts route, evidence-strength, phase and topology counts
 per fixture replay, and never labels a route as good, bad, safe, or forced.
 
-gem 0.12's comparative segment context and its tags were removed in 0.13, and
-with them this page's tag observations.
-
 ## Reproduce the corpus
 
 The committed summaries live in
@@ -78,10 +75,10 @@ A change to `FarmingRouteConfig` or the camp catalog should update the boundary
 tests, the corpus summaries and this page in the same pull request. Counts alone
 are not a reason to tune a threshold toward a preferred story.
 
-Camp ownership, lane affinity, and area are explicit 7.41 topology annotations.
-The zone centres are the 7.41 replays' camp spawner positions (catalog version
-4); the per-type radii are unchanged from the hand-drawn catalog. Geometry and
-topology versions stay separate fields.
+Camp ownership, lane affinity, and area are explicit topology annotations in the
+version 5 catalog (covering both 7.41 and 7.42 spawner layouts); the per-type radii
+are unchanged from the hand-drawn catalog. Geometry and topology versions stay
+separate fields.
 
 Future calibration should add real fixtures when they expose a new factual
 boundary or missing-data condition. Human-reviewed strategy labels may be

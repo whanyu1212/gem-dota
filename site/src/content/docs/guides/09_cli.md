@@ -9,7 +9,8 @@ It covers two workflows:
 
 ## Quick examples
 
-```bash
+::: code-group
+```bash [CLI]
 # Print a match summary
 python -m gem my_replay.dem
 
@@ -25,6 +26,22 @@ python -m gem batch replays/ --format parquet --output ./out --workers 4
 # Add the optional post-parse analysis tables
 python -m gem batch replays/ --output ./out --include analysis
 ```
+
+```python [Python API]
+import gem
+
+match = gem.parse("my_replay.dem")
+
+json_str = gem.parse_to_json("my_replay.dem", indent=2)
+
+gem.parse_to_parquet("my_replay.dem", output_dir="./out")
+
+results = gem.parse_many("replays/", workers=4)
+
+gem.parse_many_to_parquet("replays/", output_dir="./out", workers=4)
+combat = gem.read_parquet_table("./out", "combat_log")
+```
+:::
 
 ## `parse` - single replay
 
@@ -175,39 +192,19 @@ combat = gem.read_parquet_table("./out", "combat_log")
 summaries = gem.read_parquet_table("./out", "player_summary")
 ```
 
-::: info Removed in 0.10.0
-`batch --format dataframe` has been removed. It held every parsed match and every
-table in memory before writing. Use the default Parquet layout plus
-`gem.read_parquet_table()` instead.
-:::
-
 ::: warning Exit codes
 The `batch` command exits with code `0` even when some replays fail. It prints a summary
 table of failed replays to stderr, so check the output before treating the batch as
 complete.
 :::
 
-## `reports` (removed)
+::: details Removed CLI commands and options (v0.10–v0.14)
+- **`batch --format dataframe`** (removed in v0.10.0): held every parsed match and
+  every table in memory before writing. Use the default Parquet layout with
+  `gem.read_parquet_table()` instead.
+- **`python -m gem reports`** (removed in v0.14.0): removed with the HTML report. Its
+  views moved to [Recipes](../cookbook/questions.md); see
+  [Match Reports](../reports/index.md) for the mapping.
+:::
 
-`python -m gem reports` was removed in gem 0.14 with the HTML report, and now exits
-with a message pointing to the [Recipes](../cookbook/questions.md). See
-[Match Reports](../reports/index.md) for where each report view went.
-
-## Python API equivalents
-
-```python
-import gem
-
-match = gem.parse("my_replay.dem")
-
-json_str = gem.parse_to_json("my_replay.dem", indent=2)
-
-gem.parse_to_parquet("my_replay.dem", output_dir="./out")
-
-results = gem.parse_many("replays/", workers=4)
-
-gem.parse_many_to_parquet("replays/", output_dir="./out", workers=4)
-combat = gem.read_parquet_table("./out", "combat_log")
-```
-
-See the [API Reference](../reference/index.md) for full parameter documentation.
+See the [API Reference](../reference/index.md) for full Python parameter documentation.

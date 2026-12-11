@@ -1,15 +1,20 @@
-# Reading Entity State
+# Entity State
 
 Entities are the game objects inside a replay: heroes, towers, creeps, the game rules
-object, runes, wards. Their state changes every tick. This guide shows how to subscribe
-to entity events and read field values.
+object, runes, and wards. Their state changes every tick. This guide shows how to
+subscribe to entity events and read field values directly through `ReplayParser`.
+
+::: info Low-level Python API
+`ReplayParser` runs gem's pure-Python parser so Python callbacks can inspect live entity
+state. If you only need standard match data (positions, net worth, wards, fights,
+visibility), use `gem.parse()` instead — it runs in the bundled Rust engine and is
+orders of magnitude faster.
+:::
 
 For how entities are created, updated, and removed, and when your handler is called,
 see [How Entities Are Decoded, Part 5: Entity Lifecycle](../deep-dives/entity-lifecycle.md).
 For where entity parsing fits into the overall pipeline, see
 [How Proto Parsing Works](../cookbook/proto-parsing-pipeline.md).
-
----
 
 ## Subscribing to entity events
 
@@ -28,8 +33,6 @@ def on_entity(entity, op):
 parser.on_entity(on_entity)
 parser.parse()
 ```
-
----
 
 ## EntityOp flags
 
@@ -50,8 +53,6 @@ A deleted entity arrives with `LEFT | DELETED`. Entities in the replays gem was
 checked against never leave without being deleted.
 
 `EntityOp.has(other)` is equivalent to `bool(op & other)`.
-
----
 
 ## Reading field values
 
@@ -87,8 +88,6 @@ if entity.exists("m_iHealth"):
 To see everything an entity holds, `entity.to_map()` returns every stored value by
 the same names.
 
----
-
 ## Filtering by class name
 
 Most callbacks should filter by class name immediately — there are hundreds of entity
@@ -114,8 +113,6 @@ Common class name patterns:
 | `name == "CDOTA_BaseNPC_Tower"` | Towers |
 | `name == "CDOTA_NPC_Observer_Ward"` | Placed observer wards |
 | `name == "CDOTA_NPC_Observer_Ward_TrueSight"` | Placed sentry wards |
-
----
 
 ## Hero position example
 
@@ -144,8 +141,6 @@ def on_entity(entity, op):
         print(f"{entity.get_class_name()} at ({x:.0f}, {y:.0f})")
 ```
 
----
-
 ## Snapshot at a specific tick
 
 To inspect all entities at a fixed point in time, stop parsing at that tick and query
@@ -164,11 +159,9 @@ for entity in parser.entity_manager.all_active():
         print(f"{entity.get_class_name()}: {hp} HP")
 ```
 
----
-
 ## Useful entity classes and fields
 
-These names are checked against a full replay from game build 6808.
+These field names are checked against modern Source 2 replays.
 
 ### Hero entity (`CDOTA_Unit_Hero_*`)
 
@@ -220,8 +213,6 @@ One row per player, `m_vecDataTeam.0000` to `.0004`:
 
 For the in-game clock, use `match.game_clock` (or `parser.game_time_s` during a parse)
 rather than computing it from ticks: ticks keep running during pauses.
-
----
 
 ## gem implementation
 

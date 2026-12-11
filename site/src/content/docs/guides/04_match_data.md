@@ -1,9 +1,7 @@
 # Full Match Data
 
 `gem.parse()` returns a `ParsedMatch` object containing everything extracted from the
-replay. This guide walks through the fields.
-
----
+replay. This guide walks through its fields.
 
 ## Parsing a replay
 
@@ -17,30 +15,41 @@ match = gem.parse("my_replay.dem")
 Rust engine (`1.3 s` median wall time across a 63-match GCE `c3-standard-8`
 corpus, `70.4 MiB/s`; see
 [Parser Performance](../deep-dives/parser-performance.md)). Export the result with
-`gem.to_json()` for downstream JSON consumers or Parquet for tabular storage.
-
----
+`gem.to_json()` for downstream JSON consumers or `gem.to_parquet()` for tabular storage.
 
 ## Match-level fields
 
 ```python
-match.match_id             # int: Valve match ID
-match.duration             # int: in-game match length in seconds (as OpenDota reports it)
-match.duration_seconds     # float: raw recording span from the horn, incl. pauses and post-game
-match.duration_minutes     # float: convenience property over duration_seconds
-match.radiant_win          # bool | None
-match.game_mode            # int: game mode enum
-match.leagueid             # int: league ID (0 for non-league)
+match.match_id                  # int: Valve match ID
+match.duration                  # int: in-game match length in seconds (as OpenDota reports it)
+match.duration_seconds          # float: raw recording span from the horn, incl. pauses and post-game
+match.duration_minutes          # float: convenience property over duration_seconds
+match.pre_game_duration         # int: pre-horn strategy/picking span in seconds
+match.first_blood_time          # int: in-game seconds of first blood
+match.radiant_win               # bool | None
+match.radiant_score             # int: Radiant kill total
+match.dire_score                # int: Dire kill total
+match.game_mode                 # int: game mode enum
+match.leagueid                  # int: league ID (0 for non-league)
 
-match.game_start_tick      # int | None: tick when creeps spawned
-match.game_end_tick        # int: last tick observed by the parser (end of the recording)
-match.post_game_tick       # int | None: tick the Ancient fell (the match actually ended)
-match.game_clock           # GameClock | None: pause-aware tick <-> in-game time conversion
+match.game_start_tick           # int | None: tick when creeps spawned
+match.game_end_tick             # int: last tick observed by the parser (end of the recording)
+match.post_game_tick            # int | None: tick the Ancient fell (the match actually ended)
+match.game_clock                # GameClock | None: pause-aware tick <-> in-game time conversion
 
-match.radiant_gold_adv     # list[int]: per-minute Radiant gold advantage
-match.radiant_xp_adv       # list[int]: per-minute Radiant XP advantage
-match.hero_visibility_events  # list[HeroVisibilityEvent]: change-only hero visibility
+match.game_times_min            # list[int]: [0, 60, 120, ...] authoritative minute axis
+match.radiant_gold_adv          # list[int]: per-minute Radiant gold advantage
+match.radiant_xp_adv            # list[int]: per-minute Radiant XP advantage
+
+match.tower_status_radiant      # int: 11-bit Steam GC standing-tower mask (bit set = standing)
+match.tower_status_dire         # int
+match.barracks_status_radiant   # int: 6-bit Steam GC standing-barracks mask
+match.barracks_status_dire      # int
+
+match.hero_visibility_events    # list[HeroVisibilityEvent]: change-only hero visibility
 match.entity_visibility_events  # list[EntityVisibilityEvent]: networked Dota NPC visibility
+match.parse_error               # str | None: non-fatal truncation/parse note if incomplete
+match.truncated_at_tick         # int | None: tick where a truncated replay stopped
 ```
 
 ### In-game time vs replay ticks
@@ -120,8 +129,6 @@ match.dire_team_tag        # str: team tag
 # e.g. https://www.opendota.com/teams/8261500
 ```
 
----
-
 ## Players
 
 `match.players` is a list of 10 `ParsedPlayer` objects, one per player slot in Valve's
@@ -160,19 +167,17 @@ if axe:
     print(f"Axe: {axe.kills}/{axe.deaths}/{axe.assists}")
 ```
 
-Returns `None` if the hero was not in the match.  For the reverse lookup
+Returns `None` if the hero was not in the match. For the reverse lookup
 (display name → NPC name) without a match object, use
 `gem.constants.hero_npc_name()`:
 
 ```python
 from gem.constants import hero_npc_name
 
-hero_npc_name("Anti-Mage")   # → "npc_dota_hero_antimage"
+hero_npc_name("Anti-Mage")    # → "npc_dota_hero_antimage"
 hero_npc_name("Shadow Fiend") # → "npc_dota_hero_nevermore"
 hero_npc_name("unknown")      # → None
 ```
-
----
 
 ### Per-player aggregate stats
 
@@ -180,7 +185,9 @@ hero_npc_name("unknown")      # → None
 player.kills           # int: kills attributed (summons credited to owner)
 player.deaths          # int: deaths from any cause (hero, tower, creep, neutral)
 player.assists         # int
-
+player.kda             # float
+player.gold_per_min    # int: GPM
+player.xp_per_min      # int: XPM
 player.stuns_dealt     # float: total stun seconds dealt to enemy heroes
 
 # End-of-game scalars (simplest values; read these unless you need the curve)
@@ -189,6 +196,7 @@ player.gold            # int: unspent gold at game end
 player.gold_spent      # int: gold spent on items and consumables
 player.last_hits       # int: last-hit count at game end
 player.denies          # int: deny count at game end
+player.final_items     # list[str]: end-of-game inventory item keys
 
 # Permanent consumed-upgrade state from the embedded postgame summary.
 # None means that the summary was unavailable; 0 and 1 are exact values.
@@ -200,11 +208,11 @@ player.moonshard         # int | None
 # arrays can lag the exact game-end tick by up to ~59s, so prefer the scalars above
 # for terminal values and the arrays for curves.
 player.game_times_min                 # [0, 60, 120, ...]: authoritative game-time axis
-player.net_worth_t_min[-1]          # int: net worth at the last minute sample
-player.total_earned_gold_t_min[-1]  # int: cumulative gold at the last minute sample
-player.lh_t_min[-1]                 # int: last-hit count at the last minute sample
-player.dn_t_min[-1]                 # int: deny count at the last minute sample
-player.total_hero_damage_t_min[-1]  # int: cumulative hero damage (m_flHeroDamage counter)
+player.net_worth_t_min[-1]            # int: net worth at the last minute sample
+player.total_earned_gold_t_min[-1]    # int: cumulative gold at the last minute sample
+player.lh_t_min[-1]                   # int: last-hit count at the last minute sample
+player.dn_t_min[-1]                   # int: deny count at the last minute sample
+player.total_hero_damage_t_min[-1]    # int: cumulative hero damage (m_flHeroDamage counter)
 # Empty (`[]`) when the replay schema lacks the counter:
 player.tower_damage_t_min[-1] if player.tower_damage_t_min else 0   # cumulative tower damage
 player.camps_stacked_t_min[-1] if player.camps_stacked_t_min else 0 # cumulative camps stacked
@@ -250,8 +258,8 @@ player.lane_denies         # int: deny count at the 10-minute mark
 player.lane_total_gold     # int: cumulative total earned gold at the 10-minute mark
 player.lane_total_xp       # int: cumulative total earned XP at the 10-minute mark
 player.lane_efficiency_pct # int: floor(lane_total_gold / 4948 × 100); can exceed 100
-player.lane_gold_adv       # int | None: gold vs lane opponents at 10 min (None for jungle)
-player.lane_xp_adv         # int | None: XP vs lane opponents at 10 min (None for jungle)
+player.lane_gold_adv       # int | None: gold vs rank-paired lane opponent at 10 min
+player.lane_xp_adv         # int | None: XP vs rank-paired lane opponent at 10 min
 ```
 
 ### Gold ledger
@@ -281,21 +289,15 @@ The earned sources, including `summon_kill_gold`, sum to the player's total earn
 gold. `summon_kill_gold`, `midas_gold` (patch 7.42) and the two `experimental*`
 fields are `None` on a replay whose schema lacks them. `shared_gold` is already
 counted in the sources, and `spent_on_support` is already part of items and
-consumables. In DataFrames, pass `include="gold_ledger"` for the
+consumables. In DataFrames, pass `include=["gold_ledger"]` for the
 `player_gold_ledger` and `player_gold_ledger_minutes` tables.
-
-`lane_pos` counts one position sample per second up to game time 600 s, pre-horn
-included, in OpenDota map cells (world units / 128). `lane`, `lane_role` and `is_roaming`
-are computed from it as OpenDota computes them — see
-[Lane Classification](#lane-classification) below.
-
----
 
 ## Lane classification
 
-`lane_role` comes from each hero's `lane_pos` heatmap, as OpenDota computes it: each map
-cell belongs to a lane, and the most common lane wins. Roaming is a separate flag,
-`is_roaming`, not a role. See the [Laning guide](08_laning.md) for the details.
+`lane_pos` counts one position sample per second up to game time 600 s, pre-horn
+included, in OpenDota map cells (world units / 128). `lane_role` comes from each hero's
+`lane_pos` heatmap, as OpenDota computes it: each map cell belongs to a lane, and the
+most common lane wins. Roaming is a separate flag, `is_roaming`, not a role.
 
 | `lane_role` | Label | Description |
 |---|---|---|
@@ -306,10 +308,11 @@ cell belongs to a lane, and the most common lane wins. Roaming is a separate fla
 | 0 | Unknown | No position sample on the lane grid |
 
 ```python
+from gem.constants import hero_display
+
 LANE_NAMES = {1: "Safe", 2: "Mid", 3: "Off", 4: "Jungle", 0: "Unknown"}
 
 for player in match.players:
-    from gem.constants import hero_display
     print(
         f"{hero_display(player.hero_name):<20}"
         f"  lane: {LANE_NAMES[player.lane_role]:<8}"
@@ -319,10 +322,8 @@ for player in match.players:
 ```
 
 The safe/off assignment is team-aware: Radiant safe lane is the bottom-right of the map,
-Dire safe lane is the top-left.  See [Laning Analysis](08_laning.md) for a full explanation
-of the lane grid, the lane efficiency formula, and gold/XP advantage computation.
-
----
+Dire safe lane is the top-left. See [Laning Analysis](08_laning.md) for a full
+explanation of the lane grid, efficiency formula, and gold/XP advantage computation.
 
 ## Damage type breakdown
 
@@ -336,6 +337,8 @@ These are populated from the `damage_type` field on `DAMAGE` combat log entries.
 does not populate the type field.
 
 ```python
+from gem.constants import hero_display
+
 for player in match.players:
     d = player.damage_by_type
     total = sum(d.values())
@@ -347,7 +350,11 @@ for player in match.players:
               f"phys {phys_pct:.0f}%  mag {mag_pct:.0f}%  pure {pure_pct:.0f}%")
 ```
 
----
+## Combat log
+
+`match.combat_log` holds every raw normalized `CombatLogEntry` in chronological order
+(damage, deaths, heals, abilities, items, modifiers, gold/XP, runes, and buybacks).
+See [Combat Log](03_combat_log.md) for filtering and aggregation patterns.
 
 ## Draft
 
@@ -361,8 +368,6 @@ for event in match.draft:
 ```
 
 `DraftEvent` fields: `tick`, `slot_index`, `hero_id`, `hero_name`, `is_pick`, `team`.
-
----
 
 ## Wards
 
@@ -381,73 +386,74 @@ for ward in match.wards:
 `"sentry"`), `team`, `x`, `y`, `expires_tick` (or `None`), `killed_tick` (or `None`),
 `killer` (or `None`).
 
----
-
 ## Objectives
 
-### Tower kills
+`match.objectives` provides a single OpenDota-shaped chronological timeline of objective
+events, alongside typed per-category lists:
 
 ```python
-match.towers   # list[TowerKill]: tower kill events in chronological order
-# TowerKill fields: tick, team (losing team), killer (NPC name), tower_name
+match.towers          # list[TowerKill]: tick, team (losing team), killer, tower_name
+match.barracks        # list[BarracksKill]: tick, team (losing team), killer, barracks_name
+match.roshans         # list[RoshanKill]: tick, killer, kill_number, drops
+match.tormentors      # list[TormentorKill]: tick, killer, killer_player_id, kill_number, killer_team, drops
+match.shrines         # list[ShrineKill]: Shrine of Wisdom destruction events
+match.aegis_events    # list[AegisEvent]: tick, player_id, event_type ("pickup"/"stolen"/"denied")
+match.banner_plants   # list[BannerPlant]: Roshan's Banner plants with tick, team, planter, x, y
+match.courier_deaths  # list[CourierDeath]: combat-log DEATH events on couriers
 ```
 
-### Roshan kills
-
-```python
-match.roshans   # list[RoshanKill]: each Roshan kill event
-# RoshanKill fields: tick, killer (NPC name), kill_number, drops
-```
-
-### Tormentor kills
-
-```python
-match.tormentors   # list[TormentorKill]: each Tormentor kill event
-# TormentorKill fields: tick, killer (NPC name), killer_player_id, kill_number,
-# killer_team, drops
-```
-
-`drops` lists the items the Tormentor carried: an Aghanim's Shard on patch 7.41;
-since 7.42 a Greater Horn of Battle, plus an Aghanim's Shard from the second
+On `TormentorKill`, `drops` lists the items the Tormentor carried: an Aghanim's Shard on
+patch 7.41; since 7.42 a Greater Horn of Battle, plus an Aghanim's Shard from the second
 Tormentor on. On 7.42 the first Tormentor's chat event names no player, so its
 `killer_player_id` is `-1`, as in OpenDota, while `killer` names the last hitter.
 
-### Barracks
+## Runes and neutral camps
 
 ```python
-match.barracks   # list[BarracksKill]: barracks destruction events
-# BarracksKill fields: tick, team (losing team), killer (NPC name), barracks_name
+match.runes           # list[Rune]: spawned and picked-up runes with type, coordinates, and timing
+match.neutral_creeps  # list[NeutralCreep]: neutral creep lifecycles by camp spawner
+match.camp_stacks     # list[CampStack]: stacked camps with stacker, timing, and camp ID
 ```
 
----
-
-## Aegis events
+## Smokes, vision modifiers, and couriers
 
 ```python
-match.aegis_events   # list[AegisEvent]
-# AegisEvent fields: tick, player_id, event_type ("pickup"/"stolen"/"denied")
+match.smoke_events                    # list[SmokeEvent]: activations, grouped heroes, and per-member modifier lifecycles
+match.vision_modifiers                # list[VisionModifierEvent]: reveal-style modifier lifecycles
+match.vision_modifier_pairing_issues  # list[VisionModifierPairingIssue]: ambiguous/orphan modifier removals
+match.courier_snapshots               # list[CourierSnapshot]: sampled courier state and coordinates
 ```
-
----
 
 ## Chat
 
 ```python
-match.chat   # list[ChatEntry]
-# ChatEntry fields: tick, player_slot, channel, text
+match.chat   # list[ChatEntry]: tick, player_slot, channel, text
 ```
-
----
 
 ## Fights
 
 ```python
-match.fights   # list[Fight]
+match.fights               # list[Fight]: every fight gem detects, with spatial separation
+match.opendota_teamfights  # list[OpenDotaTeamfight]: OpenDota's 3+ death temporal windows
 ```
 
 See [Fight Detection](06_fights.md) for a full walkthrough.
 
----
+## Post-parse analysis
+
+`gem.analyze(match)` runs the four default post-parse analyses in one call and returns a
+`MatchAnalysis`:
+
+```python
+analysis = gem.analyze(match)
+
+analysis.farming_routes     # list[FarmingRoute]
+analysis.rosh_conversions   # list[RoshConversion]
+analysis.smoke_analyses     # list[SmokeAnalysis]
+analysis.fight_positioning  # list[FightPositioning]
+```
+
+See [Experimental Features](../experimental/index.md) for what each analysis records.
 
 ## Example: print a match summary
 
@@ -459,18 +465,26 @@ match = gem.parse("my_replay.dem")
 
 result = "Radiant" if match.radiant_win else "Dire"
 print(f"Winner: {result}")
-print(f"Duration: {match.duration_minutes:.1f} min")
+print(f"Duration: {match.duration / 60:.1f} min")
 print()
 
 for player in match.players:
     hero = hero_display(player.hero_name)
     team = "R" if player.team == 2 else "D"
-    nw = player.net_worth_t_min[-1] if player.net_worth_t_min else 0
     dmg = sum(player.damage.values())
     print(
         f"[{team}] {hero:<20}"
         f"  {player.kills}/{player.deaths}/{player.assists}"
-        f"  {nw:>7,} NW"
+        f"  {player.net_worth:>7,} NW"
         f"  {dmg:>8,} dmg"
     )
 ```
+
+## Related recipes
+
+See these fields combined in interactive recipes:
+[Wards and Vision](../cookbook/wards.md),
+[Objectives](../cookbook/objectives.md),
+[Runes](../cookbook/runes.md),
+[Camp Stacks](../cookbook/stacks.md), and
+[The Gold and XP Lead](../cookbook/lead.md).

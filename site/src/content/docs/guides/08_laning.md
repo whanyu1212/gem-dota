@@ -1,16 +1,14 @@
 # Laning Analysis
 
-The laning phase covers roughly the first ten minutes of a Dota 2 match — the period before
-heroes rotate and teamfights begin.  gem extracts two things from this window:
+The laning phase covers roughly the first ten minutes of a Dota 2 match — the period
+before heroes rotate and teamfights begin. gem extracts two things from this window:
 
-1. **Lane assignment** — which lane each hero was in (safe, mid, off, jungle), and whether
-   they roamed
+1. **Lane assignment** — which lane each hero was in (safe, mid, off, jungle), and
+   whether they roamed
 2. **Lane metrics** — how well each hero performed during those ten minutes
 
-Lane assignment matches OpenDota's `lane_pos`, `lane`, `lane_role` and `is_roaming`
+Lane assignment matches OpenDota's `lane_pos`, `lane`, `lane_role`, and `is_roaming`
 exactly on the local parity fixtures.
-
----
 
 ## How lanes are assigned
 
@@ -22,7 +20,9 @@ count too. Each sample is counted in an OpenDota **map cell**: world units divid
 128, rounded as OpenDota rounds. `lane_pos` nests the counts as `{x: {y: count}}`:
 
 ```python
-match = gem.parse("my_replay.dem")
+import gem
+
+match = gem.parse("replays/8974053011.dem")
 
 hero = match.players[1]  # pick any player
 print(hero.lane_pos)
@@ -74,25 +74,25 @@ under 45% of the counted samples. A roaming support still has a `lane_role`: the
 spent the most time in.
 
 ```python
+from gem.constants import hero_display
+
 LANE_NAMES = {1: "Safe", 2: "Mid", 3: "Off", 4: "Jungle", 0: "Unknown"}
 
 for p in match.players:
-    from gem.constants import hero_display
     roaming = " (roaming)" if p.is_roaming else ""
     print(f"{hero_display(p.hero_name):<22}  {LANE_NAMES[p.lane_role]}{roaming}")
 ```
 
 ### Placing cells on the map image
 
-Lane cells can be drawn over `assets/maps/Game_map_7.41.jpg`. A cell's world position is
-`cell * 128`. `gem.catalog.map.world_to_map_image` maps world coordinates onto the image
-through a window calibrated against building positions from a replay (`MAP_XMIN` … in
-`gem.catalog.map`). All six T1 towers, the outposts, both ancients and fountains,
-the twin gates, the Tormentor and the Roshan pit land on their structures, within about
-60 world units. OpenDota's lane grid also fits the 7.41 map: all 18 lane towers fall in
-their own lane.
-
----
+Lane cells can be drawn over `assets/maps/Game_map_7.41.jpg` or
+`assets/maps/Game_map_7.42.jpg` (both share the same framing). A cell's world position
+is `cell * 128`. `gem.catalog.map.world_to_map_image` maps world coordinates onto the
+image through a window calibrated against building positions from a replay (`MAP_XMIN` …
+in `gem.catalog.map`). All six T1 towers, the outposts, both ancients and fountains, the
+twin gates, the Tormentor, and the Roshan pit land on their structures within about 60
+world units. OpenDota's lane grid also fits the map: all 18 lane towers fall in their own
+lane.
 
 ## Lane metrics
 
@@ -110,15 +110,15 @@ p.lane_total_xp    # int: cumulative total earned XP at 10 min
 
 `lane_total_gold` and `lane_total_xp` use the **monotonically increasing** earned fields
 (`m_iTotalEarnedGold`, `m_iTotalEarnedXP`) from the `CDOTA_DataRadiant/Dire` entity, not
-the spendable cash balance.  This means items purchased before 10 minutes do not reduce
-the number — it reflects everything a hero ever gained, not what they have left.
+the spendable cash balance. Items purchased before 10 minutes do not reduce the number —
+it reflects everything a hero earned, not what they have unspent.
 
 ### Tier-1 metric: lane efficiency % (`lane_efficiency_pct`)
 
 Lane efficiency answers the question *"what fraction of the theoretically available passive
 gold did this hero capture?"*
 
-```
+```text
 lane_efficiency_pct = floor(lane_total_gold / 4948 × 100)
 ```
 
@@ -135,7 +135,7 @@ earn in 10 minutes by last-hitting every creep and picking up every passive gold
 | **Total** | | **4948** |
 
 The same denominator is used for all players regardless of role, so values are directly
-comparable across heroes and games.  Efficiency can exceed 100 % — a carry that gets kills
+comparable across heroes and games. Efficiency can exceed 100% — a carry that gets kills
 or picks up bounty runes will earn above baseline.
 
 ```python
@@ -150,36 +150,31 @@ for p in match.players:
 
 ### Tier-2 metric: lane advantage (`lane_gold_adv`, `lane_xp_adv`)
 
-Lane advantage answers the question *"how did this hero compare against their lane
-opponent(s)?"*
+Lane advantage compares each laner against their rank-paired counterpart on the opposing
+team with the **same `lane_role`** (`1` Safe, `2` Mid, or `3` Off):
 
+1. Within each `lane_role`, Radiant players and Dire players are each sorted by
+   `lane_total_gold` descending (so core pairs with core and support pairs with support).
+2. Each paired `(radiant, dire)` couple receives mirrored differences:
+
+```text
+radiant.lane_gold_adv = radiant.lane_total_gold − dire.lane_total_gold
+radiant.lane_xp_adv   = radiant.lane_total_xp   − dire.lane_total_xp
 ```
-lane_gold_adv = player.lane_total_gold − sum(opponent.lane_total_gold for opponent in same_role_enemies)
-lane_xp_adv   = player.lane_total_xp   − sum(opponent.lane_total_xp   for opponent in same_role_enemies)
-```
 
-Opponents are defined as players on the opposing team with the **same `lane_role`**.  In a
-standard 1v1 mid lane both midlaners get each other's values — their advantages are
-mirrors (one's gain is the other's loss).  In a 2v2 safe lane each player is compared
-against the combined gold of both opponents, so both players can end up negative if the
-opposing duo outfarmed them.
-
-Jungle (4) and unknown (0) players have `lane_gold_adv = None` and `lane_xp_adv = None`
-because they have no defined lane opponent.
+Jungle (`4`), unknown (`0`), and any unpaired extra player when one team sends more
+heroes to a role than the other have `lane_gold_adv = None` and `lane_xp_adv = None`.
 
 ```python
 for p in match.players:
     if p.lane_gold_adv is None:
         continue
-    sign = "+" if p.lane_gold_adv >= 0 else ""
     print(
         f"{hero_display(p.hero_name):<22}"
-        f"  gold adv {sign}{p.lane_gold_adv:>+6,}"
-        f"  xp adv {sign}{p.lane_xp_adv:>+6,}"
+        f"  gold adv {p.lane_gold_adv:>+7,}"
+        f"  xp adv {p.lane_xp_adv:>+7,}"
     )
 ```
-
----
 
 ## Putting it all together
 
@@ -187,13 +182,15 @@ for p in match.players:
 import gem
 from gem.constants import hero_display
 
-match = gem.parse("my_replay.dem")
+match = gem.parse("replays/8974053011.dem")
 
 LANE_NAMES = {1: "Safe", 2: "Mid", 3: "Off", 4: "Jungle", 0: "?"}
 
-print(f"{'Hero':<22} {'Team':<5} {'Lane':<8} {'LH':>4} {'DN':>4} "
-      f"{'Gold@10':>8} {'XP@10':>7} {'Eff%':>5} {'GoldAdv':>8} {'XPAdv':>7}")
-print("-" * 85)
+print(
+    f"{'Hero':<20} {'Team':<7} {'Lane':<6} {'LH':>4} {'DN':>4} "
+    f"{'Gold@10':>8} {'XP@10':>7} {'Eff%':>5} {'GoldAdv':>8} {'XPAdv':>7}"
+)
+print("-" * 83)
 
 for p in sorted(match.players, key=lambda x: (x.team, x.lane_role)):
     team = "Radiant" if p.team == 2 else "Dire"
@@ -201,7 +198,7 @@ for p in sorted(match.players, key=lambda x: (x.team, x.lane_role)):
     adv_g = f"{p.lane_gold_adv:+,}" if p.lane_gold_adv is not None else "—"
     adv_x = f"{p.lane_xp_adv:+,}"  if p.lane_xp_adv  is not None else "—"
     print(
-        f"{hero_display(p.hero_name):<22} {team:<7} {lane:<8}"
+        f"{hero_display(p.hero_name):<20} {team:<7} {lane:<6}"
         f" {p.lane_last_hits:>4} {p.lane_denies:>4}"
         f" {p.lane_total_gold:>8,} {p.lane_total_xp:>7,}"
         f" {p.lane_efficiency_pct:>4}%"
@@ -209,24 +206,22 @@ for p in sorted(match.players, key=lambda x: (x.team, x.lane_role)):
     )
 ```
 
-Example output (TI14 Grand Final Game 1):
+Output on match `8974053011` (MOUZ vs Natus Vincere):
 
+```text
+Hero                 Team    Lane     LH   DN  Gold@10   XP@10  Eff%  GoldAdv   XPAdv
+-----------------------------------------------------------------------------------
+Dazzle               Radiant Safe     11    2    1,927   1,938   38%     +336    -444
+Lifestealer          Radiant Safe     57    5    4,037   3,552   81%     -669    -520
+Ember Spirit         Radiant Mid      34    2    2,779   3,094   56%   -1,591  -2,267
+Bounty Hunter        Radiant Mid      12    0    1,816   1,761   36%        —       —
+Underlord            Radiant Off      48   10    3,250   3,440   65%   -1,634  -1,595
+Razor                Dire    Safe     64   14    4,706   4,072   95%     +669    +520
+Winter Wyvern        Dire    Safe      5    0    1,591   2,382   32%     -336    +444
+Huskar               Dire    Mid      82   18    4,370   5,361   88%   +1,591  +2,267
+Dark Seer            Dire    Off      83    5    4,884   5,035   98%   +1,634  +1,595
+Dark Willow          Dire    Off      10    0    2,138   2,404   43%        —       —
 ```
-Hero                   Team    Lane      LH   DN  Gold@10   XP@10  Eff% GoldAdv   XPAdv
----------------------  ------  --------  ---  --  -------  ------  ---- -------  ------
-Shadow Fiend           Radiant Mid        45   2    4,751   7,204   96%  +783    +1,290
-Sven                   Radiant Safe       38   1    3,920   5,120   79%  -360      -272
-Bane                   Radiant Safe        2   0    1,359   3,480   27%  -360      -272
-Slardar                Radiant Off        26   2    3,381   5,844   68%  -987    +1,012
-Shadow Demon           Radiant Off         1   0    1,660   3,480   33%  -987    +1,012
-Beastmaster            Dire    Mid        38   3    3,968   5,914   80%  -783    -1,290
-Gyrocopter             Dire    Safe       33   1    3,408   5,392   68%  ...
-Pugna                  Dire    Safe        8   0    2,228   4,848   45%  ...
-Pangolier              Dire    Off        44   3    4,368   6,856   88%  ...
-Ringmaster             Dire    Off         3   0    1,768   3,468   35%  ...
-```
-
----
 
 ## Calling `assign_lane` directly
 
@@ -243,3 +238,9 @@ print(result)  # LaneAssignment(lane=2, lane_role=2, is_roaming=False)
 
 See the [Lane Classifier API reference](../reference/extractors/lane.md) for the full
 function signature.
+
+## Recipe
+
+[How did each lane go?](../cookbook/lanes.md) compares the 6:00 and 10:00 readings with
+an interactive lane map, earned-gold source breakdowns, and rotations, with the full
+script to run on your own replays.
