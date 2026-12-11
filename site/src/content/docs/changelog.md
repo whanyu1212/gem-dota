@@ -8,6 +8,32 @@ This page is a curated narrative summary of the parser, validation, and site cha
 
 It is intentionally short-range. The full per-release SemVer history lives in the canonical [CHANGELOG.md](https://github.com/whanyu1212/gem-dota/blob/main/CHANGELOG.md).
 
+## December 2026 — Selective export, faster JSON, and API cleanup (v0.18.0)
+
+Three focused export and serialization passes (#403–#405) trim DataFrame,
+Parquet, and JSON overhead and retire deprecated or redundant APIs:
+
+- **Selective DataFrame & Parquet export** (#404): pass `tables=` to
+  `build_dataframes()`, `parse_to_dataframe()`, `to_parquet()`,
+  `parse_to_parquet()`, or `parse_many_to_parquet()` (or `--tables` on the CLI)
+  to skip unselected raw streams (`combat_log`, `entity_visibility`) and
+  analysis builders before extraction, cutting Parquet export time by ~60–87%.
+- **Faster, smaller write-only JSON** (#403, #405): direct dict builders and
+  cached field specs speed up `to_dict()` (~10×) and `to_json()` (~4.8×);
+  `include_combat_log=False` and `include_entity_visibility=False` (CLI
+  `--no-combat-log` / `--no-entity-visibility`) cut JSON payloads by ~90–95%;
+  internal `ParsedPlayer._ability_snapshots` is no longer serialized; and
+  `python -m gem parse --format json` now defaults to compact JSON (`--indent N`
+  to pretty-print).
+- **Removed APIs** (#403, #405): `gem.parse_many_to_dataframe()` (deprecated
+  since v0.10.0) and `gem.load_json()` / `gem.from_dict()` have been removed.
+  Use `gem.parse_many_to_parquet()` + `gem.read_parquet_table()` for batch
+  tabular output and `gem.parse()` directly on `.dem` files for `ParsedMatch`
+  objects.
+
+See [JSON Output](./guides/10_json_output.md), [CLI Reference](./guides/09_cli.md),
+and [DataFrames Reference](./reference/dataframes.md).
+
 ## December 2026 — Core decode & FieldState optimizations (v0.17.1)
 
 Four `gem-core` Rust engine optimization passes (#396–#399) tighten the inner
