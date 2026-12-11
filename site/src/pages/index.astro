@@ -33,7 +33,7 @@ const defaultInstall = INSTALL_OPTIONS[0];
 // The example prints the team Table 1 shows: players 0-4 are Radiant, 5-9 Dire.
 const slice = team === "radiant" ? "[:5]" : "[5:]";
 const example = `import gem
-from gem.constants import hero_display
+from gem.catalog import hero_display
 
 match = gem.parse("${match.match_id}.dem")
 for p in match.players${slice}:
