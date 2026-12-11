@@ -1,30 +1,39 @@
-# Writing Custom Extractors
+# Custom Extractors
 
-Built-in extractors cover common analysis needs, but `gem` is designed to be extensible.
-This guide shows how to attach your own extractor logic to parser callbacks and return
-custom analysis outputs.
+Built-in collectors cover common match analysis needs, and `gem` also lets you attach
+custom Python callbacks to `ReplayParser` when you need entity fields or events that
+`ParsedMatch` does not collect.
 
----
+::: info When to use a custom extractor
+`gem.parse()` runs decoding, collectors, and post-parse assembly in the bundled Rust
+engine (~1.3 s per replay). `ReplayParser` runs the pure-Python parser so your Python
+callbacks can inspect live entity state, which is significantly slower.
 
-## Extension model (high level)
+If what you need is already in `match.combat_log`, `match.players`, or another
+`ParsedMatch` field, post-process `gem.parse()` output directly. Write a custom
+extractor when you need raw entity fields, custom sampling intervals, or events that
+are not exposed on `ParsedMatch`.
+:::
 
-A custom extractor is usually a small stateful class with an `attach(parser)` method.
-Instantiate `gem.parser.ReplayParser` directly and register its callbacks in
-`attach`. Use `gem.parse()` for standard `ParsedMatch` results from the Rust
-engine.
+## Extension model
 
-Common hooks:
+A custom extractor is a small stateful class with an `attach(parser)` method.
+Instantiate `gem.parser.ReplayParser` directly and register its callbacks in `attach()`.
 
-- `parser.on_entity(handler)` — `(entity, op)` for entity lifecycle + field updates
+Available hooks:
+
+- `parser.on_entity(handler)` — `(entity, op)` for entity lifecycle and field updates
+- `parser.on_tick_start(handler)` — `(tick,)` at the start of each packet tick
 - `parser.on_game_event(name, handler)` — typed Source 1 game events
 - `parser.on_combat_log_entry(handler)` — normalized combat log entries
+- `parser.on_chat_message(handler)` — all-chat and team-chat messages
+- `parser.on_chat_event(handler)` — `CDOTAUserMsg_ChatEvent` user messages
 - `parser.on_neutral_item_found(handler)` — neutral item find user messages
 - `parser.on_game_start(handler)` — first game tick callback
 - `parser.on_game_end(handler)` — final tick callback
 
-There is no required abstract base class — just follow the convention used by built-in extractors.
-
----
+There is no required abstract base class — follow the `attach(parser)` convention used
+by the built-in Python extractors.
 
 ## Minimal extractor example
 
@@ -33,13 +42,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from gem.state.entities import EntityOp
 from gem.parser import ReplayParser
+from gem.state.entities import EntityOp
 
 
 @dataclass
 class HeroSpawnExtractor:
-    """Collect first-seen hero spawn ticks."""
+    """Collect first-seen hero entity indices."""
+
     spawns: list[tuple[int, str]] = field(default_factory=list)
 
     def attach(self, parser: ReplayParser) -> None:
@@ -53,8 +63,6 @@ class HeroSpawnExtractor:
             return
         self.spawns.append((entity.get_index(), cls))
 ```
-
----
 
 ## Attaching to the parser
 
@@ -77,29 +85,27 @@ collected state after `parse()`. If you want a fully-assembled `ParsedMatch` bac
 use the high-level `gem.parse("my_replay.dem")` instead.
 :::
 
----
-
 ## Pattern used by built-in extractors
 
-Built-in extractors follow the same `attach()` style: register parser hooks, collect state,
-then expose the result to the match assembly layer.
+Built-in Python extractors follow the same `attach()` style: register parser hooks,
+collect state, then expose the result for post-processing.
 
 Practical tips:
-- keep callback logic lightweight (hot path),
-- guard early (class-name checks, op checks),
-- store normalized values (ticks, ids, names) for easier post-processing.
 
----
+- keep callback logic lightweight (entity callbacks run on the hot path),
+- guard early with class-name and `EntityOp` bitmask checks,
+- store normalized values (ticks, IDs, NPC names) for easier post-processing.
 
 ## Debugging custom extractors
 
-If a field lookup returns missing values:
+If a field lookup returns `None`:
 
-1. confirm class name and operation (`CREATED`, `UPDATED`, etc.),
-2. inspect available fields on live entities,
-3. verify the replay patch/version (Valve schema fields can change names).
+1. confirm the class name and operation (`CREATED`, `UPDATED`, etc.),
+2. inspect available fields on a live entity with `entity.to_map()`,
+3. check the replay patch/version (Valve schema field names can change across patches).
 
 For lower-level mechanics, see:
+
 - [Entity State](02_entity_state.md)
 - [How Proto Parsing Works](../cookbook/proto-parsing-pipeline.md)
 - [Entities API Reference](../reference/entities.md)

@@ -1,4 +1,4 @@
-# Time-Series & DataFrames
+# Time Series and DataFrames
 
 gem samples entity state during parsing and assembles per-minute advantage curves,
 position logs, player snapshots, and event tables. This guide shows how to use those
@@ -121,9 +121,10 @@ joined = series.merge(summary[["match_id", "player_id", "lane_role"]], on=["matc
 
 The `hp`, `max_hp`, `mana` and `max_mana` columns are the hero entity's own state at
 each sample (`ParsedPlayer.hp_t`, `max_hp_t`, `mana_t`, `max_mana_t`, parallel to
-`times`). HP is `0` while the hero is dead. A match loaded from JSON written before
-these fields existed has no hero state, and the columns are missing values, not `0`. Samples are about one a second, so a burst
-of damage between two samples shows only as the drop between them.
+`times`). HP is `0` while the hero is dead; when a hero snapshot is unavailable at a
+sample tick, the nullable pandas columns carry missing values rather than `0`. Samples
+are about one a second, so a burst of damage between two samples shows only as the drop
+between them.
 
 ```python
 p = match.players[0]
@@ -228,3 +229,8 @@ minute boundaries; the dense `time_series()` output leaves that axis empty.
 For most analysis code, prefer `gem.parse()` or `gem.parse_to_dataframe()` and use the
 lower-level extractor only when you need a different sampling interval or custom parser
 callbacks.
+
+## Related recipes
+
+- [What moved the gold and XP lead?](../cookbook/lead.md) — interactive gold/XP lead chart paired with the gold ledger
+- [How fast did each core farm from 10 to 20 minutes?](../cookbook/core-farm.md) — minute curves joined with regions and neutral kills

@@ -4,7 +4,8 @@
 `gem.parse()` as strict, versioned JSON. Use JSON for API responses, web tools, archived
 snapshots, and downstream systems that do not use pandas.
 
-```python
+::: code-group
+```python [Python]
 import gem
 
 json_str = gem.parse_to_json("my_replay.dem")
@@ -14,13 +15,13 @@ json_str = gem.to_json(match, indent=2)
 data = gem.to_dict(match)  # the same match fields as a plain dict, without metadata
 ```
 
-From the CLI (compact by default; pass `--indent N` to pretty-print):
-
-```bash
+```bash [CLI]
+# Compact by default; pass --indent N to pretty-print
 python -m gem my_replay.dem --format json > match.json
 python -m gem my_replay.dem --format json --analysis --output match.json
 python -m gem my_replay.dem --format json --no-combat-log --no-entity-visibility --output summary.json
 ```
+:::
 
 ::: info Write-only interchange format
 JSON output is write-only (`gem.load_json()` and `gem.from_dict()` were removed in v0.18).
@@ -39,7 +40,8 @@ two top-level arrays account for ~90–95% of the JSON payload.
 When a consumer only needs match metadata, player summaries/curves, fights, objectives,
 wards, runes, and analysis results, omit the raw streams before serialization:
 
-```python
+::: code-group
+```python [Python]
 # Skip both raw streams (~90–95% smaller, ~10× faster to serialize):
 slim = gem.to_json(
     match,
@@ -55,12 +57,11 @@ slim = gem.parse_to_json(
 )
 ```
 
-From the CLI:
-
-```bash
+```bash [CLI]
 python -m gem parse my_replay.dem --format json \
     --no-combat-log --no-entity-visibility --output match_slim.json
 ```
+:::
 
 - Excluded streams are omitted as top-level keys (not written as `[]`), so consumers can
   tell the difference between an excluded stream and an empty match.

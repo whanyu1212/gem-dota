@@ -53,8 +53,8 @@ export const SECTIONS: Section[] = [
       {
         text: "Getting started",
         items: [
+          { text: "Overview", link: "/guides/" },
           { text: "Quickstart", link: "/guides/01_quickstart" },
-          { text: "Guides Overview", link: "/guides/" },
           { text: "Full Match Data", link: "/guides/04_match_data" },
           { text: "Time Series and DataFrames", link: "/guides/05_timeseries" },
         ],
@@ -88,9 +88,7 @@ export const SECTIONS: Section[] = [
         items: [
           { text: "Overview", link: "/experimental/" },
           { text: "Farming Patterns", link: "/experimental/farming-patterns" },
-          { text: "Farming Route Calibration", link: "/experimental/farming-patterns-calibration" },
           { text: "Roshan Conversion", link: "/experimental/rosh-conversion" },
-          { text: "Roshan Conversion Calibration", link: "/experimental/rosh-conversion-calibration" },
           { text: "Smoke Analysis", link: "/experimental/smoke-analysis" },
           { text: "Fight Positioning", link: "/experimental/fight-positioning" },
           { text: "Fight Timeline", link: "/experimental/fight-timeline" },

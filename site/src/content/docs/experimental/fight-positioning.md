@@ -56,9 +56,8 @@ out-of-window first-death tick is also rejected. The builder then uses an
 in-window `last_death_tick` with
 `engagement_start_source="last_death_fallback"`; if neither death tick is
 usable, it uses the nonnegative fight-window start with
-`engagement_start_source="fight_window_start_fallback"`. The report labels
-these degraded cases as death fallbacks instead of presenting them as exact
-first-death observations.
+`engagement_start_source="fight_window_start_fallback"`. Keeping the source field
+explicit ensures degraded cases are never mistaken for exact first-death observations.
 
 ## Sample freshness
 
@@ -113,7 +112,7 @@ Smoke and direct-target reveal context is reported only for bounded observed
 half-open intervals. Open, ambiguous, unresolved, or otherwise incomplete
 lifecycles become evidence-gap codes instead of active claims.
 
-## DataFrames and reports
+## DataFrames
 
 `gem.parse_to_dataframe(..., include=["analysis"])` and
 `gem.results.dataframes.build_dataframes(..., include=["analysis"])` include a

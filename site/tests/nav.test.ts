@@ -29,6 +29,8 @@ describe("sections", () => {
 describe("sidebar state", () => {
   it("highlights the page, or the nearest listed folder for an unlisted page", () => {
     expect(activeLink("/guides/09_cli", guide.groups)).toBe("/guides/09_cli");
+    expect(activeLink("/experimental/farming-patterns-calibration", guide.groups)).toBe("/experimental/");
+    expect(groupOf("/experimental/farming-patterns-calibration", guide.groups)?.text).toBe("Experimental");
     expect(activeLink("/cookbook/proto-fields/demo", internals.groups)).toBe("/cookbook/proto-fields/");
     expect(groupOf("/cookbook/proto-fields/demo", internals.groups)?.text).toBe("Protobuf");
   });
@@ -37,8 +39,10 @@ describe("sidebar state", () => {
     const { prev, next } = prevNext("/architecture", guide.groups);
     expect(prev?.link).toBe("/guides/10_json_output");
     expect(next?.link).toBe("/guides/02_entity_state");
-    expect(prevNext("/guides/01_quickstart", guide.groups).prev).toBeUndefined();
-    expect(prevNext("/guides/01_quickstart", guide.groups).next?.link).toBe("/guides/");
+    expect(prevNext("/guides/", guide.groups).prev).toBeUndefined();
+    expect(prevNext("/guides/", guide.groups).next?.link).toBe("/guides/01_quickstart");
+    expect(prevNext("/guides/01_quickstart", guide.groups).prev?.link).toBe("/guides/");
+    expect(prevNext("/guides/01_quickstart", guide.groups).next?.link).toBe("/guides/04_match_data");
     expect(prevNext("/guides/05_timeseries", guide.groups).next?.link).toBe("/guides/03_combat_log");
     expect(prevNext("/cookbook/proto-fields/demo", internals.groups)).toEqual({});
   });

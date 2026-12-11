@@ -114,7 +114,12 @@ and the model, export, and optional analysis paths live in `src/gem/`.
       <span class="arch-badge">collectors/players.rs</span>
       <span class="arch-badge">collectors/objectives.rs</span>
       <span class="arch-badge">collectors/wards.rs</span>
+      <span class="arch-badge">collectors/runes.rs</span>
+      <span class="arch-badge">collectors/neutral_camps.rs</span>
+      <span class="arch-badge">collectors/gold_ledger.rs</span>
       <span class="arch-badge">collectors/visibility.rs</span>
+      <span class="arch-badge">collectors/advantage.rs</span>
+      <span class="arch-badge">collectors/postgame.rs</span>
       <span class="arch-badge">collectors/courier.rs</span>
       <span class="arch-badge">collectors/draft.rs</span>
     </div>
@@ -189,14 +194,24 @@ a list of typed dataclasses — no raw dicts, no untyped payloads.
       <td>Ward placements with exact map coordinates</td>
     </tr>
     <tr>
-      <td><code>fights</code></td>
-      <td><code>list[Fight]</code></td>
-      <td>Detected fight windows with per-player damage, kills, and healing</td>
+      <td><code>runes</code></td>
+      <td><code>list[Rune]</code></td>
+      <td>Rune spawns and pickups with type, timing, and coordinates</td>
     </tr>
     <tr>
-      <td><code>smoke_events</code></td>
-      <td><code>list[SmokeEvent]</code></td>
-      <td>Smoke activations with grouped heroes and centroid position</td>
+      <td><code>neutral_creeps / camp_stacks</code></td>
+      <td><code>list[NeutralCreep / CampStack]</code></td>
+      <td>Neutral creep lifecycles and camp stack attributions</td>
+    </tr>
+    <tr>
+      <td><code>fights / opendota_teamfights</code></td>
+      <td><code>list[Fight / OpenDotaTeamfight]</code></td>
+      <td>Detected fight windows (gem spatial + OpenDota compatibility view)</td>
+    </tr>
+    <tr>
+      <td><code>smoke_events / vision_modifiers</code></td>
+      <td><code>list[SmokeEvent / VisionModifierEvent]</code></td>
+      <td>Smoke activations and reveal-style modifier lifecycles</td>
     </tr>
     <tr>
       <td><code>hero_visibility_events</code></td>
@@ -209,9 +224,14 @@ a list of typed dataclasses — no raw dicts, no untyped payloads.
       <td>Identity-safe visibility and lifecycle transitions for networked Dota NPCs</td>
     </tr>
     <tr>
-      <td><code>aegis_events</code></td>
-      <td><code>list[AegisEvent]</code></td>
-      <td>Aegis pickups, steals, and denies</td>
+      <td><code>aegis_events / banner_plants</code></td>
+      <td><code>list[AegisEvent / BannerPlant]</code></td>
+      <td>Aegis pickups/steals/denies and Roshan's Banner plants</td>
+    </tr>
+    <tr>
+      <td><code>neutral_item_finds</code></td>
+      <td><code>list[NeutralItemFoundEvent]</code></td>
+      <td>Neutral item finds from <code>DOTA_UM_FoundNeutralItem</code></td>
     </tr>
     <tr>
       <td><code>courier_snapshots</code></td>
@@ -222,6 +242,11 @@ a list of typed dataclasses — no raw dicts, no untyped payloads.
       <td><code>chat</code></td>
       <td><code>list[ChatEntry]</code></td>
       <td>All-chat and team-chat messages</td>
+    </tr>
+    <tr>
+      <td><code>game_clock</code></td>
+      <td><code>GameClock | None</code></td>
+      <td>Pause-aware conversion between replay ticks and in-game time</td>
     </tr>
     <tr>
       <td><code>radiant_gold_adv / radiant_xp_adv</code></td>
