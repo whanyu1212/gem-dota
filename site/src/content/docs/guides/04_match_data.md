@@ -196,7 +196,7 @@ player.gold            # int: unspent gold at game end
 player.gold_spent      # int: gold spent on items and consumables
 player.last_hits       # int: last-hit count at game end
 player.denies          # int: deny count at game end
-player.final_items     # list[str]: end-of-game inventory item keys
+player.final_items     # dict[int, str]: end-of-game inventory mapped by slot index (occupied slots only)
 
 # Permanent consumed-upgrade state from the embedded postgame summary.
 # None means that the summary was unavailable; 0 and 1 are exact values.
