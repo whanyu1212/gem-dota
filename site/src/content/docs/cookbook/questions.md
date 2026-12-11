@@ -48,6 +48,11 @@ pandas — with no hidden tags, scores, or verdicts.
     <span class="guide-card-title">How fast did each core farm from 10 to 20 minutes?</span>
     <span class="guide-card-desc">Joins minute curves, neutral deaths in <code>combat_log</code>, positions, and <code>gem.region_of()</code>.</span>
   </a>
+  <a class="guide-card" href="/cookbook/power-spikes">
+    <span class="guide-card-kicker guide-card-kicker--script">Script + DataFrame</span>
+    <span class="guide-card-title">Did power-spike items convert into won fights and objectives?</span>
+    <span class="guide-card-desc">Joins <code>player.purchase_log</code>, <code>match.fights</code>, structures/bosses, and <code>match.neutral_item_finds</code>.</span>
+  </a>
 </div>
 
 ## Vision, lanes and map

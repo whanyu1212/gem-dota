@@ -32,6 +32,7 @@ const RECIPES = [
   "/cookbook/roshan-next-fight",
   "/cookbook/buybacks",
   "/cookbook/core-farm",
+  "/cookbook/power-spikes",
   "/cookbook/smoke-to-kill",
   "/cookbook/fights",
   "/cookbook/objectives",
@@ -125,6 +126,7 @@ export const SECTIONS: Section[] = [
           { text: "The Gold and XP Lead", link: "/cookbook/lead" },
           { text: "Camp Stacks", link: "/cookbook/stacks" },
           { text: "Core Farm, 10 to 20 Minutes", link: "/cookbook/core-farm" },
+          { text: "Power-Spike Items & Neutrals", link: "/cookbook/power-spikes" },
         ],
       },
       {

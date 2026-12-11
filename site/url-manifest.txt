@@ -12,6 +12,7 @@
 /cookbook/lanes
 /cookbook/lead
 /cookbook/objectives
+/cookbook/power-spikes
 /cookbook/proto-fields/
 /cookbook/proto-fields/base-gcmessages
 /cookbook/proto-fields/c-peer2peer-netmessages

@@ -20,6 +20,7 @@ from gem.results.models import (
     GoldLedger,
     GoldLedgerSnapshot,
     HeroVisibilityEvent,
+    NeutralItemFoundEvent,
     ParsedMatch,
     ParsedPlayer,
     SmokeEvent,
@@ -54,6 +55,7 @@ runes = _recipe("runes")
 stacks = _recipe("stacks")
 buybacks = _recipe("buybacks")
 draft = _recipe("draft")
+power_spikes = _recipe("power_spikes")
 
 
 def _fight(first_death_tick: int, winner: str) -> Fight:
@@ -1559,3 +1561,138 @@ def test_draft_on_canonical_fixture(canonical_parsed_match: ParsedMatch) -> None
     assert len(bans) == 14
     assert sum(picks["phase"] == "close") == 2
     assert set(bans["team"]) == {"radiant", "dire"}
+
+
+def test_power_spikes_tracks_fight_conversion_pause_dedup_and_neutrals() -> None:
+    # Pause of 30 s (900 ticks) between purchase and fight should not count toward the 180 s window.
+    clock = GameClock(game_start_tick=0, pauses=[GamePause(start_tick=31_000, end_tick=31_900)])
+    # Purchase at tick 30_000 (1000 s). Fight starts at tick 35_400: 180 s raw, 150 s in-game.
+    fight_real = Fight(
+        start_tick=35_400,
+        end_tick=36_000,
+        first_death_tick=35_600,
+        last_death_tick=35_800,
+        deaths=1,
+        radiant_kills=1,
+        dire_kills=0,
+        winner="radiant",
+    )
+    # Earlier fight at tick 32_500 where only Axe's illusion took damage — must be skipped.
+    fight_illusion = Fight(
+        start_tick=32_500,
+        end_tick=32_800,
+        first_death_tick=32_600,
+        last_death_tick=32_600,
+        deaths=1,
+        radiant_kills=0,
+        dire_kills=1,
+        winner="dire",
+    )
+    match = ParsedMatch(
+        match_id=77,
+        game_clock=clock,
+        fights=[fight_illusion, fight_real],
+        towers=[TowerKill(tick=36_300, team=3, killer="npc_dota_hero_axe", tower_name="bad_t1")],
+        players=[
+            ParsedPlayer(
+                player_id=0,
+                team=2,
+                hero_name="npc_dota_hero_axe",
+                purchase_log=[
+                    CombatLogEntry(
+                        tick=30_000, log_type=CombatLogType.PURCHASE, value_name="item_blink"
+                    ),
+                    # Duplicate purchase must be ignored
+                    CombatLogEntry(
+                        tick=30_300, log_type=CombatLogType.PURCHASE, value_name="item_blink"
+                    ),
+                    # Consumed Scepter (Blessing) maps to "scepter"
+                    CombatLogEntry(
+                        tick=30_600,
+                        log_type=CombatLogType.PURCHASE,
+                        value_name="item_ultimate_scepter_2",
+                    ),
+                ],
+            ),
+        ],
+        combat_log=[
+            # Illusion of Axe in fight_illusion must not count as Axe participating
+            CombatLogEntry(
+                tick=32_550,
+                log_type=CombatLogType.DAMAGE,
+                attacker_name="npc_dota_hero_lina",
+                attacker_is_hero=True,
+                target_name="npc_dota_hero_axe",
+                target_is_hero=True,
+                target_is_illusion=True,
+                value=200,
+            ),
+            # Real Axe dealing damage in fight_real
+            CombatLogEntry(
+                tick=35_500,
+                log_type=CombatLogType.DAMAGE,
+                attacker_name="npc_dota_hero_axe",
+                attacker_is_hero=True,
+                target_name="npc_dota_hero_lina",
+                target_is_hero=True,
+                value=300,
+            ),
+        ],
+        neutral_item_finds=[
+            NeutralItemFoundEvent(
+                tick=18_000,
+                player_id=0,
+                item_ability_id=1717,
+                item_key="ash_legion_shield",
+                item_tier=0,
+                enhancement_key="enhancement_mystical",
+            ),
+        ],
+    )
+
+    spikes = power_spikes.spike_table(match)
+    neutrals = power_spikes.neutral_table(match)
+    assert list(spikes.columns) == power_spikes.SPIKE_COLUMNS
+    assert list(neutrals.columns) == power_spikes.NEUTRAL_COLUMNS
+    assert len(spikes) == 2
+
+    blink = spikes[spikes["item"] == "blink"].iloc[0]
+    assert int(blink["fight"]) == 2
+    assert int(blink["fight_delay_s"]) == 150
+    assert blink["fight_winner"] == "radiant"
+    assert bool(blink["won_fight"]) is True
+    assert blink["objective"] == "tower"
+
+    scepter = spikes[spikes["item"] == "scepter"].iloc[0]
+    assert int(scepter["fight"]) == 2
+    assert int(scepter["fight_delay_s"]) == 130
+
+    assert len(neutrals) == 1
+    assert int(neutrals.iloc[0]["tier"]) == 1
+    assert neutrals.iloc[0]["item"] == "ash_legion_shield"
+    assert neutrals.iloc[0]["enhancement"] == "mystical"
+
+    summary = power_spikes.summarize_spikes(spikes, neutrals)
+    assert "2 power-spike completions" in summary
+    assert "within 180 s" in summary
+    assert "Tier 1:  1 crafts" in summary
+    custom = power_spikes.summarize_spikes(
+        power_spikes.spike_table(match, window_s=60), neutrals, window_s=60
+    )
+    assert "within 60 s" in custom
+
+
+def test_power_spikes_main_exits_with_usage_when_given_no_paths() -> None:
+    with pytest.raises(SystemExit):
+        power_spikes.main([])
+
+
+@pytest.mark.integration
+def test_power_spikes_on_canonical_fixture(canonical_parsed_match: ParsedMatch) -> None:
+    spikes = power_spikes.spike_table(canonical_parsed_match)
+    neutrals = power_spikes.neutral_table(canonical_parsed_match)
+    assert list(spikes.columns) == power_spikes.SPIKE_COLUMNS
+    assert list(neutrals.columns) == power_spikes.NEUTRAL_COLUMNS
+    assert len(spikes) > 0
+    assert len(neutrals) > 0
+    assert set(spikes["item"]) <= set(power_spikes.SPIKE_ORDER)
