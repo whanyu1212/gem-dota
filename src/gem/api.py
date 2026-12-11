@@ -264,7 +264,12 @@ def parse_to_json(
     return to_json(match, analysis=analysis, indent=indent, sort_keys=sort_keys)
 
 
-def parse_to_dataframe(path: str | Path, *, include: Iterable[str] = ()) -> dict[str, pd.DataFrame]:
+def parse_to_dataframe(
+    path: str | Path,
+    *,
+    include: Iterable[str] = (),
+    tables: Iterable[str] | None = None,
+) -> dict[str, pd.DataFrame]:
     """Parse a replay and return flat tabular projections as pandas DataFrames.
 
     Convenience wrapper around :func:`parse` and
@@ -276,10 +281,15 @@ def parse_to_dataframe(path: str | Path, *, include: Iterable[str] = ()) -> dict
             Roshan and fight-positioning tables), ``"gold_ledger"``
             (per-player earned/spent gold breakdown), and/or ``"opendota"``
             (OpenDota-shaped objective/teamfight views).
+        tables: Optional explicit table names to build (from
+            :data:`gem.results.dataframes.ALL_TABLES`). When provided, only
+            the named tables are extracted and returned (skipping unselected
+            tables such as ``"combat_log"``); optional tables named here do
+            not require ``include``.
 
     Returns:
-        Dictionary of DataFrames, each led by a ``match_id`` column. The core
-        tables are always present:
+        Dictionary of DataFrames, each led by a ``match_id`` column. When
+        ``tables`` is ``None``, all core tables are present:
 
         - ``"match"``, ``"player_summary"`` (one row per player),
           ``"player_timeseries"`` (player x sample tick), ``"players_minute"``,
@@ -293,11 +303,13 @@ def parse_to_dataframe(path: str | Path, *, include: Iterable[str] = ()) -> dict
         - per-player event logs (kills/assists/purchases/runes/buybacks)
 
     Raises:
-        ValueError: If ``include`` names an unknown group.
+        ValueError: If ``include`` names an unknown group or ``tables`` names
+            an unknown table.
     """
-    from gem.results.dataframes import build_dataframes
+    from gem.results.dataframes import _resolve_tables, build_dataframes
 
-    return build_dataframes(parse(path), include=include)
+    resolved_include, resolved_tables, _ = _resolve_tables(include=include, tables=tables)
+    return build_dataframes(parse(path), include=resolved_include, tables=resolved_tables)
 
 
 def to_parquet(
@@ -305,6 +317,7 @@ def to_parquet(
     output_dir: str | Path,
     *,
     include: Iterable[str] = (),
+    tables: Iterable[str] | None = None,
     index: bool = False,
 ) -> list[Path]:
     """Export DataFrame projections for a parsed match to parquet files.
@@ -315,6 +328,8 @@ def to_parquet(
         match: Parsed replay output.
         output_dir: Directory to write parquet files into.
         include: Optional table groups to add (see :func:`parse_to_dataframe`).
+        tables: Optional explicit table names to export (see
+            :func:`parse_to_dataframe`).
         index: Whether to include the DataFrame index in parquet output.
 
     Returns:
@@ -322,20 +337,23 @@ def to_parquet(
 
     Raises:
         ImportError: If no parquet engine (``pyarrow``/``fastparquet``) is installed.
-        ValueError: If ``include`` names an unknown group.
+        ValueError: If ``include`` names an unknown group or ``tables`` names
+            an unknown table.
     """
     from gem.results.dataframes import (
         _iter_table_columns,
-        _resolve_include,
+        _resolve_tables,
         _write_parquet_table,
     )
 
-    resolved_include = tuple(sorted(_resolve_include(include)))
+    resolved_include, resolved_tables, _ = _resolve_tables(include=include, tables=tables)
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
 
     written: list[Path] = []
-    for key, cols, schema in _iter_table_columns(match, include=resolved_include):
+    for key, cols, schema in _iter_table_columns(
+        match, include=resolved_include, tables=resolved_tables
+    ):
         file_path = out / f"{key}.parquet"
         _write_parquet_table(cols, schema, file_path, index=index)
         written.append(file_path)
@@ -347,10 +365,20 @@ def parse_to_parquet(
     output_dir: str | Path,
     *,
     include: Iterable[str] = (),
+    tables: Iterable[str] | None = None,
     index: bool = False,
 ) -> list[Path]:
     """Parse a replay and export DataFrame projections to parquet files."""
-    return to_parquet(parse(path), output_dir, include=include, index=index)
+    from gem.results.dataframes import _resolve_tables
+
+    resolved_include, resolved_tables, _ = _resolve_tables(include=include, tables=tables)
+    return to_parquet(
+        parse(path),
+        output_dir,
+        include=resolved_include,
+        tables=resolved_tables,
+        index=index,
+    )
 
 
 # Re-export for convenience

@@ -43,6 +43,7 @@ The `parse` keyword is optional. `python -m gem match.dem` is identical to
 | `--format` | `summary`, `json`, `parquet` | `summary` | Output format |
 | `--output` | file or directory | stdout / cwd | Output destination. Required for `parquet`; optional for `json` |
 | `--include` | `analysis`, `gold_ledger`, `opendota` (repeatable) | none | Add optional Parquet table groups |
+| `--tables` | table name(s), repeatable or comma-separated | all core + `--include` | With `--format parquet`, export only specific tables (skips unselected core tables and analyses) |
 | `--analysis` | flag | off | With `--format json`, embed `gem.analyze()` results under an `analysis` key |
 | `--indent` | non-negative integer | compact | With `--format json`, pretty-print JSON with N-space indentation |
 | `--progress` | flag | off | Show a live phase-by-phase progress bar |
@@ -84,6 +85,7 @@ python -m gem my_replay.dem --format json --timings > match.json
 
 ```bash
 python -m gem parse my_replay.dem --format parquet --output ./out
+python -m gem parse my_replay.dem --format parquet --output ./out --tables match,player_summary,wards
 
 # Example files:
 # out/player_summary.parquet
@@ -118,6 +120,7 @@ python -m gem batch <source> [options]
 | `--workers` | integer | `os.cpu_count()` | Number of parallel workers |
 | `--recursive` | flag | off | Scan source directories recursively |
 | `--include` | `analysis`, `gold_ledger`, `opendota` (repeatable) | none | Add optional Parquet table groups |
+| `--tables` | table name(s), repeatable or comma-separated | all core + `--include` | Export only specific Parquet tables (skips unselected core tables and analyses) |
 | `--progress` | flag | off | Show a Rich progress bar |
 | `--timings` | flag | off | Print timing breakdown after all replays |
 | `--quiet`, `-q` | flag | off | Suppress all non-essential output |

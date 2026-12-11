@@ -111,6 +111,35 @@ def test_parquet_matches_single_export(native_batch, tmp_path):
         pd.testing.assert_frame_equal(pd.read_parquet(actual), pd.read_parquet(reference))
 
 
+def test_parquet_subprocess_workers_respect_tables(native_batch, tmp_path):
+    pytest.importorskip("pyarrow")
+    selected = ["match", "player_summary", "player_gold_ledger"]
+    first = tmp_path / "one.dem"
+    second = tmp_path / "two.dem"
+    raw = _TRUNCATED.read_bytes()
+    first.write_bytes(raw)
+    second.write_bytes(raw)
+
+    expected = gem.to_parquet(gem.parse(_TRUNCATED), tmp_path / "expected", tables=selected)
+    written = gem.parse_many_to_parquet(
+        [first, second],
+        tmp_path / "batch",
+        workers=2,
+        progress=False,
+        tables=selected,
+    )
+
+    assert len(written) == 2 * len(selected)
+    for stem in ("one", "two"):
+        files = sorted((tmp_path / "batch" / stem).glob("*.parquet"))
+        assert sorted(p.stem for p in files) == sorted(selected)
+        for ref in expected:
+            pd.testing.assert_frame_equal(
+                pd.read_parquet(tmp_path / "batch" / stem / ref.name),
+                pd.read_parquet(ref),
+            )
+
+
 @pytest.mark.parametrize("mode", ["stdin", "script"])
 def test_runs_without_main_guard(native_schema, tmp_path, mode):
     pytest.importorskip("pyarrow")

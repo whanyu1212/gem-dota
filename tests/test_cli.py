@@ -192,12 +192,13 @@ class TestCli:
         import gem.cli as cli
 
         out_dir = tmp_path / "pq"
-        called: dict[str, Path | str] = {}
+        called: dict[str, object] = {}
 
-        def _fake_parse_to_parquet(path, output_dir, *, include):
+        def _fake_parse_to_parquet(path, output_dir, *, include, tables=None):
             called["path"] = path
             called["output_dir"] = output_dir
             called["include"] = include
+            called["tables"] = tables
             return [Path(output_dir) / "player_summary.parquet"]
 
         monkeypatch.setattr(
@@ -211,6 +212,10 @@ class TestCli:
                 str(out_dir),
                 "--include",
                 "analysis",
+                "--tables",
+                "player_summary,match",
+                "--tables",
+                "wards",
             ],
         )
         monkeypatch.setattr(cli, "parse_to_parquet", _fake_parse_to_parquet)
@@ -218,10 +223,39 @@ class TestCli:
         main()
 
         assert called["path"] == "fake.dem"
-        assert Path(called["output_dir"]) == out_dir
+        assert Path(str(called["output_dir"])) == out_dir
         assert called["include"] == ["analysis"]
+        assert called["tables"] == ["match", "player_summary", "wards"]
         out = capsys.readouterr().out
         assert "Wrote 1 parquet file(s)" in out
+
+    def test_tables_flag_requires_parquet_format(self, monkeypatch, capsys):
+        monkeypatch.setattr("sys.argv", ["gem", "fake.dem", "--tables", "match"])
+
+        with pytest.raises(SystemExit) as exc:
+            main()
+
+        assert exc.value.code == 2
+        assert "--tables requires --format parquet" in capsys.readouterr().err
+
+    @pytest.mark.parametrize(
+        "argv_tail",
+        [
+            ["fake.dem", "--format", "parquet", "--output", "out", "--tables", "no_such_table"],
+            ["fake.dem", "--format", "parquet", "--output", "out", "--tables", "match,"],
+            ["batch", "replays", "--output", "out", "--tables", "no_such_table"],
+        ],
+    )
+    def test_tables_flag_rejects_invalid_names_before_banner(self, monkeypatch, capsys, argv_tail):
+        monkeypatch.setattr("sys.argv", ["gem", *argv_tail])
+
+        with pytest.raises(SystemExit) as exc:
+            main()
+
+        assert exc.value.code == 2
+        captured = capsys.readouterr()
+        assert "██████" not in captured.out
+        assert "Error:" in captured.err
 
     def test_batch_forwards_groups_and_workers(self, monkeypatch, tmp_path, capsys):
         import gem.replays.batch as batch
@@ -231,6 +265,7 @@ class TestCli:
         def _fake_parse_many_to_parquet(source, output_dir, **kwargs):
             called["source"] = source
             called["include"] = kwargs["include"]
+            called["tables"] = kwargs["tables"]
             called["workers"] = kwargs["workers"]
             return [Path(output_dir) / "a" / "combat_log.parquet"]
 
@@ -249,6 +284,8 @@ class TestCli:
                 "analysis",
                 "--include",
                 "opendota",
+                "--tables",
+                "match,player_summary",
             ],
         )
 
@@ -256,6 +293,7 @@ class TestCli:
 
         assert called["source"] == tmp_path
         assert called["include"] == ["analysis", "opendota"]
+        assert called["tables"] == ["match", "player_summary"]
         assert called["workers"] == 2
         assert "Wrote 1 parquet file(s)" in capsys.readouterr().out
 

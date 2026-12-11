@@ -50,17 +50,17 @@ def parse_many(source: str | Path | Sequence[str | Path], *, workers: int | None
 
 Parse multiple replays in parallel and return a result per replay.
 
-Source: [src/gem/replays/batch.py:620](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/replays/batch.py#L620)
+Source: [src/gem/replays/batch.py:629](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/replays/batch.py#L629)
 
 ### `parse_many_to_parquet`
 
 ```python
-def parse_many_to_parquet(source: str | Path | Sequence[str | Path], output_dir: str | Path, *, workers: int | None = None, recursive: bool = False, progress: bool = True, timeout: float | None = None, include: Iterable[str] = (), index: bool = False) -> list[Path]
+def parse_many_to_parquet(source: str | Path | Sequence[str | Path], output_dir: str | Path, *, workers: int | None = None, recursive: bool = False, progress: bool = True, timeout: float | None = None, include: Iterable[str] = (), tables: Iterable[str] | None = None, index: bool = False) -> list[Path]
 ```
 
 Parse multiple replays and write each to its own parquet subdirectory.
 
-Source: [src/gem/replays/batch.py:692](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/replays/batch.py#L692)
+Source: [src/gem/replays/batch.py:701](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/replays/batch.py#L701)
 
 ### `read_parquet_table`
 
@@ -70,7 +70,7 @@ def read_parquet_table(output_dir: str | Path, table: str) -> pd.DataFrame
 
 Load one table across every replay written by :func:`parse_many_to_parquet`.
 
-Source: [src/gem/replays/batch.py:848](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/replays/batch.py#L848)
+Source: [src/gem/replays/batch.py:863](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/replays/batch.py#L863)
 
 ### Top-level classes
 

@@ -75,6 +75,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Output file (json) or directory (parquet). Omit for json to print to stdout.",
     )
     _add_include_flag(parse_cmd)
+    _add_tables_flag(parse_cmd)
     parse_cmd.add_argument(
         "--analysis",
         action="store_true",
@@ -128,6 +129,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Scan source directory recursively for .dem files.",
     )
     _add_include_flag(batch_cmd)
+    _add_tables_flag(batch_cmd)
     _add_common_flags(batch_cmd)
 
     return parser
@@ -145,6 +147,19 @@ def _add_include_flag(p: argparse.ArgumentParser) -> None:
         help=(
             "Add an optional parquet table group (repeatable): "
             f"{', '.join(sorted(OPTIONAL_GROUPS))}."
+        ),
+    )
+
+
+def _add_tables_flag(p: argparse.ArgumentParser) -> None:
+    p.add_argument(
+        "--tables",
+        action="append",
+        default=[],
+        metavar="TABLE",
+        help=(
+            "Export only specific parquet table(s); repeatable or comma-separated "
+            "(e.g. --tables match,player_summary). Overrides default core tables."
         ),
     )
 
@@ -372,7 +387,30 @@ def _print_batch_summary(
 # ---------------------------------------------------------------------------
 
 
-def _validate_parse_args(args: argparse.Namespace) -> None:
+def _parse_tables_arg(raw_tables: list[str]) -> list[str] | None:
+    if not raw_tables:
+        return None
+    parsed: list[str] = []
+    for item in raw_tables:
+        parts = [part.strip() for part in item.split(",")]
+        if any(not part for part in parts):
+            Console(stderr=True).print(
+                "[red]Error:[/red] --tables entries must be non-empty table names."
+            )
+            sys.exit(2)
+        parsed.extend(parts)
+
+    from gem.results.dataframes import _resolve_tables
+
+    try:
+        _, resolved, _ = _resolve_tables(tables=parsed)
+    except ValueError as exc:
+        Console(stderr=True).print(f"[red]Error:[/red] {exc}")
+        sys.exit(2)
+    return list(resolved) if resolved is not None else None
+
+
+def _validate_parse_args(args: argparse.Namespace) -> list[str] | None:
     if args.analysis and args.format != "json":
         Console(stderr=True).print("[red]Error:[/red] --analysis requires --format json.")
         sys.exit(2)
@@ -383,15 +421,23 @@ def _validate_parse_args(args: argparse.Namespace) -> None:
         if args.indent < 0:
             Console(stderr=True).print("[red]Error:[/red] --indent must be a non-negative integer.")
             sys.exit(2)
+    if args.tables and args.format != "parquet":
+        Console(stderr=True).print("[red]Error:[/red] --tables requires --format parquet.")
+        sys.exit(2)
     if args.format == "parquet" and args.output is None:
         Console(stderr=True).print(
             "[red]Error:[/red] --output is required when --format parquet is selected."
         )
         sys.exit(2)
+    return _parse_tables_arg(args.tables)
+
+
+def _validate_batch_args(args: argparse.Namespace) -> list[str] | None:
+    return _parse_tables_arg(args.tables)
 
 
 def _run_parse(args: argparse.Namespace, console: Console) -> None:
-    _validate_parse_args(args)
+    tables = _validate_parse_args(args)
 
     json_to_stdout = args.format == "json" and args.output is None
     tracker = _PhaseTracker(
@@ -428,7 +474,7 @@ def _run_parse(args: argparse.Namespace, console: Console) -> None:
 
         else:  # parquet
             tracker.start("parse_export_parquet")
-            written = parse_to_parquet(args.path, args.output, include=args.include)
+            written = parse_to_parquet(args.path, args.output, include=args.include, tables=tables)
             tracker.end("parse_export_parquet")
 
             if not args.quiet:
@@ -447,6 +493,8 @@ def _run_parse(args: argparse.Namespace, console: Console) -> None:
 
 def _run_batch(args: argparse.Namespace, console: Console) -> None:
     from gem.replays.batch import parse_many_to_parquet
+
+    tables = _validate_batch_args(args)
 
     # source is a list (nargs="+") — unwrap to single path if it's a directory
     source: list[Path] | Path = (
@@ -470,6 +518,7 @@ def _run_batch(args: argparse.Namespace, console: Console) -> None:
             recursive=args.recursive,
             progress=not args.quiet,
             include=args.include,
+            tables=tables,
         )
         tracker.end("batch_parquet")
 
@@ -518,6 +567,8 @@ def main() -> None:
 
     if args.subcommand == "parse":
         _validate_parse_args(args)
+    else:
+        _validate_batch_args(args)
 
     json_to_stdout = args.subcommand == "parse" and args.format == "json" and args.output is None
     console = Console(stderr=json_to_stdout)

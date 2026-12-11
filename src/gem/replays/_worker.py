@@ -86,6 +86,8 @@ def _run_worker(config: dict[str, Any]) -> None:
 
         out_root = Path(config["output_dir"])
         include = tuple(config["include"])
+        raw_tables = config.get("tables")
+        tables = tuple(raw_tables) if raw_tables is not None else None
         index = bool(config["index"])
 
         while True:
@@ -116,6 +118,7 @@ def _run_worker(config: dict[str, Any]) -> None:
                     match,
                     out_root / path.stem,
                     include=include,
+                    tables=tables,
                     index=index,
                 )
             except Exception as exc:  # noqa: BLE001

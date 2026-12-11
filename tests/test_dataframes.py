@@ -1186,3 +1186,98 @@ class TestColumnarBuilders:
         assert adv["radiant_xp_adv"].tolist() == [5, 0]
         assert adv["game_time_s"].tolist() == [0, 60]
         assert adv["minute"].tolist() == [0, 1]
+
+
+class TestSelectiveTables:
+    def test_filters_core_and_optional_tables_in_canonical_order(self):
+        match = _populated_match()
+        full = build_dataframes(match, include=list(OPTIONAL_GROUPS))
+        wanted = ["player_gold_ledger", "wards", "match", "fight_positioning"]
+
+        subset = build_dataframes(match, tables=wanted)
+
+        assert list(subset.keys()) == [
+            "match",
+            "wards",
+            "fight_positioning",
+            "player_gold_ledger",
+        ]
+        for name, df in subset.items():
+            pd.testing.assert_frame_equal(df, full[name], check_exact=True, check_dtype=True)
+
+    def test_accepts_single_string_generator_and_empty_selection(self):
+        match = _populated_match()
+
+        single = build_dataframes(match, tables="match")
+        assert list(single.keys()) == ["match"]
+
+        generated = build_dataframes(match, tables=(t for t in ["player_summary", "match"]))
+        assert list(generated.keys()) == ["match", "player_summary"]
+
+        assert build_dataframes(match, tables=[]) == {}
+
+    def test_rejects_unknown_table_or_include_group(self):
+        match = ParsedMatch()
+        with pytest.raises(ValueError, match="Unknown DataFrame table"):
+            build_dataframes(match, tables=["match", "no_such_table"])
+        with pytest.raises(ValueError, match="Unknown DataFrame group"):
+            build_dataframes(match, include=["no_such_group"], tables=["match"])
+
+    def test_skips_unselected_heavy_extractors(self, monkeypatch):
+        import gem.results.dataframes as df_mod
+
+        def _fail(*args, **kwargs):
+            raise AssertionError("unselected extractor should not run")
+
+        monkeypatch.setattr(df_mod, "_combat_log_columns", _fail)
+        monkeypatch.setattr(df_mod, "_entity_visibility_columns", _fail)
+
+        dfs = build_dataframes(_populated_match(), tables=["match", "player_summary"])
+        assert list(dfs.keys()) == ["match", "player_summary"]
+
+    @pytest.mark.parametrize(
+        ("table", "skipped_targets"),
+        [
+            (
+                "fight_positioning",
+                (
+                    "gem.analysis.roshan.build_rosh_conversions",
+                    "gem.analysis.farming.build_farming_routes",
+                ),
+            ),
+            (
+                "roshan_conversions",
+                (
+                    "gem.analysis.fight_positioning.build_fight_positioning",
+                    "gem.analysis.farming.build_farming_routes",
+                ),
+            ),
+            (
+                "farming_routes",
+                (
+                    "gem.analysis.fight_positioning.build_fight_positioning",
+                    "gem.analysis.roshan.build_rosh_conversions",
+                ),
+            ),
+        ],
+    )
+    def test_skips_unselected_analysis_builders(self, monkeypatch, table, skipped_targets):
+        def _fail(*args, **kwargs):
+            raise AssertionError("unselected analysis builder should not run")
+
+        for target in skipped_targets:
+            monkeypatch.setattr(target, _fail)
+
+        dfs = build_dataframes(_populated_match(), tables=[table])
+        assert list(dfs.keys()) == [table]
+
+    def test_parse_to_dataframe_validates_before_parsing(self, monkeypatch):
+        import gem
+        import gem.api
+
+        def _fail_parse(path):
+            raise AssertionError("parse should not run for unknown tables")
+
+        monkeypatch.setattr(gem.api, "parse", _fail_parse)
+        with pytest.raises(ValueError, match="Unknown DataFrame table"):
+            gem.parse_to_dataframe("missing.dem", tables=["nope"])
