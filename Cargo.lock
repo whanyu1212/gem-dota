@@ -71,7 +71,7 @@ checksum = "d9c4f5dac5e15c24eb999c26181a6ca40b39fe946cbe4c263c7209467bc83af2"
 
 [[package]]
 name = "gem-core"
-version = "0.17.1"
+version = "0.18.0"
 dependencies = [
  "prost",
  "snap",
@@ -79,14 +79,14 @@ dependencies = [
 
 [[package]]
 name = "gem-proto-gen"
-version = "0.17.1"
+version = "0.18.0"
 dependencies = [
  "prost-build",
 ]
 
 [[package]]
 name = "gem-py"
-version = "0.17.1"
+version = "0.18.0"
 dependencies = [
  "gem-core",
  "prost",

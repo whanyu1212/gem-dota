@@ -7,7 +7,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.17.1"
+version = "0.18.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/whanyu1212/gem-dota"

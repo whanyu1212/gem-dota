@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-11
+
+Export, serialization, and API cleanup release (#403–#405). Adds selective
+DataFrame/Parquet table export (`tables=`, CLI `--tables`) to skip unselected
+streams and analysis builders (~60–87% faster Parquet exports), adds raw-stream
+opt-out controls on JSON export (`include_combat_log`, `include_entity_visibility`,
+CLI `--no-combat-log` / `--no-entity-visibility`), speeds up `to_dict()` by ~10×
+and `to_json()` by ~4.8×, stops serializing internal
+`ParsedPlayer._ability_snapshots`, defaults CLI JSON output to compact
+(`--indent N` to pretty-print), and removes `gem.parse_many_to_dataframe()`,
+`gem.load_json()`, and `gem.from_dict()`.
+
+Upgrading from 0.17: `gem.parse_many_to_dataframe()` (deprecated in 0.10.0),
+`gem.load_json()`, and `gem.from_dict()` have been removed — use
+`gem.parse_many_to_parquet()` + `gem.read_parquet_table()` for batch tabular
+data and `gem.parse()` directly on `.dem` files for `ParsedMatch` objects.
+`python -m gem parse --format json` now emits compact JSON by default; pass
+`--indent 2` to restore pretty-printed output. JSON `schema_version` remains
+`4`.
+
 ### Added
 
 - **Selective DataFrame & Parquet table export (`tables=`, CLI `--tables`)**: added a `tables` parameter to `build_dataframes()`, `parse_to_dataframe()`, `to_parquet()`, `parse_to_parquet()`, and `parse_many_to_parquet()` (propagated to subprocess workers), an `ALL_TABLES` constant in `gem.results.dataframes`, and a repeatable/comma-separated `--tables` flag on `python -m gem parse --format parquet` and `python -m gem batch`. Unselected tables — including `combat_log`, `entity_visibility`, and unselected `analysis` builders — are skipped before extraction, cutting Parquet export time by ~60–87% when raw streams are not needed. Optional tables named in `tables` are included automatically without requiring `include`, and any `include` groups passed alongside `tables` are added on top.
@@ -2855,7 +2875,8 @@ combat-log layers. The supported top-level API (`gem.parse`, `gem.ParsedMatch`,
 - CLI and example scripts, including HTML match report.
 - Validation, fuzzing, and parser robustness foundations.
 
-[Unreleased]: https://github.com/whanyu1212/gem-dota/compare/v0.17.1...HEAD
+[Unreleased]: https://github.com/whanyu1212/gem-dota/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/whanyu1212/gem-dota/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/whanyu1212/gem-dota/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/whanyu1212/gem-dota/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/whanyu1212/gem-dota/compare/v0.15.0...v0.16.0
