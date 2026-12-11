@@ -1,7 +1,7 @@
 # The Proto Files gem Uses
 
 Valve's snapshot of Dota 2 protobuf definitions has 84 `.proto` files. gem reads
-messages from 8 of them. This page explains those 8: what each one carries, which
+messages from 9 of them. This page explains those 9: what each one carries, which
 messages gem reads, and what it does with them.
 
 Read [How Proto Parsing Works](proto-parsing-pipeline.md) first for how a replay is
@@ -13,7 +13,8 @@ layered. For every field of every message in all 84 files, see the
 Valve does not publish its `.proto` files. The community project
 [SteamTracking/Protobufs](https://github.com/SteamTracking/Protobufs) extracts them
 from the game files after every Dota 2 update. gem pins one snapshot of them and
-commits only the Python generated from it:
+commits the generated Python modules (`src/gem/proto/`) and Rust definitions
+(`crates/gem-core/src/proto/generated.rs`, generated via `gem-proto-gen`):
 
 1. **`proto-upstream.lock.json`** records the exact upstream commit and folder of
    the snapshot. **`scripts/download_protos.sh`** downloads its 84 `.proto` files,
@@ -54,7 +55,7 @@ uv run python scripts/compile_protos.py --force
 
 ## The map: all 84 files
 
-Why does gem need only 8 of 84 files? Because Dota 2 carries on three separate
+Why does gem need only 9 of 84 files? Because Dota 2 carries on three separate
 conversations, and Valve's snapshot contains the definitions for all of them:
 
 1. **Game server ↔ players and spectators**: "a hero moved", "a tower died",
@@ -94,7 +95,7 @@ These are shared by every Source 2 game, not only Dota 2.
 | `network_connection` | Disconnect reasons | Loaded |
 | `source2_steam_stats` | Performance and telemetry reports | Loaded |
 | `valveextensions` | Valve's custom protobuf options | Loaded |
-| `usermessages` | Generic effects (`UM_*`): particles, sounds, screen shake. Present in replays, skipped | — |
+| `usermessages` | Source 2 user messages (`UM_*`): text chat (`CUserMessageSayText2`), particles, sounds, screen shake | Used |
 | `te` | Temporary one-shot effects (`TE_*`). Present in replays, skipped | — |
 | `usercmd` | A player's input: buttons, movement | — |
 | `clientmessages` | Client-side UI events | — |
@@ -151,7 +152,7 @@ string table use its format. gem tracks buffs through the combat log instead.
 | `steamnetworkingsockets_messages`, `_certs`, `_udp`; `steamdatagram_messages_auth`, `_sdr` | Valve's relay network that carries game traffic | — |
 | `enums_clientserver` | Steam message IDs and account flags | — |
 
-## The 8 files gem reads
+## The 9 files gem reads
 
 | File | What gem reads | Used for |
 |---|---|---|
@@ -159,8 +160,9 @@ string table use its format. gem tracks buffs through the combat log instead.
 | `netmessages.proto` | Server info, string tables, entity updates, the entity schema | Entity state, name lookups |
 | `networkbasetypes.proto` | `net_Tick` | The clock |
 | `gameevents.proto` | Named game events | The combat log in older replays |
+| `usermessages.proto` | `CUserMessageSayText2` (`UM_SayText2`) | Player chat messages |
 | `dota_shared_enums.proto` | `CMsgDOTACombatLogEntry` | The combat log |
-| `dota_usermessages.proto` | Combat-log line IDs, chat, neutral items, the postgame pair | Combat log, runes, Aegis, chat, neutral items |
+| `dota_usermessages.proto` | Combat-log line IDs, chat events, neutral items, the postgame pair | Combat log, runes, Aegis, chat events, neutral items |
 | `dota_gcmessages_common.proto` | `CMsgDOTAMatch` | Valve's final numbers (duration, damage, GPM/XPM, Aghanim's) |
 | `dota_match_metadata.proto` | `CDOTAMatchMetadataFile` | Skill order |
 
@@ -293,6 +295,13 @@ event types, including `dota_combatlog`, but only three were actually sent:
 
 The other `EBaseGameEvents` in a replay are sound events (`GE_Sos*`, about 180,000
 in the same replay). gem skips them.
+
+## `usermessages.proto`: Source 2 text chat
+
+Most `UM_*` messages in `usermessages.proto` are client effects (particles,
+sounds, screen shake) that gem skips. The one message gem decodes is
+**`CUserMessageSayText2`** (`UM_SayText2`, 118), which carries Source 2
+in-game text chat (all-chat and team-chat lines) into `ParsedMatch.chat`.
 
 ## `dota_shared_enums.proto`: the combat-log entry and Dota's shared vocabulary
 
@@ -442,7 +451,7 @@ import each other:
 
 | Directly used | Modules loaded so far |
 |---|---:|
-| The six in-game files (`demo` through `dota_usermessages`) | 11 |
+| The seven in-game files (`demo` through `dota_usermessages`, plus `usermessages`) | 12 |
 | + `dota_gcmessages_common` | 16 |
 | + `dota_match_metadata` | 24 |
 

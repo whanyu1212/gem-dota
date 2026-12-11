@@ -22,16 +22,6 @@ pip install pyarrow
 
 ---
 
-    options:
-      members:
-        - ParseResult
-        - parse_many
-        - parse_many_to_parquet
-        - read_parquet_table
-      show_source: true
-
----
-
 ## Generated API
 
 ## Module `gem.replays.batch`

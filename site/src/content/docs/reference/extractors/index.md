@@ -1,24 +1,23 @@
 # Extractors
 
-Extractors are stateful objects that attach to a `ReplayParser`, accumulate data during
-parsing, and expose structured output when parsing is complete.
+Extractors accumulate structured match data during parsing. When you call
+`gem.parse()`, the Rust engine (`crates/gem-core/src/collectors/`) runs the
+native equivalents of these collectors automatically; the Python extractors
+documented here attach to `ReplayParser` for custom callbacks and protocol
+reference tests.
 
-Each extractor subscribes to one or more events (entity events, combat log entries, or
-user messages) via the parser's callback system. After `parser.parse()` completes, the
-extractor's output properties are ready to read.
-
-| Extractor | Module | What it collects |
+| Extractor / helpers | Module | What it collects |
 |---|---|---|
-| `PlayerExtractor` | `gem.extractors.players` | Hero/player state snapshots, time series, rune pickups |
-| `ObjectivesExtractor` | `gem.extractors.objectives` | Tower kills, barracks, Roshan kills, Tormentor kills |
-| `WardsExtractor` | `gem.extractors.wards` | Ward placements with coordinates |
-| `RuneExtractor` | `gem.extractors.runes` | Every rune: spawn, type, place, and how it ended |
-| `NeutralCampExtractor` | `gem.extractors.neutral_camps` | Every camp creep and camp stack, with stackers and killers |
-| `CourierExtractor` | `gem.extractors.courier` | Courier state per tick |
-| `DraftExtractor` | `gem.extractors.draft` | Pick and ban events |
-| `TeamfightsExtractor` | `gem.extractors.fights` | Fight window detection |
-| `classify_lane()` | `gem.extractors.lane` | Lane role from 10-min position heatmap |
+| [`PlayerExtractor`](players.md) | `gem.extractors.players` | Hero/player state snapshots, time series, inventories, and gold ledger |
+| [`ObjectivesExtractor`](objectives.md) | `gem.extractors.objectives` | Tower kills, barracks, Roshan kills, Tormentor kills, shrines, Aegis, and banners |
+| [`WardsExtractor`](wards.md) | `gem.extractors.wards` | Observer and sentry ward placements, coordinates, expiry, and dewards |
+| [`RuneExtractor`](runes.md) | `gem.extractors.runes` | Every rune: spawn, type, position, pickup, bottle, and denial |
+| [`NeutralCampExtractor`](neutral_camps.md) | `gem.extractors.neutral_camps` | Neutral spawners, creep lifetimes, and stack credits |
+| [`CourierExtractor`](courier.md) | `gem.extractors.courier` | Courier state snapshots per tick |
+| [`DraftExtractor`](draft.md) | `gem.extractors.draft` | Captains Mode team-attributed picks/bans and All Pick global bans/picks |
+| [`detect_fights()` / `detect_opendota_teamfights()`](fights.md) | `gem.extractors.fights` | Spatial fight windows and OpenDota-exact teamfight windows |
+| [`classify_lane()` / `lane_for_world()`](lane.md) | `gem.extractors.lane` | Lane role from 10-minute position heatmaps and world-coordinate lane lookup |
 
-When using `gem.parse()`, all extractors are attached and run automatically.
-`classify_lane()` is a pure function called internally by `results/assembly.py` — it can also
-be called directly on any `lane_pos` dict.
+`detect_fights()`, `detect_opendota_teamfights()`, `classify_lane()`, and
+`lane_for_world()` are pure post-parse functions — they can be called directly
+without attaching to `ReplayParser`.
