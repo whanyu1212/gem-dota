@@ -95,7 +95,9 @@ distance from the ward:
 
 ## The recipe
 
+::: details Full script — examples/cookbook/wards.py (261 lines)
 <<< @/examples/cookbook/wards.py{python}
+:::
 
 ## What this does not say
 

@@ -106,18 +106,31 @@ export const SECTIONS: Section[] = [
     groups: [
       {
         text: "Recipes",
+        items: [{ text: "Overview", link: "/cookbook/questions" }],
+      },
+      {
+        text: "Fights and objectives",
         items: [
-          { text: "Answering Questions from the Facts", link: "/cookbook/questions" },
-          { text: "Roshan and the Next Fight", link: "/cookbook/roshan-next-fight" },
-          { text: "Core Farm, 10 to 20 Minutes", link: "/cookbook/core-farm" },
-          { text: "Smokes and Kills", link: "/cookbook/smoke-to-kill" },
-          { text: "Wards and Vision", link: "/cookbook/wards" },
           { text: "Fights and Kills", link: "/cookbook/fights" },
           { text: "Objectives", link: "/cookbook/objectives" },
+          { text: "Roshan and the Next Fight", link: "/cookbook/roshan-next-fight" },
+        ],
+      },
+      {
+        text: "Economy and farming",
+        items: [
           { text: "The Gold and XP Lead", link: "/cookbook/lead" },
+          { text: "Camp Stacks", link: "/cookbook/stacks" },
+          { text: "Core Farm, 10 to 20 Minutes", link: "/cookbook/core-farm" },
+        ],
+      },
+      {
+        text: "Vision, lanes and map",
+        items: [
+          { text: "Wards and Vision", link: "/cookbook/wards" },
           { text: "Lanes", link: "/cookbook/lanes" },
           { text: "Runes", link: "/cookbook/runes" },
-          { text: "Camp Stacks", link: "/cookbook/stacks" },
+          { text: "Smokes and Kills", link: "/cookbook/smoke-to-kill" },
         ],
       },
     ],

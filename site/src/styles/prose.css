@@ -329,6 +329,12 @@
 .callout--details > summary {
   cursor: pointer;
 }
+.callout--details[open] > summary {
+  margin-bottom: 10px;
+}
+.callout--details > .code-block:last-child {
+  margin-bottom: 0;
+}
 
 /* Code groups: radio tabs, one panel shown at a time, no JavaScript. Panels
    are matched by position, since the copy button wraps each <pre>. */
@@ -441,6 +447,18 @@
   .prose .guide-card:focus-visible {
     transform: translateY(-2px);
   }
+}
+.guide-card-kicker {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.guide-card-kicker--script {
+  color: var(--muted);
 }
 .guide-card-title {
   display: block;

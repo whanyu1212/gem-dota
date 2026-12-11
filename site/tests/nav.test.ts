@@ -4,6 +4,7 @@ import { SECTIONS, activeLink, groupOf, prevNext, sectionOf } from "../src/nav";
 
 const pages = readFileSync(new URL("../url-manifest.txt", import.meta.url), "utf8").split("\n").filter(Boolean);
 const guide = SECTIONS.find((s) => s.key === "guide")!;
+const recipes = SECTIONS.find((s) => s.key === "recipes")!;
 const internals = SECTIONS.find((s) => s.key === "internals")!;
 
 describe("sections", () => {
@@ -44,6 +45,10 @@ describe("sidebar state", () => {
     expect(prevNext("/guides/01_quickstart", guide.groups).prev?.link).toBe("/guides/");
     expect(prevNext("/guides/01_quickstart", guide.groups).next?.link).toBe("/guides/04_match_data");
     expect(prevNext("/guides/05_timeseries", guide.groups).next?.link).toBe("/guides/03_combat_log");
+    expect(prevNext("/cookbook/questions", recipes.groups).prev).toBeUndefined();
+    expect(prevNext("/cookbook/questions", recipes.groups).next?.link).toBe("/cookbook/fights");
+    expect(groupOf("/cookbook/fights", recipes.groups)?.text).toBe("Fights and objectives");
+    expect(prevNext("/cookbook/roshan-next-fight", recipes.groups).next?.link).toBe("/cookbook/lead");
     expect(prevNext("/cookbook/proto-fields/demo", internals.groups)).toEqual({});
   });
 });

@@ -158,7 +158,9 @@ within 30 s after:
 
 ## The recipe
 
+::: details Full script — examples/cookbook/runes.py (572 lines)
 <<< @/examples/cookbook/runes.py{python}
+:::
 
 ## What this does not say
 

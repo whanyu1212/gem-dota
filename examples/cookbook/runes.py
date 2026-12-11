@@ -529,6 +529,8 @@ def _clock(time_s: float) -> str:
 
 def main(paths: list[str]) -> None:
     """Print each replay's runes by side and stage, its 0:00 bounties, and its power runes' windows."""
+    if not paths:
+        raise SystemExit("Usage: python examples/cookbook/runes.py replay.dem [more.dem ...]")
     if len(paths) == 1:
         matches = [gem.parse(paths[0])]
     else:
