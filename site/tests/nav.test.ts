@@ -51,6 +51,9 @@ describe("sidebar state", () => {
     expect(prevNext("/cookbook/roshan-next-fight", recipes.groups).next?.link).toBe("/cookbook/buybacks");
     expect(prevNext("/cookbook/buybacks", recipes.groups).next?.link).toBe("/cookbook/lead");
     expect(groupOf("/cookbook/buybacks", recipes.groups)?.text).toBe("Fights and objectives");
+    expect(prevNext("/cookbook/lanes", recipes.groups).next?.link).toBe("/cookbook/draft");
+    expect(prevNext("/cookbook/draft", recipes.groups).next?.link).toBe("/cookbook/runes");
+    expect(groupOf("/cookbook/draft", recipes.groups)?.text).toBe("Vision, lanes and map");
     expect(prevNext("/cookbook/proto-fields/demo", internals.groups)).toEqual({});
   });
 });

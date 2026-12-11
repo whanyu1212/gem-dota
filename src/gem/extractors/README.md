@@ -160,13 +160,20 @@ Tracks `CDOTA_Unit_Courier*` entities and emits a `CourierSnapshot` (team,
 
 ### DraftExtractor (draft.py)
 
-Polls `CDOTAGamerulesProxy` for `m_pGameRules.m_BannedHeroes.{i:04d}` (14 ban
-slots) and `m_pGameRules.m_SelectedHeroes.{i:04d}` (10 pick slots), emitting an
-idempotent `DraftEvent` per new `(is_pick, slot_index, hero_id)`. Hero-ID
-resolution is two-tier (`_resolve_name`): live map from hero entity class
-names, then the bundled `heroes.json`. `resolve_pick_team` is a
-module-level helper used at assembly time to pin a pick to the correct team via
-the player roster.
+Polls `CDOTAGamerulesProxy` and `CDOTA_PlayerResource` during the draft phase:
+
+- **Captains Mode / Captains Draft** (`m_iGameMode` 2 or 16): reads
+  `m_pGameRules.m_BannedHeroes.{i:04d}` (slots 0–6 = Radiant, 7–13 = Dire) and
+  `m_pGameRules.m_SelectedHeroes.{i:04d}` (slots 0–4 = Radiant, 5–9 = Dire),
+  emitting an idempotent `DraftEvent` per `(is_pick, slot_index, hero_id)`.
+- **All Pick / Ranked All Draft and other modes**: reads global bans from
+  `m_pGameRules.m_vecNewBannedHeroes.{i:04d}` (`team = 0`) and revealed hero
+  picks from `CDOTA_PlayerResource` (ignoring the `1_000_000` blind-pick
+  sentinel and deduplicating pre-game hero swaps).
+
+Hero-ID resolution is two-tier (`_resolve_name`): live map from hero entity
+class names, then the bundled `heroes.json`. `resolve_pick_team` resolves
+`2` (Radiant), `3` (Dire), or `0` (unattributed All Pick ban).
 
 ### NeutralCampExtractor (neutral_camps.py)
 

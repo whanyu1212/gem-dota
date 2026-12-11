@@ -431,7 +431,18 @@ class TestPhase8Integration:
 
     def test_draft_bans_count(self, match):
         bans = [e for e in match.draft if not e.is_pick]
-        assert len(bans) <= 14
+        assert len(bans) == 14
+
+    def test_draft_teams_match_captains_mode_counts(self, match):
+        bans = [e for e in match.draft if not e.is_pick]
+        picks = [e for e in match.draft if e.is_pick]
+        assert sum(1 for e in bans if e.team == 2) == 7
+        assert sum(1 for e in bans if e.team == 3) == 7
+        assert sum(1 for e in picks if e.team == 2) == 5
+        assert sum(1 for e in picks if e.team == 3) == 5
+        assert {(e.team, e.hero_name) for e in picks} == {
+            (p.team, p.hero_name) for p in match.players
+        }
 
     def test_draft_hero_names_resolved(self, match):
         picks = [e for e in match.draft if e.is_pick]

@@ -9,10 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- All Pick / Ranked All Draft support in `DraftCollector` and `DraftExtractor`:
+  global bans from `m_pGameRules.m_vecNewBannedHeroes` (emitted with
+  `team=0`) and revealed hero picks from `CDOTA_PlayerResource` (filtering
+  the `1_000_000` blind-pick sentinel and deduplicating pre-game hero swaps).
 - `gem.extractors.lane.lane_for_world(x, y)` — public helper that maps a world
   coordinate directly to its OpenDota lane ID using OpenDota's float32 cell
   rounding, removing the need for callers to import internal
   `gem.extractors._cells.od_cell_index`.
+
+### Fixed
+
+- `DraftEvent.team` attribution in Captains Mode (`DraftCollector` and
+  `DraftExtractor`): derive team from the team-partitioned
+  `CDOTAGamerulesProxy` slot index (0–6 Radiant / 7–13 Dire for bans,
+  0–4 Radiant / 5–9 Dire for picks) instead of `m_pGameRules.m_iActiveTeam`,
+  which flipped to the next team on the same tick and misattributed slots
+  pre-populated at replay start. `resolve_pick_team()` now returns `0`
+  for unattributed global bans instead of defaulting to Radiant (`2`).
 
 ## [0.18.0] - 2026-12-11
 

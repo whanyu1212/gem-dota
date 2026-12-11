@@ -458,19 +458,22 @@ gem.format_npc_name("npc_dota_goodguys_tower_top_1")
 gem.resolve_pick_team(event: DraftEvent, players: list[ParsedPlayer]) -> int
 ```
 
-Resolve the correct team (2=Radiant, 3=Dire) for a draft event. `DraftEvent.team`
-comes from `m_pGameRules.m_iActiveTeam`, which is reliable for bans but can be wrong
-for picks in HLTV replays and coach-slot edge cases.
+Resolve the team (`2`=Radiant, `3`=Dire, or `0`=unattributed) for a draft event.
+In Captains Mode, `DraftEvent.team` comes directly from the team-partitioned
+`CDOTAGamerulesProxy` slots (0–6 Radiant / 7–13 Dire for bans, 0–4 Radiant / 5–9 Dire
+for picks). In All Pick modes, picks carry the player's team while global bans have
+`team == 0`.
 
-For picks, cross-references the hero name against the post-game player roster. For bans,
-falls back to `event.team`.
+For picks, cross-references the hero name against the post-game player roster first,
+then falls back to `event.team` or `slot_index`. For bans, returns `event.team`
+(`2`, `3`, or `0` for global All Pick bans).
 
 **Example:**
 
 ```python
 for event in match.draft:
     team = gem.resolve_pick_team(event, match.players)
-    side = "Radiant" if team == 2 else "Dire"
+    side = {2: "Radiant", 3: "Dire"}.get(team, "Global")
     action = "picks" if event.is_pick else "bans"
     print(f"{side} {action} {event.hero_name}")
 ```
