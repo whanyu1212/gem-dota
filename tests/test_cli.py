@@ -116,6 +116,41 @@ class TestCli:
         assert exc.value.code == 2
         assert "--indent must be a non-negative integer" in capsys.readouterr().err
 
+    def test_invalid_flags_skip_banner_and_progress(self, monkeypatch, capsys, tmp_path):
+        import gem.cli as cli
+
+        started = False
+
+        def _fail_progress(*args, **kwargs):
+            nonlocal started
+            started = True
+            raise AssertionError("Progress should not start on invalid CLI flags")
+
+        monkeypatch.setattr(cli, "Progress", _fail_progress)
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "gem",
+                "fake.dem",
+                "--format",
+                "json",
+                "--output",
+                str(tmp_path / "out.json"),
+                "--indent",
+                "-1",
+                "--progress",
+            ],
+        )
+
+        with pytest.raises(SystemExit) as exc:
+            main()
+
+        assert exc.value.code == 2
+        captured = capsys.readouterr()
+        assert not started
+        assert "██████" not in captured.out
+        assert "--indent must be a non-negative integer" in captured.err
+
     def test_json_analysis_flag_reaches_parse_to_json(self, monkeypatch, capsys):
         import gem.cli as cli
 

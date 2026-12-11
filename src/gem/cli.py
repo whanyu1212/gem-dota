@@ -372,14 +372,7 @@ def _print_batch_summary(
 # ---------------------------------------------------------------------------
 
 
-def _run_parse(args: argparse.Namespace, console: Console) -> None:
-    json_to_stdout = args.format == "json" and args.output is None
-    tracker = _PhaseTracker(
-        progress=args.progress and not args.quiet,
-        timings=args.timings,
-        console=Console(stderr=True) if json_to_stdout else console,
-    )
-
+def _validate_parse_args(args: argparse.Namespace) -> None:
     if args.analysis and args.format != "json":
         Console(stderr=True).print("[red]Error:[/red] --analysis requires --format json.")
         sys.exit(2)
@@ -390,6 +383,22 @@ def _run_parse(args: argparse.Namespace, console: Console) -> None:
         if args.indent < 0:
             Console(stderr=True).print("[red]Error:[/red] --indent must be a non-negative integer.")
             sys.exit(2)
+    if args.format == "parquet" and args.output is None:
+        Console(stderr=True).print(
+            "[red]Error:[/red] --output is required when --format parquet is selected."
+        )
+        sys.exit(2)
+
+
+def _run_parse(args: argparse.Namespace, console: Console) -> None:
+    _validate_parse_args(args)
+
+    json_to_stdout = args.format == "json" and args.output is None
+    tracker = _PhaseTracker(
+        progress=args.progress and not args.quiet,
+        timings=args.timings,
+        console=Console(stderr=True) if json_to_stdout else console,
+    )
 
     try:
         if args.format == "summary":
@@ -418,12 +427,6 @@ def _run_parse(args: argparse.Namespace, console: Console) -> None:
                 console.print(f"[green]✓[/green] Wrote JSON: [bold]{args.output}[/bold]")
 
         else:  # parquet
-            if args.output is None:
-                Console(stderr=True).print(
-                    "[red]Error:[/red] --output is required when --format parquet is selected."
-                )
-                sys.exit(2)
-
             tracker.start("parse_export_parquet")
             written = parse_to_parquet(args.path, args.output, include=args.include)
             tracker.end("parse_export_parquet")
@@ -512,6 +515,9 @@ def main() -> None:
     if args.subcommand is None:
         _build_parser().print_help()
         sys.exit(0)
+
+    if args.subcommand == "parse":
+        _validate_parse_args(args)
 
     json_to_stdout = args.subcommand == "parse" and args.format == "json" and args.output is None
     console = Console(stderr=json_to_stdout)
