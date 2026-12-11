@@ -47,8 +47,17 @@ class TestCli:
 
         called: dict[str, object] = {}
 
-        def _fake_parse_to_json(path, *, analyze=False, indent=None):
+        def _fake_parse_to_json(
+            path,
+            *,
+            analyze=False,
+            include_combat_log=True,
+            include_entity_visibility=True,
+            indent=None,
+        ):
             called["analyze"] = analyze
+            called["include_combat_log"] = include_combat_log
+            called["include_entity_visibility"] = include_entity_visibility
             called["indent"] = indent
             return '{"match_id": 321}'
 
@@ -59,7 +68,12 @@ class TestCli:
 
         out = capsys.readouterr().out
         assert '{"match_id": 321}' in out
-        assert called == {"analyze": False, "indent": None}
+        assert called == {
+            "analyze": False,
+            "include_combat_log": True,
+            "include_entity_visibility": True,
+            "indent": None,
+        }
 
     def test_json_format_writes_to_file_when_output_given(self, monkeypatch, tmp_path):
         import gem.cli as cli
@@ -70,7 +84,9 @@ class TestCli:
             ["gem", "fake.dem", "--format", "json", "--output", str(out_file)],
         )
         monkeypatch.setattr(
-            cli, "parse_to_json", lambda path, analyze=False, indent=None: '{"match_id": 321}'
+            cli,
+            "parse_to_json",
+            lambda path, **kwargs: '{"match_id": 321}',
         )
 
         main()
@@ -84,8 +100,8 @@ class TestCli:
 
         called: dict[str, object] = {}
 
-        def _fake_parse_to_json(path, *, analyze, indent):
-            called["indent"] = indent
+        def _fake_parse_to_json(path, **kwargs):
+            called.update(kwargs)
             return '{\n  "match_id": 321\n}'
 
         monkeypatch.setattr(
@@ -97,6 +113,44 @@ class TestCli:
 
         assert called["indent"] == indent
         assert '"match_id": 321' in capsys.readouterr().out
+
+    def test_json_stream_exclusion_flags_forward_to_parse_to_json(self, monkeypatch, capsys):
+        import gem.cli as cli
+
+        called: dict[str, object] = {}
+
+        def _fake_parse_to_json(path, **kwargs):
+            called.update(kwargs)
+            return '{"match_id": 321}'
+
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "gem",
+                "fake.dem",
+                "--format",
+                "json",
+                "--no-combat-log",
+                "--no-entity-visibility",
+            ],
+        )
+        monkeypatch.setattr(cli, "parse_to_json", _fake_parse_to_json)
+
+        main()
+
+        assert called["include_combat_log"] is False
+        assert called["include_entity_visibility"] is False
+        assert '{"match_id": 321}' in capsys.readouterr().out
+
+    @pytest.mark.parametrize("flag", ["--no-combat-log", "--no-entity-visibility"])
+    def test_json_stream_flags_require_json_format(self, monkeypatch, capsys, flag):
+        monkeypatch.setattr("sys.argv", ["gem", "fake.dem", flag])
+
+        with pytest.raises(SystemExit) as exc:
+            main()
+
+        assert exc.value.code == 2
+        assert f"{flag} requires --format json" in capsys.readouterr().err
 
     def test_indent_flag_requires_json_format(self, monkeypatch, capsys):
         monkeypatch.setattr("sys.argv", ["gem", "fake.dem", "--indent", "2"])
@@ -156,9 +210,8 @@ class TestCli:
 
         called: dict[str, object] = {}
 
-        def _fake_parse_to_json(path, *, analyze, indent):
-            called["analyze"] = analyze
-            called["indent"] = indent
+        def _fake_parse_to_json(path, **kwargs):
+            called.update(kwargs)
             return '{"match_id": 321, "analysis": {}}'
 
         monkeypatch.setattr("sys.argv", ["gem", "fake.dem", "--format", "json", "--analysis"])
@@ -166,7 +219,12 @@ class TestCli:
 
         main()
 
-        assert called == {"analyze": True, "indent": None}
+        assert called == {
+            "analyze": True,
+            "include_combat_log": True,
+            "include_entity_visibility": True,
+            "indent": None,
+        }
         assert '"analysis"' in capsys.readouterr().out
 
     def test_analysis_flag_requires_json_format(self, monkeypatch, capsys):
@@ -379,9 +437,7 @@ class TestCli:
         import gem.cli as cli
 
         monkeypatch.setattr("sys.argv", ["gem", "fake.dem", "--format", "json", "--timings"])
-        monkeypatch.setattr(
-            cli, "parse_to_json", lambda path, analyze=False, indent=None: '{"match_id": 321}'
-        )
+        monkeypatch.setattr(cli, "parse_to_json", lambda path, **kwargs: '{"match_id": 321}')
 
         main()
 

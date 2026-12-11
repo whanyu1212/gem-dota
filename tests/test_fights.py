@@ -6,7 +6,6 @@ Integration tests parse a real .dem fixture and verify plausible output.
 
 from __future__ import annotations
 
-import json
 import math
 from itertools import combinations_with_replacement
 from types import SimpleNamespace
@@ -1085,16 +1084,13 @@ class TestFightsIntegration:
 
     def test_find_fights_reproduces_the_parsed_fights(self, match):
         # Regrouping from the ParsedMatch alone (no parser state) with the
-        # default settings must give exactly the fights the parse produced,
-        # before and after a JSON round trip.
+        # default settings must give exactly the fights the parse produced.
         from dataclasses import asdict
 
         import gem
 
         expected = [asdict(f) for f in match.fights]
         assert [asdict(f) for f in gem.find_fights(match)] == expected
-        loaded = gem.from_dict(json.loads(gem.to_json(match)))
-        assert [asdict(f) for f in gem.find_fights(loaded)] == expected
 
 
 def _lookup_snap(tick, marker=0, **overrides):

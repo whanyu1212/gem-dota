@@ -60,8 +60,8 @@ Public API
 ``analyze(match)``
     Run every default post-parse analysis and return a ``MatchAnalysis``.
 
-``to_json(match, analysis=...)`` / ``load_json(path)`` / ``from_dict(data)``
-    Write versioned JSON (optionally with analysis) and load it back.
+``to_json(match, analysis=...)`` / ``to_dict(match)``
+    Serialize a parsed match (optionally with analysis) to versioned JSON or plain dicts.
 
 ``resolve_pick_team(event, players)``
     Resolve the team (Radiant/Dire) for a draft pick/ban event.
@@ -189,8 +189,6 @@ from gem.results.models import (
 )
 from gem.results.serialization import (
     SCHEMA_VERSION,
-    from_dict,
-    load_json,
     to_dict,
     to_json,
 )
@@ -244,6 +242,8 @@ def parse_to_json(
     path: str | Path,
     *,
     analyze: bool = False,
+    include_combat_log: bool = True,
+    include_entity_visibility: bool = True,
     indent: int | None = None,
     sort_keys: bool = False,
 ) -> str:
@@ -253,6 +253,11 @@ def parse_to_json(
         path: Path to the ``.dem`` replay file.
         analyze: Also run :func:`gem.analyze` and embed its results under the
             top-level ``analysis`` key.
+        include_combat_log: Whether to include the top-level ``combat_log``
+            stream (default ``True``). When ``False``, the key is omitted.
+        include_entity_visibility: Whether to include the top-level
+            ``entity_visibility_events`` stream (default ``True``). When
+            ``False``, the key is omitted.
         indent: Indentation passed to :func:`json.dumps`.
         sort_keys: Whether to sort object keys.
 
@@ -261,7 +266,14 @@ def parse_to_json(
     """
     match = parse(path)
     analysis = _bundle.analyze(match) if analyze else None
-    return to_json(match, analysis=analysis, indent=indent, sort_keys=sort_keys)
+    return to_json(
+        match,
+        analysis=analysis,
+        include_combat_log=include_combat_log,
+        include_entity_visibility=include_entity_visibility,
+        indent=indent,
+        sort_keys=sort_keys,
+    )
 
 
 def parse_to_dataframe(
@@ -385,8 +397,6 @@ __all__ = [
     "parse",
     "to_dict",
     "to_json",
-    "from_dict",
-    "load_json",
     "SCHEMA_VERSION",
     "parse_to_json",
     "parse_to_dataframe",

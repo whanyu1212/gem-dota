@@ -592,7 +592,7 @@ class ParsedMatch
 
 Top-level parsed output for a single Dota 2 replay.
 
-Source: [src/gem/results/models.py:1089](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1089)
+Source: [src/gem/results/models.py:1092](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1092)
 
 #### Dataclass fields
 
@@ -661,7 +661,7 @@ Signature: `def ParsedMatch.duration_seconds(self) -> float`
 
 Game duration in seconds, derived from ``game_start_tick`` and ``game_end_tick``.
 
-Source: [src/gem/results/models.py:1276](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1276)
+Source: [src/gem/results/models.py:1279](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1279)
 
 ##### `duration_minutes`
 
@@ -669,7 +669,7 @@ Signature: `def ParsedMatch.duration_minutes(self) -> float`
 
 Game duration in minutes, derived from ``game_start_tick`` and ``game_end_tick``.
 
-Source: [src/gem/results/models.py:1282](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1282)
+Source: [src/gem/results/models.py:1285](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1285)
 
 ## Module `gem.state.game_clock`
 
@@ -867,7 +867,7 @@ Source: [src/gem/state/game_clock.py:470](https://github.com/whanyu1212/gem-dota
 
 ## Module `gem.results.serialization`
 
-JSON serialization and deserialization for :class:`ParsedMatch`.
+JSON serialization for :class:`ParsedMatch` and nested result dataclasses.
 
 Source: [src/gem/results/serialization.py](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/serialization.py#L1)
 
@@ -881,34 +881,14 @@ def to_dict(value: Any) -> Any
 
 Convert a supported dataclass or nested value to JSON-compatible data.
 
-Source: [src/gem/results/serialization.py:63](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/serialization.py#L63)
+Source: [src/gem/results/serialization.py:197](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/serialization.py#L197)
 
 ### `to_json`
 
 ```python
-def to_json(match: ParsedMatch, *, analysis: MatchAnalysis | None = None, indent: int | None = None, sort_keys: bool = False) -> str
+def to_json(match: ParsedMatch, *, analysis: MatchAnalysis | None = None, include_combat_log: bool = True, include_entity_visibility: bool = True, indent: int | None = None, sort_keys: bool = False) -> str
 ```
 
 Serialize a :class:`ParsedMatch` to a JSON string.
 
-Source: [src/gem/results/serialization.py:82](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/serialization.py#L82)
-
-### `from_dict`
-
-```python
-def from_dict(data: Mapping[str, Any]) -> ParsedMatch
-```
-
-Rebuild a :class:`ParsedMatch` from :func:`to_json` or :func:`to_dict` data.
-
-Source: [src/gem/results/serialization.py:117](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/serialization.py#L117)
-
-### `load_json`
-
-```python
-def load_json(path: str | Path) -> ParsedMatch
-```
-
-Load a :class:`ParsedMatch` from a JSON file written by :func:`to_json`.
-
-Source: [src/gem/results/serialization.py:171](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/serialization.py#L171)
+Source: [src/gem/results/serialization.py:216](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/serialization.py#L216)

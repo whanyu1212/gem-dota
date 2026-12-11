@@ -637,7 +637,7 @@ def fight_at_tick(match: ParsedMatch, tick: int) -> Fight | None
 
 Return the fight window that contains the given tick, or ``None``.
 
-Source: [src/gem/analysis/combat.py:196](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/analysis/combat.py#L196)
+Source: [src/gem/analysis/combat.py:195](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/analysis/combat.py#L195)
 
 ### `is_active_fight_participant`
 
@@ -647,7 +647,7 @@ def is_active_fight_participant(player_stats: object) -> bool
 
 Return True if a player was an active participant in a fight.
 
-Source: [src/gem/analysis/combat.py:229](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/analysis/combat.py#L229)
+Source: [src/gem/analysis/combat.py:228](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/analysis/combat.py#L228)
 
 ### Top-level classes
 

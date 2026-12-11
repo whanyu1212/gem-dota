@@ -1,14 +1,12 @@
 """The 0.10 ``teamfights`` names, renamed to ``fights`` in 0.11, are gone in 0.13.
 
 "Teamfight" stays reserved for OpenDota's definition (``opendota_teamfights``,
-``teamfight_participation``). Old JSON files that use the ``teamfights`` key
-still load: that is file compatibility, not an API alias.
+``teamfight_participation``).
 """
 
 from __future__ import annotations
 
 import importlib
-import json
 import sys
 
 import pytest
@@ -21,7 +19,7 @@ from gem.analysis.smoke import SmokeAnalysis, SmokeGroupStatus
 from gem.extractors import fights
 from gem.results.dataframes import build_dataframes
 from gem.results.models import ParsedMatch
-from gem.results.serialization import SCHEMA_VERSION, from_dict, to_dict
+from gem.results.serialization import SCHEMA_VERSION, to_dict
 
 
 def _fight() -> fights.Fight:
@@ -99,14 +97,7 @@ def test_old_table_names_are_gone(tmp_path):
         gem.read_parquet_table(tmp_path, "teamfights")
 
 
-def test_json_uses_fights_and_reads_the_old_key(recwarn):
+def test_json_uses_fights_key():
     data = to_dict(ParsedMatch(match_id=1, fights=[_fight()]))
     assert "fights" in data and "teamfights" not in data
     assert SCHEMA_VERSION >= 3  # fights was renamed in schema 3
-
-    old = json.loads(json.dumps(data))
-    old["teamfights"] = old.pop("fights")
-    old["schema_version"] = 2
-    match = from_dict(old)
-    assert [f.deaths for f in match.fights] == [1]
-    assert not [w for w in recwarn if issubclass(w.category, DeprecationWarning)]

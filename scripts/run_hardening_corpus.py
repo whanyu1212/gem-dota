@@ -3,7 +3,7 @@
 For every selected match, parses the replay once and verifies:
 1. ``gem.parse()`` succeeds without unhandled errors, recording wall time and peak RSS.
 2. Core structural invariants hold (players, non-negative counters, monotonic clocks).
-3. Public API surfaces succeed: ``to_json``/``from_dict`` round-trip, ``analyze()``,
+3. Public API surfaces succeed: ``to_json()``, ``analyze()``,
    and ``to_parquet``/``read_parquet_table`` with all optional table groups.
 4. OpenDota field-by-field parity via :mod:`scripts.audit_opendota_parity` for
    parity-eligible matches (excluding ``smoke-only`` entries such as Turbo by default).
@@ -290,14 +290,20 @@ def _run_api_checks(match: ParsedMatch, scratch_dir: Path) -> dict[str, str]:
 
     try:
         serialized = gem.to_json(match)
-        reloaded = gem.from_dict(json.loads(serialized))
-        if reloaded.match_id != match.match_id or len(reloaded.players) != len(match.players):
-            stage_errors["json_roundtrip"] = (
-                f"round-trip mismatch: match_id={reloaded.match_id}/{match.match_id}, "
-                f"players={len(reloaded.players)}/{len(match.players)}"
+        decoded = json.loads(serialized)
+        players = decoded.get("players")
+        if (
+            decoded.get("match_id") != match.match_id
+            or not isinstance(players, list)
+            or len(players) != len(match.players)
+        ):
+            actual_players = len(players) if isinstance(players, list) else type(players).__name__
+            stage_errors["to_json"] = (
+                f"to_json mismatch: match_id={decoded.get('match_id')}/{match.match_id}, "
+                f"players={actual_players}/{len(match.players)}"
             )
     except Exception:
-        stage_errors["json_roundtrip"] = traceback.format_exc(limit=6).strip()
+        stage_errors["to_json"] = traceback.format_exc(limit=6).strip()
 
     try:
         gem.analyze(match)
@@ -340,7 +346,7 @@ def evaluate_match(
         entry: Corpus index record for the match.
         archive_path: Local path to the compressed ``.dem.bz2`` / zstd archive.
         opendota_path: Local path to ``<match_id>.opendota.json``.
-        run_api_checks: Whether to exercise JSON round-trip, ``analyze()``, and Parquet.
+        run_api_checks: Whether to exercise ``to_json()``, ``analyze()``, and Parquet.
         include_smoke_parity: Also run OpenDota parity on ``smoke-only`` matches (e.g. Turbo).
         keep_dem_dir: Optional directory to persist decompressed ``.dem`` files.
         manifest_dir: Directory containing ``manifest.json`` for ``stale_fields`` and
@@ -642,7 +648,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--skip-api-checks",
         action="store_true",
-        help="Skip JSON round-trip, analyze(), and Parquet checks (parse + invariants + parity only).",
+        help="Skip to_json(), analyze(), and Parquet checks (parse + invariants + parity only).",
     )
     parser.add_argument(
         "--include-smoke-parity",

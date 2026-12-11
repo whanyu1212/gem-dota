@@ -1,51 +1,73 @@
 # JSON Output Shape
 
-`gem.to_json()` and `gem.parse_to_json()` serialize the same `ParsedMatch` object returned
-by `gem.parse()`. JSON is gem's full-fidelity export: it keeps every nested record, and
-`gem.load_json()` reads it back into a `ParsedMatch`. Use it for saved artifacts, API
-responses, and downstream systems that do not use pandas.
+`gem.to_json()` and `gem.parse_to_json()` serialize the `ParsedMatch` object returned by
+`gem.parse()` as strict, versioned JSON. Use JSON for API responses, web tools, archived
+snapshots, and downstream systems that do not use pandas.
 
 ```python
 import gem
 
-json_str = gem.parse_to_json("my_replay.dem", indent=2)
+json_str = gem.parse_to_json("my_replay.dem")
 
 match = gem.parse("my_replay.dem")
 json_str = gem.to_json(match, indent=2)
 data = gem.to_dict(match)  # the same match fields as a plain dict, without metadata
 ```
 
-From the CLI:
+From the CLI (compact by default; pass `--indent N` to pretty-print):
 
 ```bash
 python -m gem my_replay.dem --format json > match.json
 python -m gem my_replay.dem --format json --analysis --output match.json
+python -m gem my_replay.dem --format json --no-combat-log --no-entity-visibility --output summary.json
 ```
 
-## Saving and loading
+::: info Write-only interchange format
+JSON output is write-only (`gem.load_json()` and `gem.from_dict()` were removed in v0.18).
+When you need a `ParsedMatch` in Python, call `gem.parse()` directly on the `.dem` file
+(the bundled Rust engine parses a typical match in ~1.3 s). For reusable tabular storage
+across many matches, export Parquet with `gem.to_parquet()` / `gem.parse_many_to_parquet()`
+and read back with `gem.read_parquet_table()`.
+:::
 
-Save a parsed match when you want a portable, versioned snapshot you can inspect,
-archive without keeping the raw `.dem`, share with non-Python consumers, or reuse
-with embedded `--analysis` output. Loading a 40-minute replay's ~57 MB JSON takes a
-few seconds, comparable to re-parsing the `.dem` with the bundled Rust engine.
+## Controlling payload size (raw streams)
+
+By default, `to_json()` writes every serializable field on `ParsedMatch`, including the
+high-volume `combat_log` and `entity_visibility_events` streams. On a typical match those
+two top-level arrays account for ~90–95% of the JSON payload.
+
+When a consumer only needs match metadata, player summaries/curves, fights, objectives,
+wards, runes, and analysis results, omit the raw streams before serialization:
 
 ```python
-from pathlib import Path
+# Skip both raw streams (~90–95% smaller, ~10× faster to serialize):
+slim = gem.to_json(
+    match,
+    include_combat_log=False,
+    include_entity_visibility=False,
+)
 
-import gem
-
-match = gem.parse("my_replay.dem")
-Path("match.json").write_text(gem.to_json(match), encoding="utf-8")
-
-loaded = gem.load_json("match.json")
-assert loaded == match
-
-hero = gem.find_player(loaded, "Axe")  # every analysis helper works on a loaded match
+# One call from a replay path:
+slim = gem.parse_to_json(
+    "my_replay.dem",
+    include_combat_log=False,
+    include_entity_visibility=False,
+)
 ```
 
-`gem.load_json()` restores the original Python types: enums such as `log_type`, tuples such
-as `position_log`, and integer keys such as `final_items` slots. `gem.from_dict()` does the
-same for an already-decoded JSON object.
+From the CLI:
+
+```bash
+python -m gem parse my_replay.dem --format json \
+    --no-combat-log --no-entity-visibility --output match_slim.json
+```
+
+- Excluded streams are omitted as top-level keys (not written as `[]`), so consumers can
+  tell the difference between an excluded stream and an empty match.
+- Per-player event logs (`kills_log`, `purchase_log`, `runes_log`, `buyback_log`) and
+  `hero_visibility_events` remain included.
+- Internal provenance and lookup caches (`_match_details_fields`,
+  `ParsedPlayer._ability_snapshots`) are never serialized.
 
 ## Including analysis results
 
@@ -61,27 +83,15 @@ json_str = gem.to_json(match, analysis=analysis)
 json_str = gem.parse_to_json("my_replay.dem", analyze=True)
 ```
 
-The `analysis` section is for JSON consumers such as web tools and other languages. It is
-not decoded by `gem.load_json()`; in Python, call `gem.analyze(loaded)` again, which gives
-the same results.
-
-## Versioning and compatibility
+## Versioning and strict JSON
 
 Every `to_json()` payload carries `schema_version` (currently `4`) and `gem_version`
 beside the match fields:
 
-- Files from older gem versions, including ones written before `schema_version` existed,
-  still load. Fields they do not contain fall back to their defaults.
-- Schema 3 files still load: schema 4 only changed the `analysis` section, which
-  `load_json()` does not decode (gem 0.13 removed its interpretation fields).
-- Schema 2 and earlier named gem's fight list `teamfights`; it loads as `fights`.
-- Schema 1 (gem 0.10 and earlier) stored `lane_pos` on a different grid, which cannot
-  be converted; it loads empty.
-- Keys the running gem does not know are ignored.
-- A file with a `schema_version` newer than the running gem supports raises `ValueError`;
-  upgrade `gem-dota` to read it.
-- Output is strict JSON: `NaN` and infinite floats raise `ValueError` instead of being
-  written as non-standard literals.
+- `schema_version` (`gem.SCHEMA_VERSION`) tracks breaking changes to the JSON layout for
+  downstream consumers.
+- Output is strict JSON (`allow_nan=False`): `NaN` and infinite floats raise `ValueError`
+  instead of being written as non-standard literals.
 
 ## Top-level shape
 
@@ -153,7 +163,7 @@ Most match events are arrays of records:
 
 | Field | Contents |
 |---|---|
-| `combat_log` | Normalized damage, death, heal, item, ability, modifier, gold, XP, rune, and buyback events |
+| `combat_log` | Normalized damage, death, heal, item, ability, modifier, gold, XP, rune, and buyback events (omit with `include_combat_log=False`) |
 | `draft` | Picks and bans in replay order |
 | `wards` | Observer and sentry placements with coordinates |
 | `objectives` | OpenDota-shaped objective timeline |
@@ -162,6 +172,8 @@ Most match events are arrays of records:
 | `opendota_teamfights` | OpenDota-compatible teamfight windows |
 | `smoke_events` | Smoke activations with grouped heroes and exact per-member modifier lifecycles |
 | `neutral_item_finds` | Neutral item find user messages |
+| `hero_visibility_events` | Authoritative change-only visibility transitions for canonical player heroes |
+| `entity_visibility_events` | Packet-boundary visibility transitions for networked Dota NPCs (omit with `include_entity_visibility=False`) |
 | `vision_modifiers` | Vision-relevant modifier applications with semantic, lifecycle, pairing, and provenance evidence |
 | `vision_modifier_pairing_issues` | Ambiguous or orphan modifier removals that were not force-paired |
 

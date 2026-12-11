@@ -16,8 +16,8 @@ match = gem.parse("my_replay.dem")
 `gem.parse()` runs both replay ingestion and post-parse assembly in the bundled
 Rust engine (`1.3 s` median wall time across a 63-match GCE `c3-standard-8`
 corpus, `70.4 MiB/s`; see
-[Parser Performance](../deep-dives/parser-performance.md)). Save the result with
-`gem.to_json()` or Parquet to reuse it without parsing again.
+[Parser Performance](../deep-dives/parser-performance.md)). Export the result with
+`gem.to_json()` for downstream JSON consumers or Parquet for tabular storage.
 
 ---
 

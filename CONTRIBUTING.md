@@ -235,16 +235,15 @@ For changes that affect OpenDota-compatible output, run the offline parity audit
 before and after and compare the two:
 
 ```bash
-uv run python scripts/audit_opendota_parity.py --save-gem-json tmp/gem-json-before --json-out tmp/before.json
+uv run python scripts/audit_opendota_parity.py --json-out tmp/before.json
 # ...make the change...
-uv run python scripts/audit_opendota_parity.py --save-gem-json tmp/gem-json-after \
+uv run python scripts/audit_opendota_parity.py \
     --json-out tmp/after.json --compare tmp/before.json --examples
 ```
 
 It maps gem's output format onto OpenDota's and reports every shared field's match
 rate on the local fixtures OpenDota parsed. `--compare` lists what improved or got
-worse, and exits non-zero if any field got worse. `--gem-json-dir` re-audits cached
-output in seconds instead of re-parsing. OpenDota does not re-parse a match it has
+worse, and exits non-zero if any field got worse. OpenDota does not re-parse a match it has
 already parsed, so a fixture's JSON keeps the rules it was parsed and served with: a
 manifest entry's `opendota_json_predates` names the odota/parser or odota/core rule
 changes it is older than, and the audit reports mismatches on the fields those touch

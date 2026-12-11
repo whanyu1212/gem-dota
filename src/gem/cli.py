@@ -89,6 +89,16 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="N",
         help="With --format json, pretty-print JSON with N-space indentation (default: compact).",
     )
+    parse_cmd.add_argument(
+        "--no-combat-log",
+        action="store_true",
+        help="With --format json, omit the raw top-level combat_log stream.",
+    )
+    parse_cmd.add_argument(
+        "--no-entity-visibility",
+        action="store_true",
+        help="With --format json, omit the raw top-level entity_visibility_events stream.",
+    )
     _add_common_flags(parse_cmd)
 
     # ── batch subcommand ────────────────────────────────────────────────────
@@ -425,6 +435,14 @@ def _validate_parse_args(args: argparse.Namespace) -> list[str] | None:
         if args.indent < 0:
             Console(stderr=True).print("[red]Error:[/red] --indent must be a non-negative integer.")
             sys.exit(2)
+    if args.no_combat_log and args.format != "json":
+        Console(stderr=True).print("[red]Error:[/red] --no-combat-log requires --format json.")
+        sys.exit(2)
+    if args.no_entity_visibility and args.format != "json":
+        Console(stderr=True).print(
+            "[red]Error:[/red] --no-entity-visibility requires --format json."
+        )
+        sys.exit(2)
     if args.tables and args.format != "parquet":
         Console(stderr=True).print("[red]Error:[/red] --tables requires --format parquet.")
         sys.exit(2)
@@ -470,7 +488,13 @@ def _run_parse(
 
         elif args.format == "json":
             tracker.start("parse_serialize_json")
-            payload = parse_to_json(args.path, analyze=args.analysis, indent=args.indent)
+            payload = parse_to_json(
+                args.path,
+                analyze=args.analysis,
+                include_combat_log=not args.no_combat_log,
+                include_entity_visibility=not args.no_entity_visibility,
+                indent=args.indent,
+            )
             tracker.end("parse_serialize_json")
 
             if args.output is None:

@@ -74,8 +74,8 @@ fight.players          # list[FightPlayer], one per slot
 ### Regrouping fights
 
 Filtering can only drop fights; it cannot merge two fights the default grouping split.
-`gem.find_fights` regroups a parsed (or `gem.load_json`-loaded) match with your own
-window and radius, without parsing the replay again:
+`gem.find_fights` regroups a parsed match with your own window and radius, without
+parsing the replay again:
 
 ```python
 # Group by time only, as OpenDota does: simultaneous fights anywhere become one.

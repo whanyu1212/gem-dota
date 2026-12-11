@@ -130,12 +130,11 @@ def find_fights(
     """Group a parsed match's hero deaths into fights with your own settings.
 
     ``match.fights`` uses the defaults. Filtering it can only drop fights; this
-    regroups them instead, without parsing the replay again (a loaded
-    :func:`gem.load_json` match works too). With the defaults it returns the
-    same fights as ``match.fights``.
+    regroups them instead, without parsing the replay again. With the defaults
+    it returns the same fights as ``match.fights``.
 
     Args:
-        match: A parsed or loaded match.
+        match: A parsed match.
         window_s: Seconds after a fight's last death that a new death still
             joins it.
         radius: Largest distance, in world units, between a death and a

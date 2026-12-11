@@ -55,8 +55,7 @@ def analyze(match: ParsedMatch) -> MatchAnalysis:
     ``build_*`` helpers directly when you need non-default options.
 
     Args:
-        match: A fully populated :class:`ParsedMatch`, from :func:`gem.parse`
-            or :func:`gem.load_json`.
+        match: A fully populated :class:`ParsedMatch`, from :func:`gem.parse`.
 
     Returns:
         A :class:`MatchAnalysis` holding every analysis result.
