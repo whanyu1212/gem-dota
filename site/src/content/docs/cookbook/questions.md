@@ -23,6 +23,11 @@ pandas — with no hidden tags, scores, or verdicts.
     <span class="guide-card-title">Did the Roshan team win the next fight?</span>
     <span class="guide-card-desc">Joins <code>match.roshans</code>, <code>match.aegis_events</code>, <code>match.fights</code>, and the game clock.</span>
   </a>
+  <a class="guide-card" href="/cookbook/buybacks">
+    <span class="guide-card-kicker guide-card-kicker--script">Script + DataFrame</span>
+    <span class="guide-card-title">Did buybacks save the fight or the base — or end in a dieback?</span>
+    <span class="guide-card-desc">Joins <code>player.buybacks</code>, <code>match.fights</code>, subsequent hero deaths, and allied buildings lost.</span>
+  </a>
 </div>
 
 ## Economy and farming

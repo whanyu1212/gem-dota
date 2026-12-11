@@ -5,13 +5,12 @@
 /changelog
 /cookbook/
 /cookbook/bits-and-bytes-primer
+/cookbook/buybacks
 /cookbook/core-farm
 /cookbook/fights
-/cookbook/objectives
-/cookbook/lead
 /cookbook/lanes
-/cookbook/runes
-/cookbook/stacks
+/cookbook/lead
+/cookbook/objectives
 /cookbook/proto-fields/
 /cookbook/proto-fields/base-gcmessages
 /cookbook/proto-fields/c-peer2peer-netmessages
@@ -101,7 +100,9 @@
 /cookbook/proto-parsing-pipeline
 /cookbook/questions
 /cookbook/roshan-next-fight
+/cookbook/runes
 /cookbook/smoke-to-kill
+/cookbook/stacks
 /cookbook/wards
 /deep-dives/
 /deep-dives/entity-field-decoders
