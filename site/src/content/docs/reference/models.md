@@ -1,39 +1,21 @@
 # Models
 
-Output dataclasses produced by `gem.parse()`.
+Typed output dataclasses produced by `gem.parse()`.
 
-See also: [Full Match Data](../guides/04_match_data.md), [Quickstart](../guides/01_quickstart.md)
+See also: [Full Match Data](../guides/04_match_data.md), [Time Series and DataFrames](../guides/05_timeseries.md), and [DataFrames Reference](dataframes.md).
 
-## Notable recent fields
+## Key dataclasses
 
-- `ParsedMatch.radiant_team_id` / `dire_team_id`: `int` — tournament team ID (matches OpenDota `/teams/{id}` URL). `0` for pub games.
-- `ParsedMatch.radiant_team_name` / `dire_team_name`: `str` — team name (e.g. `"Xtreme Gaming"`). Empty string for pub games.
-- `ParsedMatch.radiant_team_tag` / `dire_team_tag`: `str` — team tag (e.g. `"XG"`). Empty string for pub games.
-- `ParsedPlayer.steam_id`: `int` — 64-bit Steam ID. `0` if unavailable.
-- `ParsedPlayer.account_id`: `int` — 32-bit account ID (the ID in OpenDota/Dotabuff player URLs). `0` if unavailable.
-- `ParsedMatch.neutral_item_finds`: `list[NeutralItemFoundEvent]` — replay-observed neutral item finds from `DOTA_UM_FoundNeutralItem`, including resolved item and enhancement keys.
-- `ParsedMatch.vision_modifiers`: `list[VisionModifierEvent]` *(experimental)* — evidence-preserving applications of direct reveals, reveal auras, and aura carriers.
-- `ParsedMatch.vision_modifier_pairing_issues`: `list[VisionModifierPairingIssue]` *(experimental)* — ambiguous/orphan removal evidence without fabricated applications.
-- `ParsedMatch.hero_visibility_events`: `list[HeroVisibilityEvent]` — authoritative,
-  change-only visibility states for canonical player heroes, read from each
-  team's replay bitset. `unknown` means the replay state was unavailable; it
-  does not mean hidden.
-- `ParsedMatch.entity_visibility_events`: `list[EntityVisibilityEvent]` —
-  identity-safe packet-boundary visibility and active lifecycle for networked
-  Dota NPC entities.
-- `ParsedMatch.tormentors`: `list[TormentorKill]` — chronological Tormentor kill events.
-- `ParsedMatch.shrines`: `list[ShrineKill]` — chronological Shrine of Wisdom destruction events.
-- `ParsedPlayer.damage_by_type`: `dict[str, int]` — total damage dealt by damage type (`physical`, `magical`, `pure`).
-- `ParsedPlayer.damage_taken_by_type`: `dict[str, int]` — total damage taken by damage type.
-- `ParsedPlayer.buyback_log`: `list[CombatLogEntry]` — buyback events attributed to the player.
-- `ParsedPlayer.lane_efficiency_pct`: `int` — lane efficiency percentage derived from lane gold.
-
-## TormentorKill
-
-- `tick`: game tick of the kill.
-- `killer`: NPC name of the killing unit.
-- `killer_player_id`: player slot (`0-9`) of the killer when resolved, else `-1`.
-- `kill_number`: sequential Tormentor kill number in the match.
+| Type | Role |
+|---|---|
+| `ParsedMatch` | Top-level match container: metadata, `game_clock`, `players`, `combat_log`, `draft`, `fights`, `opendota_teamfights`, `wards`, `runes`, `towers`, `barracks`, `roshans`, `tormentors`, `shrines`, `aegis_events`, `smoke_events`, `neutral_item_finds`, `neutral_creeps`, `camp_stacks`, and visibility streams |
+| `ParsedPlayer` | Per-player identity (`steam_id`, `account_id`, `hero_name`, `team`), sampled time series, minute series (`gold_t`, `xp_t`, `lh_t`, `dn_t`, `tower_damage_t`, `hero_damage_t`, `camps_stacked_t`), `gold_ledger`, `buybacks`, `assists_log`, `purchase_log`, `damage_by_type`, and lane stats |
+| `GameClock` | Pause-aware conversion between replay ticks and in-game seconds (`game_time_at`, `game_seconds_at`, `tick_at`, `format_tick`) |
+| `GoldLedger` / `GoldLedgerSnapshot` | End-of-game and per-minute earned, spent, and lost gold breakdown |
+| `BuybackEvent` | Buyback tick, exact gold cost from the ledger, and reliable/unreliable split |
+| `NeutralItemFoundEvent` | Crafted neutral item tier, item key, enhancement key, and player ID from `DOTA_UM_FoundNeutralItem` |
+| `HeroVisibilityEvent` / `EntityVisibilityEvent` | Authoritative per-team visibility transitions for player heroes and networked NPC entities |
+| `VisionModifierEvent` / `VisionModifierPairingIssue` | *(Experimental)* Evidence-preserving reveal modifier lifecycles and pairing diagnostics |
 
 ---
 

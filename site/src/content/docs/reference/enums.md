@@ -15,7 +15,7 @@ Used in multiple output fields (for example, attacker/target team in combat entr
 |---:|---|
 | `2` | Radiant |
 | `3` | Dire |
-| `0` | Unknown / unset |
+| `0` | Unknown / unset (also used for global unattributed bans in All Pick) |
 
 ---
 
@@ -25,11 +25,13 @@ Used in multiple output fields (for example, attacker/target team in combat entr
 
 | Value | Meaning |
 |---:|---|
-| `1` | All Pick |
+| `1` | All Pick (legacy) |
 | `2` | Captains Mode |
 | `3` | Random Draft |
 | `4` | Single Draft |
-| `22` | Ranked All Pick |
+| `16` | Captains Draft |
+| `22` | All Draft (Ranked & Unranked All Pick) |
+| `23` | Turbo |
 
 ---
 
@@ -41,6 +43,7 @@ Used in multiple output fields (for example, attacker/target team in combat entr
 |---:|---|
 | `0` | Public matchmaking |
 | `1` | Practice |
+| `2` | Tournament |
 | `7` | Ranked matchmaking |
 
 ---
