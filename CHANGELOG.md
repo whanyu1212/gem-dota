@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Selective DataFrame & Parquet table export (`tables=`, CLI `--tables`)**: added a `tables` parameter to `build_dataframes()`, `parse_to_dataframe()`, `to_parquet()`, `parse_to_parquet()`, and `parse_many_to_parquet()` (propagated to subprocess workers), an `ALL_TABLES` constant in `gem.results.dataframes`, and a repeatable/comma-separated `--tables` flag on `python -m gem parse --format parquet` and `python -m gem batch`. Unselected tables — including `combat_log`, `entity_visibility`, and unselected `analysis` builders — are skipped before extraction, cutting Parquet export time by ~60–87% when raw streams are not needed. Optional tables named in `tables` are included automatically without requiring `include`, and any `include` groups passed alongside `tables` are added on top.
+
 ### Changed
 
 - **Compact CLI JSON output by default (`--indent`)**: `python -m gem parse --format json` now emits compact JSON (`indent=None`) by default instead of hardcoding `indent=2`, avoiding ~2–4.5 s of formatting overhead and 35–85 MiB of whitespace on typical replays. Pass `--indent N` (non-negative integer, valid with `--format json`) to pretty-print. Also removed dead `batch_dataframe` / `write_dataframe` phase labels from `gem.cli`.

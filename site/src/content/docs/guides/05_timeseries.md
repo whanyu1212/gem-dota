@@ -162,6 +162,14 @@ load a single table across all of them with `gem.read_parquet_table()`:
 ```python
 gem.parse_many_to_parquet("replays/", "./out", workers=4)
 combat = gem.read_parquet_table("./out", "combat_log")  # adds a `replay` column
+
+# Export only a subset of tables (skips combat_log and other unselected tables):
+gem.parse_many_to_parquet(
+    "replays/",
+    "./out",
+    workers=4,
+    tables=["match", "player_summary", "players_minute", "wards"],
+)
 ```
 
 Memory stays bounded by the worker count while parsing, and loading scales with the

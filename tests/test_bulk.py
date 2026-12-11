@@ -305,6 +305,41 @@ class TestReadParquetTable:
 
         parse.assert_not_called()
 
+    def test_unknown_table_fails_before_parsing(self, tmp_path):
+        (tmp_path / "123.dem").touch()
+
+        with (
+            patch("gem.parse") as parse,
+            pytest.raises(ValueError, match="Unknown DataFrame table"),
+        ):
+            gem.parse_many_to_parquet(tmp_path, tmp_path / "out", tables=["nope"])
+
+        parse.assert_not_called()
+
+    @_needs_pyarrow
+    def test_one_shot_tables_iterable_applies_to_every_replay(self, tmp_path):
+        replay_dir = tmp_path / "replays"
+        replay_dir.mkdir()
+        for name in ("123", "456"):
+            (replay_dir / f"{name}.dem").touch()
+
+        with patch("gem.parse", _ok):
+            written = gem.parse_many_to_parquet(
+                replay_dir,
+                tmp_path / "out",
+                workers=1,
+                progress=False,
+                tables=(name for name in ["player_summary", "match"]),
+            )
+
+        by_replay: dict[str, list[str]] = {}
+        for path in written:
+            by_replay.setdefault(path.parent.name, []).append(path.stem)
+        assert by_replay == {
+            "123": ["match", "player_summary"],
+            "456": ["match", "player_summary"],
+        }
+
     def test_missing_table_raises(self, tmp_path):
         with pytest.raises(FileNotFoundError, match="combat_log"):
             gem.read_parquet_table(tmp_path, "combat_log")

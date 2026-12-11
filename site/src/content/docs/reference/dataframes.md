@@ -46,6 +46,31 @@ match has no rows for it, so per-replay files concatenate cleanly.
 | `"vision_modifier_pairing_issues"` | Flat ambiguous/orphan modifier removal evidence |
 | `"player_kills_log"`, `"player_assists_log"`, `"player_purchase_log"`, `"player_runes_log"`, `"player_buyback_log"` | Per-player kill, assist, purchase, rune, and buyback logs |
 
+### Selecting specific tables
+
+Pass `tables=[...]` to `build_dataframes()`, `parse_to_dataframe()`, `to_parquet()`,
+`parse_to_parquet()`, or `parse_many_to_parquet()` to extract and export only the tables
+you need (any table name in `ALL_TABLES`, from core tables and/or optional groups):
+
+```python
+frames = gem.parse_to_dataframe(
+    "my_replay.dem",
+    tables=["match", "player_summary", "players_minute", "player_gold_ledger"],
+)
+gem.parse_many_to_parquet(
+    "replays/",
+    "./out",
+    workers=4,
+    tables=["match", "player_summary", "wards", "fights"],
+)
+```
+
+Unselected tables — including `combat_log`, `entity_visibility`, and unselected post-parse
+`analysis` builders — are never extracted, avoiding most of the export time and disk size
+when you do not need raw event streams. Optional tables named in `tables` are activated
+automatically without needing `include`, and any `include` groups passed alongside `tables`
+are added on top (so `tables=[], include=["analysis"]` exports only the `analysis` group).
+
 ### Optional groups
 
 Pass `include=["analysis"]`, `include=["gold_ledger"]`, and/or `include=["opendota"]` to add these tables.
@@ -78,9 +103,9 @@ Source: [src/gem/results/dataframes.py](https://github.com/whanyu1212/gem-dota/b
 ### `build_dataframes`
 
 ```python
-def build_dataframes(match: ParsedMatch, *, include: Iterable[str] = ()) -> dict[str, pd.DataFrame]
+def build_dataframes(match: ParsedMatch, *, include: Iterable[str] = (), tables: Iterable[str] | None = None) -> dict[str, pd.DataFrame]
 ```
 
 Convert a :class:`ParsedMatch` into a dict of flat pandas DataFrames.
 
-Source: [src/gem/results/dataframes.py:418](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/dataframes.py#L418)
+Source: [src/gem/results/dataframes.py:429](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/dataframes.py#L429)

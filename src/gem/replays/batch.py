@@ -178,11 +178,13 @@ class _InProcessParquetPool:
         *,
         output_dir: Path,
         include: tuple[str, ...],
+        tables: tuple[str, ...] | None = None,
         index: bool,
         check_deadline: Callable[[], float | None],
     ) -> None:
         self._output_dir = output_dir
         self._include = include
+        self._tables = tables
         self._index = index
         self._check_deadline = check_deadline
         self._pending: Path | None = None
@@ -208,6 +210,7 @@ class _InProcessParquetPool:
                 match,
                 self._output_dir / path.stem,
                 include=self._include,
+                tables=self._tables,
                 index=self._index,
             )
             return [(path, written)]
@@ -302,6 +305,7 @@ class _SubprocessParquetPool:
         *,
         output_dir: Path,
         include: tuple[str, ...],
+        tables: tuple[str, ...] | None = None,
         index: bool,
         check_deadline: Callable[[], float | None] = lambda: None,
         max_tasks_per_child: int = _MAX_TASKS_PER_CHILD,
@@ -309,6 +313,7 @@ class _SubprocessParquetPool:
         self._max_workers = max_workers
         self._output_dir = output_dir
         self._include = include
+        self._tables = tables
         self._index = index
         self._check_deadline = check_deadline
         self._max_tasks_per_child = max_tasks_per_child
@@ -322,6 +327,7 @@ class _SubprocessParquetPool:
         base_config: dict[str, Any] = {
             "output_dir": str(self._output_dir),
             "include": list(self._include),
+            "tables": list(self._tables) if self._tables is not None else None,
             "index": self._index,
         }
         conn: _IPCConnection
@@ -578,6 +584,7 @@ def _parquet_workers(
     *,
     output_dir: Path,
     include: tuple[str, ...],
+    tables: tuple[str, ...] | None = None,
     index: bool,
     check_deadline: Callable[[], float | None],
 ) -> Iterator[_ParquetPool]:
@@ -590,6 +597,7 @@ def _parquet_workers(
         _InProcessParquetPool(
             output_dir=output_dir,
             include=include,
+            tables=tables,
             index=index,
             check_deadline=check_deadline,
         )
@@ -598,6 +606,7 @@ def _parquet_workers(
             workers,
             output_dir=output_dir,
             include=include,
+            tables=tables,
             index=index,
             check_deadline=check_deadline,
         )
@@ -698,6 +707,7 @@ def parse_many_to_parquet(
     progress: bool = True,
     timeout: float | None = None,
     include: Iterable[str] = (),
+    tables: Iterable[str] | None = None,
     index: bool = False,
 ) -> list[Path]:
     """Parse multiple replays and write each to its own parquet subdirectory.
@@ -732,6 +742,8 @@ def parse_many_to_parquet(
             single-worker calls finish the current synchronous step first.
             ``None`` means no limit.
         include: Optional table groups to add (see :func:`gem.parse_to_dataframe`).
+        tables: Optional explicit table names to export (see
+            :func:`gem.parse_to_dataframe`).
         index: Whether to include the DataFrame index in parquet output.
 
     Returns:
@@ -740,6 +752,8 @@ def parse_many_to_parquet(
 
     Raises:
         TimeoutError: If the batch deadline expires.
+        ValueError: If ``include`` names an unknown group, ``tables`` names an
+            unknown table, or ``workers <= 0``.
         Exception: Executor, worker-crash, or export failures propagate;
             ordinary parse failures are skipped. Previously written and
             partially written files remain after failure or timeout.
@@ -752,11 +766,11 @@ def parse_many_to_parquet(
         TimeElapsedColumn,
     )
 
-    from gem.results.dataframes import _resolve_include
+    from gem.results.dataframes import _resolve_tables
 
-    # Resolve once: a one-shot iterable would otherwise be exhausted by the
-    # first export, and an unknown group should fail before any parsing.
-    include = tuple(sorted(_resolve_include(include)))
+    # Resolve once: one-shot iterables would otherwise be exhausted by the
+    # first export, and unknown groups/tables should fail before any parsing.
+    resolved_tables = _resolve_tables(include=include, tables=tables)
 
     paths = _collect_paths(source, recursive=recursive)
     deadline = None if timeout is None else monotonic() + timeout
@@ -811,7 +825,8 @@ def parse_many_to_parquet(
         with _parquet_workers(
             n_workers,
             output_dir=out_root,
-            include=include,
+            include=(),
+            tables=resolved_tables,
             index=index,
             check_deadline=remaining,
         ) as pool:
