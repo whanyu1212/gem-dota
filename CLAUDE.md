@@ -196,8 +196,7 @@ matches = gem.parse_many([...])           # bulk, parallel workers
 Headline exports (see `__all__` for the full list):
 - **Parse:** `parse`, `parse_to_dataframe`, `parse_to_json`, `parse_to_parquet`,
   `parse_many`, `parse_many_to_parquet`, `read_parquet_table`,
-  `to_dict`/`to_json`/`to_parquet`, `ParseResult` (`parse_many_to_dataframe`
-  is deprecated)
+  `to_dict`/`to_json`/`to_parquet`, `ParseResult`
 - **Load:** `load_json` / `from_dict` rebuild a `ParsedMatch` from `to_json`
   output (versioned by `SCHEMA_VERSION`; the `analysis` section is not decoded)
 - **Models:** `ParsedMatch`, `ParsedPlayer`, `ChatEntry`, `NeutralItemFoundEvent`

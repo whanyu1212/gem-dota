@@ -10,7 +10,7 @@ Auto-generated from source docstrings. All public classes and functions follow
 | [Public API](api.md) | `parse()`, `find_player()`, JSON, DataFrame, and Parquet helpers |
 | [Models](models.md) | `ParsedMatch`, `ParsedPlayer`, output dataclasses |
 | [DataFrames](dataframes.md) | `parse_to_dataframe()`, `to_parquet()`, `to_json()`, `to_dict()` — export to pandas, Parquet, or JSON |
-| [Batch](batch.md) | `parse_many()`, `parse_many_to_parquet()`, `read_parquet_table()` — parallel multi-replay processing (`parse_many_to_dataframe()` is deprecated) |
+| [Batch](batch.md) | `parse_many()`, `parse_many_to_parquet()`, `read_parquet_table()` — parallel multi-replay processing |
 | [Analysis Helpers](analysis.md) | Spatial, combat, vision, regions, farming, smoke, and Roshan helpers |
 | [Catalog](catalog.md) | Grouped hero, item, ability, league, XP, and map-data lookups |
 | [Constants](constants.md) | Compatibility facade for `hero_display()`, `item_display()`, name lookups |

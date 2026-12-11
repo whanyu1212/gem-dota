@@ -3,7 +3,6 @@
 from gem.replays.batch import (
     ParseResult,
     parse_many,
-    parse_many_to_dataframe,
     parse_many_to_parquet,
     read_parquet_table,
 )
@@ -25,7 +24,6 @@ __all__ = [
     "fetch_replay",
     "fetch_replay_url",
     "parse_many",
-    "parse_many_to_dataframe",
     "parse_many_to_parquet",
     "read_parquet_table",
 ]

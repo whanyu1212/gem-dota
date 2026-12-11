@@ -17,9 +17,6 @@ Public API
 ``read_parquet_table(output_dir, table)``
     Load one table across every replay written by ``parse_many_to_parquet``.
 
-``parse_many_to_dataframe(source)``
-    Deprecated. Parse multiple replays and concatenate into per-table DataFrames.
-
 ``fetch_replay(match_id, out_dir)``
     Download and decompress a replay from OpenDota in one call.
 
@@ -153,7 +150,6 @@ from gem.extractors.fights import (
 from gem.replays.batch import (
     ParseResult,
     parse_many,
-    parse_many_to_dataframe,
     parse_many_to_parquet,
     read_parquet_table,
 )
@@ -374,7 +370,6 @@ __all__ = [
     "ReplayDataError",
     "TruncatedReplayError",
     "parse_many",
-    "parse_many_to_dataframe",
     "parse_many_to_parquet",
     "read_parquet_table",
     "ParsedMatch",

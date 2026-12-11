@@ -9,7 +9,7 @@ Subcommands
     Parse a single replay — summary, JSON, or parquet output.
 
 ``batch``
-    Parse many replays in parallel — parquet or dataframe output.
+    Parse many replays in parallel — parquet output.
 """
 
 from __future__ import annotations
@@ -79,6 +79,13 @@ def _build_parser() -> argparse.ArgumentParser:
         "--analysis",
         action="store_true",
         help="With --format json, embed gem.analyze() results under an 'analysis' key.",
+    )
+    parse_cmd.add_argument(
+        "--indent",
+        type=int,
+        default=None,
+        metavar="N",
+        help="With --format json, pretty-print JSON with N-space indentation (default: compact).",
     )
     _add_common_flags(parse_cmd)
 
@@ -162,8 +169,6 @@ _PHASE_LABELS: dict[str, str] = {
     "write_json": "Writing JSON file",
     "parse_export_parquet": "Parsing & exporting Parquet",
     "batch_parquet": "Batch → Parquet",
-    "batch_dataframe": "Batch → DataFrame",
-    "write_dataframe": "Writing DataFrames",
 }
 
 
@@ -378,6 +383,13 @@ def _run_parse(args: argparse.Namespace, console: Console) -> None:
     if args.analysis and args.format != "json":
         Console(stderr=True).print("[red]Error:[/red] --analysis requires --format json.")
         sys.exit(2)
+    if args.indent is not None:
+        if args.format != "json":
+            Console(stderr=True).print("[red]Error:[/red] --indent requires --format json.")
+            sys.exit(2)
+        if args.indent < 0:
+            Console(stderr=True).print("[red]Error:[/red] --indent must be a non-negative integer.")
+            sys.exit(2)
 
     try:
         if args.format == "summary":
@@ -390,7 +402,7 @@ def _run_parse(args: argparse.Namespace, console: Console) -> None:
 
         elif args.format == "json":
             tracker.start("parse_serialize_json")
-            payload = parse_to_json(args.path, analyze=args.analysis, indent=2)
+            payload = parse_to_json(args.path, analyze=args.analysis, indent=args.indent)
             tracker.end("parse_serialize_json")
 
             if args.output is None:
