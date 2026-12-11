@@ -1041,7 +1041,10 @@ class ParsedPlayer:
     observer_uses: int = 0
     sentry_uses: int = 0
     observers_placed: int = 0
-    _ability_snapshots: list[tuple[int, dict[str, int]]] = field(default_factory=list)
+    _ability_snapshots: list[tuple[int, dict[str, int]]] = field(
+        default_factory=list,
+        metadata={"serialize": False},
+    )
     # Append-only: ParsedPlayer is a public dataclass and supports positional
     # construction, so new fields go last to avoid shifting existing callers.
     game_times_min: list[int] = field(default_factory=list)

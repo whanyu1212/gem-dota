@@ -196,9 +196,7 @@ matches = gem.parse_many([...])           # bulk, parallel workers
 Headline exports (see `__all__` for the full list):
 - **Parse:** `parse`, `parse_to_dataframe`, `parse_to_json`, `parse_to_parquet`,
   `parse_many`, `parse_many_to_parquet`, `read_parquet_table`,
-  `to_dict`/`to_json`/`to_parquet`, `ParseResult`
-- **Load:** `load_json` / `from_dict` rebuild a `ParsedMatch` from `to_json`
-  output (versioned by `SCHEMA_VERSION`; the `analysis` section is not decoded)
+  `to_dict`/`to_json`/`to_parquet`, `SCHEMA_VERSION`, `ParseResult`
 - **Models:** `ParsedMatch`, `ParsedPlayer`, `ChatEntry`, `NeutralItemFoundEvent`
 - **Analysis helpers (post-parse):** `find_player`, `position_at_tick`,
   `net_worth_at`, `fight_at_tick`, `find_fights`, `heroes_near`,
@@ -207,8 +205,7 @@ Headline exports (see `__all__` for the full list):
 - **Fights vs teamfights:** `ParsedMatch.fights` is gem's own list of every
   fight (users filter or regroup it); "teamfight" names are reserved for
   OpenDota's definition (`opendota_teamfights`, `teamfight_participation`).
-  The gem 0.10 `teamfights` names were removed in 0.13; JSON files with the old
-  `teamfights` key still load (`results/serialization.py`).
+  The gem 0.10 `teamfights` names were removed in 0.13.
 - **Experimental:** `build_farming_routes`, `FarmingRoute`, `build_rosh_conversions`,
   `RoshConversion`, `build_smoke_analysis`, `SmokeAnalysis`,
   `build_fight_positioning`, `FightPositioning`; `analyze` runs them all and
@@ -660,7 +657,7 @@ scripts (`test_audit_camp_annotations.py`, `test_audit_opendota_fixture_constant
   `scripts/audit_opendota_parity.py` before and after (`--json-out`, then
   `--compare`). It normalizes gem's format onto OpenDota's and reports every
   shared field's match rate on the local fixtures; Linear HY-72 tracks the
-  remaining gaps. `--save-gem-json` / `--gem-json-dir` cache parses.
+  remaining gaps.
 - Shared parsed-match fixtures in `tests/conftest.py` are lazy and read-only by
   convention. Tests that mutate output or configure different extractors must use
   isolated setup. Reference JSON is a separate dependency from replay parsing.

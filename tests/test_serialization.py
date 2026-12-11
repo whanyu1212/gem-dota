@@ -9,6 +9,7 @@ import pytest
 
 import gem
 import gem.api
+import gem.results.serialization
 from gem.analysis.farming import build_farming_routes
 from gem.analysis.fight_positioning import build_fight_positioning
 from gem.analysis.roshan import build_rosh_conversions
@@ -35,6 +36,127 @@ from gem.results.models import (
 )
 from gem.results.serialization import SCHEMA_VERSION
 from gem.state.game_clock import GameClock, GamePause
+
+
+def _generic_dataclass_to_dict(value: object) -> dict[str, object]:
+    out: dict[str, object] = {}
+    for f in fields(value):  # type: ignore[arg-type]
+        if not f.metadata.get("serialize", True):
+            continue
+        raw = getattr(value, f.name)
+        out[f.name] = list(raw) if isinstance(raw, tuple) else raw
+    return out
+
+
+def _rich_match() -> ParsedMatch:
+    """A match populating nested records, streams, and internal fields."""
+    player = ParsedPlayer(
+        player_id=0,
+        hero_name="npc_dota_hero_axe",
+        team=2,
+        times=[30, 60],
+        gold_t=[500, 650],
+        hp_t=[700, 0],
+        max_hp_t=[900, 900],
+        mana_t=[310.5, 0.0],
+        max_mana_t=[400.25, 400.25],
+        tower_damage_t_min=[0, 250],
+        camps_stacked_t_min=[0, 1],
+        position_log=[(30, 100.5, -50.25), (60, 101.0, -49.0)],
+        final_items={0: "item_blink", 5: "item_black_king_bar"},
+        kills_log=[CombatLogEntry(tick=40, log_type=CombatLogType.DEATH)],
+        assists_log=[
+            AssistLogEntry(tick=100, victim="npc_dota_hero_lina", game_time_s=30, ambiguous=False)
+        ],
+        damage_targets={"axe_counter_helix": {"npc_dota_hero_lina": 600}},
+        max_hero_hit={"inflictor": "axe_culling_blade", "key": "x", "value": 700, "time": 912},
+        _ability_snapshots=[(27_516, {"axe_berserkers_call": 1})],
+    )
+    player.lane_pos = {"100": {"70": 3}}
+    player.buybacks = [
+        BuybackEvent(
+            tick=13,
+            player_slot=0,
+            cost=1836,
+            net_worth=21278,
+            cost_exact=True,
+            reliable_gold=1625,
+            unreliable_gold=211,
+        )
+    ]
+    player.gold_ledger = GoldLedger(
+        final=GoldLedgerSnapshot(
+            tick=90, game_time_s=62, spent_on_buybacks=1836, summon_kill_gold=1326
+        ),
+        per_minute=[GoldLedgerSnapshot(tick=30, game_time_s=0)],
+    )
+    return ParsedMatch(
+        match_id=8822520406,
+        players=[player] + [ParsedPlayer(player_id=i) for i in range(1, 10)],
+        combat_log=[
+            CombatLogEntry(
+                tick=10,
+                log_type=CombatLogType.DAMAGE,
+                value=5,
+                source=CombatLogSource.S2_BULK,
+                assist_players=(0, 3),
+            )
+        ],
+        objectives=[{"type": "building_kill", "time": 600, "key": "npc_dota_badguys_tower1_mid"}],
+        hero_visibility_events=[
+            HeroVisibilityEvent(
+                tick=100,
+                player_id=0,
+                hero_name="npc_dota_hero_axe",
+                entity_index=5,
+                entity_serial=1,
+                radiant_state=VisibilityState.VISIBLE,
+                dire_state=VisibilityState.HIDDEN,
+            )
+        ],
+        entity_visibility_events=[
+            EntityVisibilityEvent(
+                tick=120,
+                entity_index=300,
+                entity_serial=2,
+                class_name="CDOTA_BaseNPC_Creep_Neutral",
+                npc_name="npc_dota_neutral_kobold",
+                team=None,
+                active=True,
+                radiant_state=VisibilityState.VISIBLE,
+                dire_state=VisibilityState.UNKNOWN,
+            )
+        ],
+        fights=[
+            Fight(
+                start_tick=1,
+                end_tick=2,
+                first_death_tick=1,
+                last_death_tick=1,
+                deaths=1,
+                players=[FightPlayer(player_id=0, item_uses={"item_blink": 1})],
+            )
+        ],
+        game_clock=GameClock(
+            game_start_tick=30_206,
+            pauses=[GamePause(start_tick=31_143, end_tick=33_920), GamePause(40_000, None)],
+            game_start_time_s=1019.3,
+            net_tick_offset=374,
+        ),
+        runes=[
+            Rune(
+                spawn_tick=40,
+                rune_type=5,
+                x=15388.0,
+                y=20815.0,
+                end_tick=50,
+                outcome="bottled",
+                player_id=6,
+                used_tick=90,
+            ),
+            Rune(spawn_tick=60, rune_type=0, x=None, y=None),
+        ],
+    )
 
 
 class TestSerializationHelpers:
@@ -231,15 +353,20 @@ class TestSerializationHelpers:
             "first_death_fallback",
         }
 
-    def test_to_dict_omits_internal_match_details_provenance(self):
+    def test_to_dict_omits_internal_fields(self):
         match = ParsedMatch(match_id=7)
         match._match_details_fields.add("duration")
         match.players[0]._match_details_fields.add("hero_damage")
+        match.players[0]._ability_snapshots = [(27_516, {"axe_berserkers_call": 2})]
 
         data = gem.to_dict(match)
+        decoded = json.loads(gem.to_json(match))
 
         assert "_match_details_fields" not in data
         assert "_match_details_fields" not in data["players"][0]
+        assert "_ability_snapshots" not in data["players"][0]
+        assert "_ability_snapshots" not in decoded["players"][0]
+        assert gem.ability_level_at_tick(match.players[0], "axe_berserkers_call", 27_516) == 2
 
     def test_to_dict_preserves_vision_lifecycle_and_pairing_evidence(self):
         match = ParsedMatch(
@@ -295,251 +422,166 @@ class TestSerializationHelpers:
 
         assert decoded["match_id"] == 999
 
-
-def _awkward_match() -> ParsedMatch:
-    """A match populating every type the JSON decoder has to restore."""
-    player = ParsedPlayer(
-        player_id=0,
-        hero_name="npc_dota_hero_axe",
-        team=2,
-        times=[30, 60],
-        gold_t=[500, 650],
-        tower_damage_t_min=[0, 250],
-        camps_stacked_t_min=[0, 1],
-        position_log=[(30, 100.5, -50.25), (60, 101.0, -49.0)],
-        final_items={0: "item_blink", 5: "item_black_king_bar"},
-        kills_log=[CombatLogEntry(tick=40, log_type=CombatLogType.DEATH)],
-        damage_targets={"axe_counter_helix": {"npc_dota_hero_lina": 600}},
-        max_hero_hit={"inflictor": "axe_culling_blade", "key": "x", "value": 700, "time": 912},
-        _ability_snapshots=[(27_516, {"axe_berserkers_call": 1})],
-    )
-    player.lane_pos = {"100": {"70": 3}}
-    return ParsedMatch(
-        match_id=8822520406,
-        players=[player] + [ParsedPlayer(player_id=i) for i in range(1, 10)],
-        combat_log=[
-            CombatLogEntry(
-                tick=10,
-                log_type=CombatLogType.DAMAGE,
-                value=5,
-                source=CombatLogSource.S2_BULK,
-            )
-        ],
-        objectives=[{"type": "building_kill", "time": 600, "key": "npc_dota_badguys_tower1_mid"}],
-        hero_visibility_events=[
-            HeroVisibilityEvent(
-                tick=100,
-                player_id=0,
-                hero_name="npc_dota_hero_axe",
-                entity_index=5,
-                entity_serial=1,
-                radiant_state=VisibilityState.VISIBLE,
-                dire_state=VisibilityState.HIDDEN,
-            )
-        ],
-        entity_visibility_events=[
-            EntityVisibilityEvent(
-                tick=120,
-                entity_index=300,
-                entity_serial=2,
-                class_name="CDOTA_BaseNPC_Creep_Neutral",
-                npc_name="npc_dota_neutral_kobold",
-                team=None,
-                active=True,
-                radiant_state=VisibilityState.VISIBLE,
-                dire_state=VisibilityState.UNKNOWN,
-            )
-        ],
-        fights=[
-            Fight(
-                start_tick=1,
-                end_tick=2,
-                first_death_tick=1,
-                last_death_tick=1,
-                deaths=1,
-                players=[FightPlayer(player_id=0, item_uses={"item_blink": 1})],
-            )
-        ],
-        game_clock=GameClock(
-            game_start_tick=30_206,
-            pauses=[GamePause(start_tick=31_143, end_tick=33_920), GamePause(40_000, None)],
-            game_start_time_s=1019.3,
-            net_tick_offset=374,
-        ),
-        runes=[
-            Rune(
-                spawn_tick=40,
-                rune_type=5,
-                x=15388.0,
-                y=20815.0,
-                end_tick=50,
-                outcome="bottled",
-                player_id=6,
-                used_tick=90,
-            ),
-            Rune(spawn_tick=60, rune_type=0, x=None, y=None),
-        ],
-    )
-
-
-class TestJsonRoundTrip:
-    def test_from_dict_restores_every_field_type(self):
-        match = _awkward_match()
-
-        loaded = gem.from_dict(json.loads(gem.to_json(match)))
-
-        assert loaded == match
-        player = loaded.players[0]
-        assert player.position_log[0] == (30, 100.5, -50.25)
-        assert isinstance(player.position_log[0], tuple)
-        assert isinstance(player._ability_snapshots[0], tuple)
-        assert player.final_items == {0: "item_blink", 5: "item_black_king_bar"}
-        assert player.lane_pos == {"100": {"70": 3}}
-        assert player.kills_log[0].log_type is CombatLogType.DEATH
-        assert loaded.combat_log[0].source is CombatLogSource.S2_BULK
-        assert loaded.hero_visibility_events[0].dire_state is VisibilityState.HIDDEN
-        assert loaded.game_clock is not None
-        assert loaded.game_clock.pauses[1] == GamePause(40_000, None)
-        assert loaded.fights[0].players[0].item_uses == {"item_blink": 1}
-        assert loaded.runes[0].used_tick == 90 and loaded.runes[1].outcome == "still_there"
-
-    def test_from_dict_accepts_bare_to_dict_payload(self):
-        match = _awkward_match()
-
-        assert gem.from_dict(json.loads(json.dumps(gem.to_dict(match)))) == match
-
-    def test_from_dict_ignores_unknown_keys_and_defaults_missing_ones(self):
-        data = {"match_id": 7, "field_from_a_future_version": [1, 2]}
-
-        loaded = gem.from_dict(data)
-
-        assert loaded.match_id == 7
-        assert loaded.combat_log == []
-
-    def test_hero_hp_and_mana_round_trip(self):
-        player = ParsedPlayer(
-            player_id=0,
-            times=[30, 60],
-            hp_t=[700, 0],
-            max_hp_t=[900, 900],
-            mana_t=[310.5, 0.0],
-            max_mana_t=[400.25, 400.25],
-        )
-        match = ParsedMatch(players=[player])
-
-        loaded = gem.from_dict(json.loads(gem.to_json(match))).players[0]
-
-        assert loaded.hp_t == [700, 0]
-        assert loaded.max_hp_t == [900, 900]
-        assert loaded.mana_t == [310.5, 0.0]
-        assert loaded.max_mana_t == [400.25, 400.25]
-
-    def test_json_without_hero_hp_and_mana_loads_them_empty(self):
-        data = json.loads(gem.to_json(ParsedMatch(players=[ParsedPlayer(player_id=0)])))
-        for key in ("hp_t", "max_hp_t", "mana_t", "max_mana_t"):
-            del data["players"][0][key]
-
-        loaded = gem.from_dict(data).players[0]
-
-        assert (loaded.hp_t, loaded.max_hp_t, loaded.mana_t, loaded.max_mana_t) == ([], [], [], [])
-
-    def test_gold_ledger_and_exact_buybacks_round_trip(self):
-        player = ParsedPlayer(player_id=0, gold=6069)
-        player.buybacks = [
-            BuybackEvent(
-                tick=13,
-                player_slot=0,
-                cost=1836,
-                net_worth=21278,
-                cost_exact=True,
-                reliable_gold=1625,
-                unreliable_gold=211,
-            )
-        ]
-        player.gold_ledger = GoldLedger(
-            # summon_kill_gold is set and midas_gold left None, as on a 7.41 replay.
-            final=GoldLedgerSnapshot(
-                tick=90, game_time_s=62, spent_on_buybacks=1836, summon_kill_gold=1326
-            ),
-            per_minute=[GoldLedgerSnapshot(tick=30, game_time_s=0)],
-        )
-        match = ParsedMatch(players=[player])
-
-        assert gem.from_dict(json.loads(gem.to_json(match))) == match
-
-    def test_older_json_without_gold_ledger_fields_loads_with_defaults(self):
-        payload = json.loads(gem.to_json(ParsedMatch(players=[ParsedPlayer(player_id=0)])))
-        player = payload["players"][0]
-        del player["gold"], player["gold_ledger"]
-        player["buybacks"] = [{"tick": 1, "player_slot": 0, "cost": 500, "net_worth": 3900}]
-
-        loaded = gem.from_dict(payload).players[0]
-
-        assert (loaded.gold, loaded.gold_ledger) == (0, None)
-        assert loaded.buybacks == [BuybackEvent(tick=1, player_slot=0, cost=500, net_worth=3900)]
-        assert loaded.buybacks[0].cost_exact is False
-
-    def test_assists_log_and_assist_players_round_trip(self):
-        player = ParsedPlayer(
-            player_id=0,
-            assists_log=[
-                AssistLogEntry(
-                    tick=100, victim="npc_dota_hero_lina", game_time_s=30, ambiguous=False
-                ),
-                AssistLogEntry(
-                    tick=200, victim="npc_dota_hero_lion", game_time_s=63, ambiguous=True
-                ),
-            ],
-        )
-        death = CombatLogEntry(
-            tick=100,
+    def test_direct_builders_match_dataclass_fields_and_order(self):
+        combat_entry = CombatLogEntry(
+            tick=1234,
             log_type=CombatLogType.DEATH,
+            attacker_name="npc_dota_hero_axe",
+            damage_source_name="npc_dota_hero_axe",
             target_name="npc_dota_hero_lina",
+            inflictor_name="axe_culling_blade",
+            value=450,
+            attacker_is_hero=True,
             target_is_hero=True,
-            assist_players=(0, 3),
+            attacker_is_illusion=False,
+            target_is_illusion=False,
+            ability_level=3,
+            gold_reason=12,
+            xp_reason=1,
+            value_name="item_blink",
+            damage_type="pure",
+            stun_duration=1.5,
+            neutral_camp_type=2,
+            neutral_camp_team=3,
+            location_x=100.5,
+            location_y=-200.25,
+            timestamp_s=42.5,
+            game_time_s=42,
+            will_reincarnate=True,
+            visible_radiant=True,
+            visible_dire=False,
+            modifier_duration_s=5.0,
+            modifier_elapsed_duration_s=2.5,
+            attacker_team=2,
+            target_team=3,
+            source=CombatLogSource.S2_DIRECT,
+            aura_modifier=False,
+            modifier_purged=True,
+            modifier_purged_duration_s=1.25,
+            rune_type=4,
+            attacker_is_hero_present=True,
+            target_is_hero_present=True,
+            attacker_is_illusion_present=True,
+            target_is_illusion_present=True,
+            assist_players=(1, 2, 4),
         )
-        match = ParsedMatch(players=[player], combat_log=[death])
+        hero_vis = HeroVisibilityEvent(
+            tick=500,
+            player_id=3,
+            hero_name="npc_dota_hero_lina",
+            entity_index=42,
+            entity_serial=7,
+            radiant_state=VisibilityState.VISIBLE,
+            dire_state=VisibilityState.HIDDEN,
+        )
+        entity_vis = EntityVisibilityEvent(
+            tick=600,
+            entity_index=310,
+            entity_serial=9,
+            class_name="CDOTA_BaseNPC_Creep_Neutral",
+            npc_name="npc_dota_neutral_kobold",
+            team=4,
+            active=False,
+            radiant_state=VisibilityState.UNKNOWN,
+            dire_state=VisibilityState.VISIBLE,
+        )
 
-        loaded = gem.from_dict(json.loads(gem.to_json(match)))
-        assert loaded == match
-        assert loaded.combat_log[0].assist_players == (0, 3)
+        default_combat_entry = CombatLogEntry(tick=1, log_type=CombatLogType.DAMAGE)
+        for obj in (combat_entry, default_combat_entry, hero_vis, entity_vis):
+            actual = gem.to_dict(obj)
+            expected = _generic_dataclass_to_dict(obj)
+            assert list(actual.keys()) == list(expected.keys())
+            assert actual == expected
+            # Also exercise the homogeneous list fast path and heterogeneous fallback.
+            assert gem.to_dict([obj]) == [expected]
+            assert gem.to_dict([obj, {"extra": 1}]) == [expected, {"extra": 1}]
+        assert gem.to_dict([hero_vis, entity_vis]) == [
+            _generic_dataclass_to_dict(hero_vis),
+            _generic_dataclass_to_dict(entity_vis),
+        ]
 
-    def test_older_json_without_assists_log_loads_empty(self):
-        payload = json.loads(gem.to_json(ParsedMatch(players=[ParsedPlayer(player_id=0)])))
-        del payload["players"][0]["assists_log"]
+    @pytest.mark.parametrize("name", ["from_dict", "load_json"])
+    def test_deserialization_helpers_removed(self, name):
+        assert name not in gem.__all__
+        assert name not in gem.api.__all__
+        assert not hasattr(gem, name)
+        assert not hasattr(gem.api, name)
+        assert not hasattr(gem.results.serialization, name)
 
-        loaded = gem.from_dict(payload)
-        assert loaded.players[0].assists_log == []
 
-    def test_schema_1_flat_lane_pos_is_dropped(self):
-        # Schema 1 counted a 64-unit world grid as {"x_y": n}; it cannot be
-        # converted to OpenDota's cell map, so it loads empty.
-        data = gem.to_dict(_awkward_match())
-        data["schema_version"] = 1
-        data["players"][0]["lane_pos"] = {"64_64": 3}
-        loaded = gem.from_dict(data)
-        assert loaded.players[0].lane_pos == {}
-        assert loaded.players[0].hero_name == _awkward_match().players[0].hero_name
+class TestJsonExportOptions:
+    def test_to_json_includes_raw_streams_by_default(self):
+        match = _rich_match()
 
-    def test_schema_1_without_version_key_is_upgraded(self):
-        data = gem.to_dict(_awkward_match())
-        data.pop("schema_version", None)
-        data["players"][0]["lane_pos"] = {"64_64": 3}
-        assert gem.from_dict(data).players[0].lane_pos == {}
+        decoded = json.loads(gem.to_json(match))
 
-    def test_from_dict_rejects_newer_schema_version(self):
-        with pytest.raises(ValueError, match="newer gem"):
-            gem.from_dict({"schema_version": SCHEMA_VERSION + 1, "match_id": 7})
+        assert len(decoded["combat_log"]) == 1
+        assert decoded["combat_log"][0]["assist_players"] == [0, 3]
+        assert len(decoded["entity_visibility_events"]) == 1
+        assert len(decoded["hero_visibility_events"]) == 1
+        assert "_ability_snapshots" not in decoded["players"][0]
 
-    def test_load_json_reads_file(self, tmp_path):
-        match = _awkward_match()
-        path = tmp_path / "match.json"
-        path.write_text(gem.to_json(match), encoding="utf-8")
+    @pytest.mark.parametrize(
+        ("include_combat_log", "include_entity_visibility"),
+        [
+            (False, True),
+            (True, False),
+            (False, False),
+        ],
+    )
+    def test_to_json_omits_excluded_raw_streams(
+        self, include_combat_log: bool, include_entity_visibility: bool
+    ):
+        match = _rich_match()
 
-        assert gem.load_json(path) == match
+        decoded = json.loads(
+            gem.to_json(
+                match,
+                include_combat_log=include_combat_log,
+                include_entity_visibility=include_entity_visibility,
+            )
+        )
 
-    def test_analysis_section_is_embedded_on_request_and_ignored_on_load(self):
-        match = _awkward_match()
+        assert ("combat_log" in decoded) is include_combat_log
+        assert ("entity_visibility_events" in decoded) is include_entity_visibility
+        # Per-player logs and hero visibility remain included.
+        assert len(decoded["players"][0]["kills_log"]) == 1
+        assert len(decoded["hero_visibility_events"]) == 1
+
+    def test_to_json_skips_excluded_streams_before_serialization(self):
+        match = _rich_match()
+        # Non-finite float / unserializable sentinel inside excluded streams must not be touched.
+        match.combat_log[0].location_x = float("nan")
+        match.entity_visibility_events = [object()]  # type: ignore[list-item]
+
+        decoded = json.loads(
+            gem.to_json(
+                match,
+                include_combat_log=False,
+                include_entity_visibility=False,
+            )
+        )
+
+        assert "combat_log" not in decoded
+        assert "entity_visibility_events" not in decoded
+
+    def test_parse_to_json_forwards_stream_flags(self, monkeypatch):
+        monkeypatch.setattr(gem.api, "parse", lambda path: _rich_match())
+
+        decoded = json.loads(
+            gem.parse_to_json(
+                "dummy.dem",
+                include_combat_log=False,
+                include_entity_visibility=False,
+            )
+        )
+
+        assert "combat_log" not in decoded
+        assert "entity_visibility_events" not in decoded
+        assert decoded["match_id"] == 8822520406
+
+    def test_analysis_section_is_embedded_on_request(self):
+        match = _rich_match()
 
         decoded = json.loads(gem.to_json(match, analysis=gem.analyze(match)))
 
@@ -549,7 +591,6 @@ class TestJsonRoundTrip:
             "farming_routes",
             "fight_positioning",
         }
-        assert gem.from_dict(decoded) == match
 
     def test_to_json_rejects_nan(self):
         match = ParsedMatch()
@@ -616,11 +657,23 @@ class TestAnalyze:
 
 @pytest.mark.integration
 @pytest.mark.slow
-def test_full_replay_json_round_trip(canonical_parsed_match, tmp_path):
-    path = tmp_path / "match.json"
-    path.write_text(gem.to_json(canonical_parsed_match), encoding="utf-8")
+def test_full_replay_json_serialization(canonical_parsed_match):
+    full_payload = gem.to_json(canonical_parsed_match)
+    trimmed_payload = gem.to_json(
+        canonical_parsed_match,
+        include_combat_log=False,
+        include_entity_visibility=False,
+    )
 
-    loaded = gem.load_json(path)
+    full = json.loads(full_payload)
+    trimmed = json.loads(trimmed_payload)
 
-    assert loaded == canonical_parsed_match
-    assert gem.to_dict(gem.analyze(loaded)) == gem.to_dict(gem.analyze(canonical_parsed_match))
+    assert full["match_id"] == canonical_parsed_match.match_id
+    assert len(full["combat_log"]) == len(canonical_parsed_match.combat_log)
+    assert len(full["entity_visibility_events"]) == len(
+        canonical_parsed_match.entity_visibility_events
+    )
+    assert all("_ability_snapshots" not in p for p in full["players"])
+    assert "combat_log" not in trimmed
+    assert "entity_visibility_events" not in trimmed
+    assert len(trimmed_payload) < len(full_payload)

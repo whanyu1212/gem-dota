@@ -46,6 +46,8 @@ The `parse` keyword is optional. `python -m gem match.dem` is identical to
 | `--tables` | table name(s), repeatable or comma-separated | all core + `--include` | With `--format parquet`, export only specific tables (skips unselected core tables and analyses) |
 | `--analysis` | flag | off | With `--format json`, embed `gem.analyze()` results under an `analysis` key |
 | `--indent` | non-negative integer | compact | With `--format json`, pretty-print JSON with N-space indentation |
+| `--no-combat-log` | flag | off | With `--format json`, omit the raw top-level `combat_log` stream |
+| `--no-entity-visibility` | flag | off | With `--format json`, omit the raw top-level `entity_visibility_events` stream |
 | `--progress` | flag | off | Show a live phase-by-phase progress bar |
 | `--timings` | flag | off | Print a timing breakdown after parsing |
 | `--quiet`, `-q` | flag | off | Suppress banner and non-essential output |
@@ -65,12 +67,14 @@ python -m gem my_replay.dem --quiet
 ### JSON output
 
 With `--format json`, the full `ParsedMatch` structure is serialized as compact JSON by
-default. Pass `--indent N` to pretty-print, and omit `--output` to print JSON to stdout:
+default. Pass `--indent N` to pretty-print, `--no-combat-log` / `--no-entity-visibility`
+to drop the large raw streams, and omit `--output` to print JSON to stdout:
 
 ```bash
 python -m gem my_replay.dem --format json
 python -m gem parse my_replay.dem --format json --output match.json
 python -m gem parse my_replay.dem --format json --indent 2 --output match.json
+python -m gem parse my_replay.dem --format json --no-combat-log --no-entity-visibility --output match_slim.json
 ```
 
 Timings go to stderr when JSON is written to stdout, so piping works cleanly:

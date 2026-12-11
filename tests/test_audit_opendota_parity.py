@@ -523,33 +523,30 @@ class TestReport:
 
 
 class TestCommandLine:
-    def _fixtures(self, tmp_path: Path) -> tuple[Path, Path]:
-        fixtures, cache = tmp_path / "fixtures", tmp_path / "gem-json"
+    def _fixtures(self, tmp_path: Path) -> Path:
+        fixtures = tmp_path / "fixtures"
         fixtures.mkdir()
-        cache.mkdir()
         (fixtures / "1.dem").write_bytes(b"")
         (fixtures / "1.opendota.json").write_text(json.dumps(_opendota()))
         # Known only from Steam: OpenDota has no parsed data, so it is skipped.
         (fixtures / "2.dem").write_bytes(b"")
         (fixtures / "2.opendota.json").write_text(json.dumps({"radiant_gold_adv": None}))
-        (cache / "1.json").write_text(gem.to_json(_match()))
-        return fixtures, cache
+        return fixtures
 
     def test_fixture_ids_skip_matches_opendota_did_not_parse(self, tmp_path):
-        fixtures, _ = self._fixtures(tmp_path)
+        fixtures = self._fixtures(tmp_path)
 
         assert audit.fixture_ids(fixtures) == ["1"]
 
-    def test_runs_from_cached_gem_json_and_writes_a_summary(self, tmp_path, capsys):
-        fixtures, cache = self._fixtures(tmp_path)
+    def test_runs_from_parsed_match_and_writes_a_summary(self, tmp_path, capsys, monkeypatch):
+        fixtures = self._fixtures(tmp_path)
         summary = tmp_path / "summary.json"
+        monkeypatch.setattr(gem, "parse", lambda _path: _match())
 
         code = audit.main(
             [
                 "--fixtures-dir",
                 str(fixtures),
-                "--gem-json-dir",
-                str(cache),
                 "--workers",
                 "1",
                 "--json-out",
@@ -567,17 +564,16 @@ class TestCommandLine:
             "known_bug": {},
         }
 
-    def test_compare_fails_when_a_field_got_worse(self, tmp_path):
-        fixtures, cache = self._fixtures(tmp_path)
+    def test_compare_fails_when_a_field_got_worse(self, tmp_path, monkeypatch):
+        fixtures = self._fixtures(tmp_path)
         baseline = tmp_path / "baseline.json"
         baseline.write_text(json.dumps({"player.deaths": {"matched": 1, "total": 1}}))
+        monkeypatch.setattr(gem, "parse", lambda _path: _match())
 
         code = audit.main(
             [
                 "--fixtures-dir",
                 str(fixtures),
-                "--gem-json-dir",
-                str(cache),
                 "--workers",
                 "1",
                 "--compare",
@@ -587,17 +583,16 @@ class TestCommandLine:
 
         assert code == 1
 
-    def test_compare_fails_when_a_baseline_field_disappears(self, tmp_path, capsys):
-        fixtures, cache = self._fixtures(tmp_path)
+    def test_compare_fails_when_a_baseline_field_disappears(self, tmp_path, capsys, monkeypatch):
+        fixtures = self._fixtures(tmp_path)
         baseline = tmp_path / "baseline.json"
         baseline.write_text(json.dumps({"player.renamed_away": {"matched": 1, "total": 1}}))
+        monkeypatch.setattr(gem, "parse", lambda _path: _match())
 
         code = audit.main(
             [
                 "--fixtures-dir",
                 str(fixtures),
-                "--gem-json-dir",
-                str(cache),
                 "--workers",
                 "1",
                 "--compare",
@@ -611,10 +606,9 @@ class TestCommandLine:
     def test_no_parsed_fixtures_is_an_error(self, tmp_path):
         assert audit.main(["--fixtures-dir", str(tmp_path)]) == 1
 
-    def test_compare_rejects_incompatible_known_bug_baseline(self, tmp_path, capsys):
-        fixtures, cache = tmp_path / "fixtures", tmp_path / "gem-json"
+    def test_compare_rejects_incompatible_known_bug_baseline(self, tmp_path, capsys, monkeypatch):
+        fixtures = tmp_path / "fixtures"
         fixtures.mkdir()
-        cache.mkdir()
         match, od = TestKnownOpenDotaBug()._meepo_aegis_match()
         od["radiant_gold_adv"] = [0]
         (fixtures / "1.dem").write_bytes(b"")
@@ -638,7 +632,7 @@ class TestCommandLine:
                 }
             )
         )
-        (cache / "1.json").write_text(gem.to_json(match))
+        monkeypatch.setattr(gem, "parse", lambda _path: match)
         # Simulate a baseline from before known_bug normalization was applied.
         baseline = tmp_path / "baseline.json"
         baseline.write_text(
@@ -655,8 +649,6 @@ class TestCommandLine:
             [
                 "--fixtures-dir",
                 str(fixtures),
-                "--gem-json-dir",
-                str(cache),
                 "--workers",
                 "1",
                 "--compare",

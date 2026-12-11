@@ -10,14 +10,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Selective DataFrame & Parquet table export (`tables=`, CLI `--tables`)**: added a `tables` parameter to `build_dataframes()`, `parse_to_dataframe()`, `to_parquet()`, `parse_to_parquet()`, and `parse_many_to_parquet()` (propagated to subprocess workers), an `ALL_TABLES` constant in `gem.results.dataframes`, and a repeatable/comma-separated `--tables` flag on `python -m gem parse --format parquet` and `python -m gem batch`. Unselected tables — including `combat_log`, `entity_visibility`, and unselected `analysis` builders — are skipped before extraction, cutting Parquet export time by ~60–87% when raw streams are not needed. Optional tables named in `tables` are included automatically without requiring `include`, and any `include` groups passed alongside `tables` are added on top.
+- **Raw-stream opt-out controls on JSON export (`include_combat_log`, `include_entity_visibility`, CLI `--no-combat-log` / `--no-entity-visibility`)**: added `include_combat_log: bool = True` and `include_entity_visibility: bool = True` to `to_json()` and `parse_to_json()`, plus `--no-combat-log` and `--no-entity-visibility` flags on `python -m gem parse --format json`. Excluded streams are skipped before dict conversion (omitting the top-level `combat_log` / `entity_visibility_events` keys while keeping per-player logs and `hero_visibility_events`), cutting full-match JSON size by ~90–95% and serialization time from ~0.7 s to ~0.07 s when raw streams are not needed.
 
 ### Changed
 
 - **Compact CLI JSON output by default (`--indent`)**: `python -m gem parse --format json` now emits compact JSON (`indent=None`) by default instead of hardcoding `indent=2`, avoiding ~2–4.5 s of formatting overhead and 35–85 MiB of whitespace on typical replays. Pass `--indent N` (non-negative integer, valid with `--format json`) to pretty-print. Also removed dead `batch_dataframe` / `write_dataframe` phase labels from `gem.cli`.
+- **Faster `to_dict()` / `to_json()` serialization**: replaced per-instance dataclass reflection (`is_dataclass()` / `fields()` / `read_quietly()`) with direct dict builders for high-volume records (`CombatLogEntry`, `HeroVisibilityEvent`, `EntityVisibilityEvent`) and cached per-class field specs for other dataclasses, cutting `to_dict()` time by ~10× (e.g. `3.03 s → 0.28 s` on a 96 MiB replay) and full `to_json()` time by ~4.8× (`3.53 s → 0.74 s`).
+- **Omit internal `ParsedPlayer._ability_snapshots` from JSON output**: marked `ParsedPlayer._ability_snapshots` with `metadata={"serialize": False}` so `to_dict()` and `to_json()` no longer emit internal per-minute ability snapshots (trimming `players` JSON by ~43–47%; `_ability_snapshots` remains populated on `ParsedPlayer` in Python for `ability_level_at_tick()`).
 
 ### Removed
 
 - **`gem.parse_many_to_dataframe()`**: Removed after deprecation in v0.10.0. Use `gem.parse_many_to_parquet()` and `gem.read_parquet_table()` instead so batch memory stays bounded by worker count.
+- **`gem.load_json()` and `gem.from_dict()`**: Removed in favor of re-parsing `.dem` files directly with the Rust engine (`gem.parse()`, ~1.3 s median) or reading exported Parquet tables (`gem.read_parquet_table()`). JSON output (`to_json()`, `parse_to_json()`, `to_dict()`) is now a write-only interchange format. Also removed `--gem-json-dir` / `--save-gem-json` JSON-cache flags from `scripts/audit_opendota_parity.py`.
 
 ## [0.17.1] - 2026-12-10
 
