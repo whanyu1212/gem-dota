@@ -48,7 +48,7 @@ def _hero_death_ticks(match: gem.ParsedMatch) -> dict[str, list[int]]:
 def _reentered_fight(
     match: gem.ParsedMatch, hero: str, bb_tick: int, fight: gem.Fight | None
 ) -> bool:
-    """Whether ``hero`` took part in hero combat in ``fight`` after ``bb_tick``."""
+    """Whether ``hero`` itself (not a summon or illusion) entered hero combat in ``fight``."""
     if fight is None:
         return False
     for entry in match.combat_log:
@@ -56,10 +56,20 @@ def _reentered_fight(
             continue
         if entry.tick > fight.end_tick:
             break
-        if entry.log_type in ("DAMAGE", "HEAL", "DEATH") and entry.target_is_hero:
-            actor = entry.damage_source_name or entry.attacker_name
-            if hero in (actor, entry.target_name):
-                return True
+        if (
+            entry.log_type not in ("DAMAGE", "HEAL", "DEATH")
+            or not entry.target_is_hero
+            or entry.target_is_illusion
+        ):
+            continue
+        if (
+            entry.attacker_name == hero
+            and entry.attacker_is_hero
+            and not entry.attacker_is_illusion
+        ):
+            return True
+        if entry.target_name == hero:
+            return True
     return False
 
 

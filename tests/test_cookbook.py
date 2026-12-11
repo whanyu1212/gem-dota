@@ -1280,6 +1280,7 @@ def test_buybacks_tracks_reentry_dieback_pause_and_buildings() -> None:
                 tick=30_100,
                 log_type=CombatLogType.DAMAGE,
                 attacker_name="npc_dota_hero_axe",
+                attacker_is_hero=True,
                 target_name="npc_dota_hero_lina",
                 target_is_hero=True,
                 value=250,
@@ -1360,3 +1361,69 @@ def test_buybacks_tracks_reentry_dieback_pause_and_buildings() -> None:
 def test_buybacks_main_exits_with_usage_when_given_no_paths() -> None:
     with pytest.raises(SystemExit, match="Usage: python examples/cookbook/buybacks.py"):
         buybacks.main([])
+
+
+def test_buybacks_reentry_ignores_summons_and_illusions() -> None:
+    clock = GameClock(game_start_tick=0)
+    fight = Fight(
+        start_tick=29_500,
+        end_tick=30_500,
+        first_death_tick=29_900,
+        last_death_tick=30_200,
+        deaths=1,
+        radiant_kills=0,
+        dire_kills=1,
+        winner="dire",
+    )
+    match = ParsedMatch(
+        match_id=43,
+        game_clock=clock,
+        fights=[fight],
+        players=[
+            ParsedPlayer(
+                player_id=0,
+                team=2,
+                hero_name="npc_dota_hero_warlock",
+                buybacks=[BuybackEvent(tick=30_000, player_slot=0, cost=800, net_worth=8000)],
+            ),
+        ],
+        combat_log=[
+            # Leftover summon damage credited to Warlock via damage_source_name
+            CombatLogEntry(
+                tick=30_100,
+                log_type=CombatLogType.DAMAGE,
+                attacker_name="npc_dota_warlock_golem_1",
+                damage_source_name="npc_dota_hero_warlock",
+                attacker_is_hero=False,
+                target_name="npc_dota_hero_lina",
+                target_is_hero=True,
+                value=120,
+            ),
+            # Illusion of Warlock attacking Lina
+            CombatLogEntry(
+                tick=30_150,
+                log_type=CombatLogType.DAMAGE,
+                attacker_name="npc_dota_hero_warlock",
+                attacker_is_hero=True,
+                attacker_is_illusion=True,
+                target_name="npc_dota_hero_lina",
+                target_is_hero=True,
+                value=40,
+            ),
+            # Illusion of Warlock taking damage
+            CombatLogEntry(
+                tick=30_200,
+                log_type=CombatLogType.DAMAGE,
+                attacker_name="npc_dota_hero_lina",
+                attacker_is_hero=True,
+                target_name="npc_dota_hero_warlock",
+                target_is_hero=True,
+                target_is_illusion=True,
+                value=200,
+            ),
+        ],
+    )
+
+    table = buybacks.buyback_table(match)
+    assert len(table) == 1
+    assert bool(table.iloc[0]["reentered"]) is False
