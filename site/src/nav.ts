@@ -37,6 +37,7 @@ const RECIPES = [
   "/cookbook/objectives",
   "/cookbook/lead",
   "/cookbook/lanes",
+  "/cookbook/draft",
   "/cookbook/runes",
   "/cookbook/stacks",
   "/cookbook/wards",
@@ -131,6 +132,7 @@ export const SECTIONS: Section[] = [
         items: [
           { text: "Wards and Vision", link: "/cookbook/wards" },
           { text: "Lanes", link: "/cookbook/lanes" },
+          { text: "Captains Mode Draft", link: "/cookbook/draft" },
           { text: "Runes", link: "/cookbook/runes" },
           { text: "Smokes and Kills", link: "/cookbook/smoke-to-kill" },
         ],

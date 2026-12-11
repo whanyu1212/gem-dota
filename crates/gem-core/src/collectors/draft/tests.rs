@@ -13,18 +13,23 @@ fn manager() -> EntityManager {
         RULES_CLASS,
         "Rules",
         RESOURCE_CLASS,
-        "Row",
+        "TeamDataRow",
+        "PlayerDataRow",
         "m_pGameRules",
         "Rules*",
-        "m_iActiveTeam",
+        "m_iGameMode",
         "m_BannedHeroes",
         "m_SelectedHeroes",
+        "m_vecNewBannedHeroes",
         "m_vecPlayerTeamData",
         "m_nSelectedHeroID",
         "m_hSelectedHero",
+        "m_vecPlayerData",
+        "m_iPlayerTeam",
         "int32",
         "int32[14]",
         "int32[10]",
+        "CUtlVector< int32 >",
         "uint32",
     ];
     let serializer = |name, fields| ProtoFlattenedSerializerT {
@@ -41,19 +46,23 @@ fn manager() -> EntityManager {
     let flat = CsvcMsgFlattenedSerializer {
         symbols: symbols.into_iter().map(String::from).collect(),
         serializers: vec![
-            serializer(0, vec![0]),
-            serializer(1, vec![1, 2, 3]),
-            serializer(2, vec![4]),
-            serializer(3, vec![5, 6]),
+            serializer(0, vec![0]),          // 0: CDOTAGamerulesProxy -> m_pGameRules
+            serializer(1, vec![1, 2, 3, 4]), // 1: Rules -> game_mode, bans, picks, new_bans
+            serializer(2, vec![5, 8]),       // 2: CDOTA_PlayerResource -> team_data, player_data
+            serializer(3, vec![6, 7]),       // 3: TeamDataRow -> hero_id, handle
+            serializer(4, vec![9]),          // 4: PlayerDataRow -> team
         ],
         fields: vec![
-            field(4, 5, Some(1)),
-            field(6, 12, None),
-            field(7, 13, None),
-            field(8, 14, None),
-            field(9, 3, Some(3)),
-            field(10, 12, None),
-            field(11, 15, None),
+            field(5, 6, Some(1)),  // 0: m_pGameRules
+            field(7, 16, None),    // 1: m_iGameMode
+            field(8, 17, None),    // 2: m_BannedHeroes[14]
+            field(9, 18, None),    // 3: m_SelectedHeroes[10]
+            field(10, 19, None),   // 4: m_vecNewBannedHeroes
+            field(11, 3, Some(3)), // 5: m_vecPlayerTeamData
+            field(12, 16, None),   // 6: m_nSelectedHeroID
+            field(13, 20, None),   // 7: m_hSelectedHero
+            field(14, 4, Some(4)), // 8: m_vecPlayerData
+            field(15, 16, None),   // 9: m_iPlayerTeam
         ],
         ..Default::default()
     };
@@ -126,17 +135,19 @@ fn spawn_hero(manager: &mut EntityManager, class: &str) {
 }
 
 #[test]
-fn retains_order_and_replacements() {
+fn retains_order_and_replacements_with_slot_teams() {
     let manager = manager();
     let mut collector = DraftCollector::new([(2, "npc_dota_hero_axe".into())]);
     collector.on_schema(manager.schema());
     let mut rules = entity(&manager, RULES_CLASS);
-    set(&mut rules, &[0, 1, 13], 2);
-    set(&mut rules, &[0, 2, 9], 2);
+    set(&mut rules, &[0, 0], 2); // DOTA_GAMEMODE_CM
     set(&mut rules, &[0, 1, 0], -1);
+    set(&mut rules, &[0, 1, 6], 2); // Radiant ban slot 6
+    set(&mut rules, &[0, 1, 13], 2); // Dire ban slot 13
+    set(&mut rules, &[0, 2, 4], 2); // Radiant pick slot 4
+    set(&mut rules, &[0, 2, 9], 2); // Dire pick slot 9
     collector.on_entity(10, None, &manager, &rules, EntityOp::DELETED_LEFT);
     collector.on_entity(15, Some(15), &manager, &rules, EntityOp::CREATED_ENTERED);
-    set(&mut rules, &[0, 0], 3);
     set(&mut rules, &[0, 1, 13], 9999);
     collector.on_entity(15, Some(15), &manager, &rules, EntityOp::UPDATED);
     set(&mut rules, &[0, 1, 13], 2);
@@ -160,11 +171,105 @@ fn retains_order_and_replacements() {
     assert_eq!(
         rows,
         [
-            (15, 13, false, 2, "npc_dota_hero_axe", 0),
-            (15, 9, true, 2, "npc_dota_hero_axe", 0),
+            (15, 6, false, 2, "npc_dota_hero_axe", 2),
+            (15, 13, false, 2, "npc_dota_hero_axe", 3),
+            (15, 4, true, 2, "npc_dota_hero_axe", 2),
+            (15, 9, true, 2, "npc_dota_hero_axe", 3),
             (15, 13, false, 9999, "", 3),
         ]
     );
+}
+
+#[test]
+fn all_pick_records_global_bans_and_revealed_player_picks() {
+    let manager = manager();
+    let mut collector = DraftCollector::new([
+        (13, "npc_dota_hero_puck".into()),
+        (76, "npc_dota_hero_obsidian_destroyer".into()),
+        (49, "npc_dota_hero_dragon_knight".into()),
+        (14, "npc_dota_hero_pudge".into()),
+    ]);
+    collector.on_schema(manager.schema());
+
+    let mut rules = entity(&manager, RULES_CLASS);
+    set(&mut rules, &[0, 0], 22); // DOTA_GAMEMODE_ALL_DRAFT (Ranked All Pick)
+    set(&mut rules, &[0, 3, 0], 13); // m_vecNewBannedHeroes.0000
+    collector.on_entity(2, None, &manager, &rules, EntityOp::CREATED_ENTERED);
+
+    let mut resource = entity(&manager, RESOURCE_CLASS);
+    set(&mut resource, &[1, 0, 0], 2); // slot 0 -> Radiant
+    set(&mut resource, &[1, 1, 0], 2); // slot 1 -> Radiant
+    set(&mut resource, &[1, 5, 0], 3); // slot 5 -> Dire
+    // Blind-pick sentinel must be ignored.
+    set(&mut resource, &[0, 0, 0], 1_000_000);
+    collector.on_entity(60, None, &manager, &resource, EntityOp::UPDATED);
+
+    // Phase 1 reveal: slot 0 -> 76, slot 1 -> 49, slot 5 -> 14.
+    set(&mut resource, &[0, 0, 0], 76);
+    set(&mut resource, &[0, 1, 0], 49);
+    set(&mut resource, &[0, 5, 0], 14);
+    collector.on_entity(280, None, &manager, &resource, EntityOp::UPDATED);
+
+    // Pre-game hero swap between Radiant slots 0 and 1 must not emit duplicates.
+    set(&mut resource, &[0, 0, 0], 49);
+    set(&mut resource, &[0, 1, 0], 76);
+    collector.on_entity(400, Some(500), &manager, &resource, EntityOp::UPDATED);
+
+    // Post-start update must not add picks.
+    set(&mut resource, &[0, 6, 0], 2);
+    collector.on_entity(600, Some(500), &manager, &resource, EntityOp::UPDATED);
+
+    let rows: Vec<_> = collector
+        .finish()
+        .into_iter()
+        .map(|e| {
+            (
+                e.tick,
+                e.slot_index,
+                e.is_pick,
+                e.hero_id,
+                e.hero_name,
+                e.team,
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (2, 0, false, 13, "npc_dota_hero_puck".into(), 0),
+            (
+                280,
+                0,
+                true,
+                76,
+                "npc_dota_hero_obsidian_destroyer".into(),
+                2
+            ),
+            (280, 1, true, 49, "npc_dota_hero_dragon_knight".into(), 2),
+            (280, 5, true, 14, "npc_dota_hero_pudge".into(), 3),
+        ]
+    );
+}
+
+#[test]
+fn captains_mode_ignores_player_resource_hero_claims() {
+    let manager = manager();
+    let mut collector = DraftCollector::new([(2, "npc_dota_hero_axe".into())]);
+    collector.on_schema(manager.schema());
+
+    let mut rules = entity(&manager, RULES_CLASS);
+    set(&mut rules, &[0, 0], 2); // DOTA_GAMEMODE_CM
+    set(&mut rules, &[0, 2, 0], 2);
+    collector.on_entity(100, None, &manager, &rules, EntityOp::CREATED_ENTERED);
+
+    let mut resource = entity(&manager, RESOURCE_CLASS);
+    set(&mut resource, &[0, 0, 0], 2);
+    collector.on_entity(200, None, &manager, &resource, EntityOp::UPDATED);
+
+    let events = collector.finish();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].tick, 100);
+    assert_eq!(events[0].team, 2);
 }
 
 #[test]

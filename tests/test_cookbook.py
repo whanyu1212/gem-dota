@@ -11,6 +11,7 @@ import pandas as pd
 import pytest
 
 from gem.combat.log import CombatLogEntry, CombatLogType
+from gem.extractors.draft import DraftEvent
 from gem.extractors.fights import Fight, FightPlayer
 from gem.extractors.objectives import AegisEvent, BarracksKill, RoshanKill, TormentorKill, TowerKill
 from gem.extractors.wards import WardEvent
@@ -52,6 +53,7 @@ lanes = _recipe("lanes")
 runes = _recipe("runes")
 stacks = _recipe("stacks")
 buybacks = _recipe("buybacks")
+draft = _recipe("draft")
 
 
 def _fight(first_death_tick: int, winner: str) -> Fight:
@@ -1427,3 +1429,133 @@ def test_buybacks_reentry_ignores_summons_and_illusions() -> None:
     table = buybacks.buyback_table(match)
     assert len(table) == 1
     assert bool(table.iloc[0]["reentered"]) is False
+
+
+def test_draft_phases_cores_lane_diff_and_bans() -> None:
+    clock = GameClock(game_start_tick=0, pauses=[GamePause(start_tick=3_000, end_tick=3_900)])
+    tick_10m = clock.tick_at(600.0)
+    assert tick_10m == 18_900
+
+    def _player(
+        pid: int, team: int, hero: str, lane_role: int, nw: int, eff: int, dmg: int
+    ) -> ParsedPlayer:
+        return ParsedPlayer(
+            player_id=pid,
+            team=team,
+            hero_name=f"npc_dota_hero_{hero}",
+            lane_role=lane_role,
+            lane_efficiency_pct=eff,
+            hero_damage=dmg,
+            times=[0, tick_10m],
+            net_worth_t=[600, nw],
+        )
+
+    players = [
+        _player(0, 2, "bane", 1, 1_500, 35, 5_000),
+        _player(1, 2, "axe", 3, 4_200, 78, 22_000),
+        _player(2, 2, "lina", 2, 4_600, 88, 30_000),
+        _player(3, 2, "dazzle", 3, 1_700, 40, 6_000),
+        _player(4, 2, "razor", 1, 5_100, 94, 36_000),
+        _player(5, 3, "lion", 1, 1_400, 32, 4_500),
+        _player(6, 3, "mars", 3, 3_600, 66, 18_000),
+        _player(7, 3, "puck", 2, 4_100, 80, 24_000),
+        _player(8, 3, "oracle", 3, 1_600, 38, 5_500),
+        _player(9, 3, "sven", 1, 4_400, 82, 26_000),
+    ]
+    events = [
+        DraftEvent(10, 0, 1, "npc_dota_hero_antimage", False, 2),
+        DraftEvent(20, 7, 2, "npc_dota_hero_pudge", False, 3),
+        DraftEvent(30, 0, 3, "npc_dota_hero_bane", True, 2),
+        DraftEvent(40, 1, 4, "npc_dota_hero_axe", True, 2),
+        DraftEvent(50, 2, 5, "npc_dota_hero_lina", True, 2),
+        DraftEvent(60, 3, 6, "npc_dota_hero_dazzle", True, 2),
+        DraftEvent(70, 4, 7, "npc_dota_hero_razor", True, 2),
+        DraftEvent(80, 5, 8, "npc_dota_hero_lion", True, 3),
+        DraftEvent(90, 6, 9, "npc_dota_hero_mars", True, 3),
+        DraftEvent(100, 7, 10, "npc_dota_hero_puck", True, 3),
+        DraftEvent(110, 8, 11, "npc_dota_hero_oracle", True, 3),
+        DraftEvent(120, 9, 12, "npc_dota_hero_sven", True, 3),
+    ]
+    match = ParsedMatch(
+        match_id=99,
+        game_mode=2,
+        radiant_win=True,
+        game_start_tick=0,
+        game_clock=clock,
+        players=players,
+        draft=events,
+    )
+
+    picks = draft.draft_table(match)
+    bans = draft.ban_table(match)
+    assert list(picks.columns) == draft.PICK_COLUMNS
+    assert list(bans.columns) == draft.BAN_COLUMNS
+    assert len(picks) == 10
+    assert len(bans) == 2
+
+    razor = picks[picks["hero"] == "razor"].iloc[0]
+    assert int(razor["pick_num"]) == 5
+    assert razor["phase"] == "close"
+    assert bool(razor["core"]) is True
+    assert int(razor["nw_10m"]) == 5_100
+    # Bot lane: Radiant safe (bane 1500 + razor 5100 = 6600) vs Dire off (mars 3600 + oracle 1600 = 5200)
+    assert int(razor["lane_nw_diff"]) == 1_400
+    assert bool(razor["won"]) is True
+
+    bane = picks[picks["hero"] == "bane"].iloc[0]
+    assert bane["phase"] == "open"
+    assert bool(bane["core"]) is False
+
+    summary = draft.summarize_draft(picks, bans)
+    assert "won 1 of 1 matches" in summary
+    assert "Radiant bans (1): antimage." in summary
+    assert "Dire bans (1): pudge." in summary
+
+
+def test_draft_skips_non_captains_mode() -> None:
+    match = ParsedMatch(
+        match_id=100,
+        game_mode=22,
+        draft=[
+            DraftEvent(2, 0, 13, "npc_dota_hero_puck", False, 0),
+            DraftEvent(280, 0, 76, "npc_dota_hero_obsidian_destroyer", True, 2),
+        ],
+    )
+    assert draft.draft_table(match).empty
+    assert draft.ban_table(match).empty
+
+
+def test_draft_leaves_won_missing_when_winner_is_unknown() -> None:
+    match = ParsedMatch(
+        match_id=101,
+        game_mode=2,
+        radiant_win=None,
+        game_start_tick=0,
+        game_clock=GameClock(game_start_tick=0),
+        players=[
+            ParsedPlayer(player_id=0, team=2, hero_name="npc_dota_hero_axe", lane_role=3),
+            ParsedPlayer(player_id=5, team=3, hero_name="npc_dota_hero_lina", lane_role=2),
+        ],
+        draft=[
+            DraftEvent(10, 4, 2, "npc_dota_hero_axe", True, 2),
+            DraftEvent(20, 9, 25, "npc_dota_hero_lina", True, 3),
+        ],
+    )
+    picks = draft.draft_table(match)
+    assert picks["won"].isna().all()
+    assert "Closing-pick lead:" not in draft.summarize_draft(picks, draft.ban_table(match))
+
+
+def test_draft_main_exits_with_usage_when_given_no_paths() -> None:
+    with pytest.raises(SystemExit):
+        draft.main([])
+
+
+@pytest.mark.integration
+def test_draft_on_canonical_fixture(canonical_parsed_match: ParsedMatch) -> None:
+    picks = draft.draft_table(canonical_parsed_match)
+    bans = draft.ban_table(canonical_parsed_match)
+    assert len(picks) == 10
+    assert len(bans) == 14
+    assert sum(picks["phase"] == "close") == 2
+    assert set(bans["team"]) == {"radiant", "dire"}

@@ -63,6 +63,11 @@ pandas — with no hidden tags, scores, or verdicts.
     <span class="guide-card-title">How did each lane go?</span>
     <span class="guide-card-desc">Joins OpenDota's lane grid, 6:00/10:00 minute curves, <code>gold_ledger</code>, deaths, and teleports.</span>
   </a>
+  <a class="guide-card" href="/cookbook/draft">
+    <span class="guide-card-kicker guide-card-kicker--script">Script + DataFrame</span>
+    <span class="guide-card-title">Which draft phase carried the lanes in Captains Mode?</span>
+    <span class="guide-card-desc">Joins <code>match.draft</code> with 10:00 net worth, lane roles, efficiency, and hero damage.</span>
+  </a>
   <a class="guide-card" href="/cookbook/runes">
     <span class="guide-card-kicker">Interactive map + timeline</span>
     <span class="guide-card-title">Who took each rune, and what happened while a power rune lasted?</span>
