@@ -1189,6 +1189,12 @@ class TestColumnarBuilders:
 
 
 class TestSelectiveTables:
+    def test_all_tables_matches_full_build_order(self):
+        from gem.results.dataframes import ALL_TABLES
+
+        full = build_dataframes(ParsedMatch(), include=list(OPTIONAL_GROUPS))
+        assert tuple(full.keys()) == ALL_TABLES
+
     def test_filters_core_and_optional_tables_in_canonical_order(self):
         match = _populated_match()
         full = build_dataframes(match, include=list(OPTIONAL_GROUPS))
@@ -1204,6 +1210,40 @@ class TestSelectiveTables:
         ]
         for name, df in subset.items():
             pd.testing.assert_frame_equal(df, full[name], check_exact=True, check_dtype=True)
+
+    def test_include_groups_are_additive_with_tables(self):
+        match = _populated_match()
+        full = build_dataframes(match, include=list(OPTIONAL_GROUPS))
+
+        combined = build_dataframes(match, include=["gold_ledger"], tables=["match"])
+        assert list(combined.keys()) == [
+            "match",
+            "player_gold_ledger",
+            "player_gold_ledger_minutes",
+        ]
+        for name, df in combined.items():
+            pd.testing.assert_frame_equal(df, full[name], check_exact=True, check_dtype=True)
+
+        group_only = build_dataframes(match, include=["opendota"], tables=[])
+        assert list(group_only.keys()) == ["opendota_objectives", "opendota_teamfights"]
+
+    @pytest.mark.parametrize(
+        "child_table",
+        [
+            "roshan_conversion_fights",
+            "farming_route_segments",
+            "farming_route_points",
+            "player_gold_ledger_minutes",
+        ],
+    )
+    def test_selects_child_only_optional_table(self, child_table):
+        match = _populated_match()
+        full = build_dataframes(match, include=list(OPTIONAL_GROUPS))
+        subset = build_dataframes(match, tables=[child_table])
+        assert list(subset.keys()) == [child_table]
+        pd.testing.assert_frame_equal(
+            subset[child_table], full[child_table], check_exact=True, check_dtype=True
+        )
 
     def test_accepts_single_string_generator_and_empty_selection(self):
         match = _populated_match()

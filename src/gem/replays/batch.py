@@ -770,7 +770,7 @@ def parse_many_to_parquet(
 
     # Resolve once: one-shot iterables would otherwise be exhausted by the
     # first export, and unknown groups/tables should fail before any parsing.
-    resolved_include, resolved_tables, _ = _resolve_tables(include=include, tables=tables)
+    resolved_tables = _resolve_tables(include=include, tables=tables)
 
     paths = _collect_paths(source, recursive=recursive)
     deadline = None if timeout is None else monotonic() + timeout
@@ -825,7 +825,7 @@ def parse_many_to_parquet(
         with _parquet_workers(
             n_workers,
             output_dir=out_root,
-            include=resolved_include,
+            include=(),
             tables=resolved_tables,
             index=index,
             check_deadline=remaining,

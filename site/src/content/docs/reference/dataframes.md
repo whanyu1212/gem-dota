@@ -68,7 +68,8 @@ gem.parse_many_to_parquet(
 Unselected tables — including `combat_log`, `entity_visibility`, and unselected post-parse
 `analysis` builders — are never extracted, avoiding most of the export time and disk size
 when you do not need raw event streams. Optional tables named in `tables` are activated
-automatically without needing `include`.
+automatically without needing `include`, and any `include` groups passed alongside `tables`
+are added on top (so `tables=[], include=["analysis"]` exports only the `analysis` group).
 
 ### Optional groups
 

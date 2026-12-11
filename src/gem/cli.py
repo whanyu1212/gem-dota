@@ -22,6 +22,7 @@ from pathlib import Path
 from rich.align import Align
 from rich.box import HEAVY
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TaskID, TextColumn, TimeElapsedColumn
 from rich.table import Table
@@ -403,11 +404,14 @@ def _parse_tables_arg(raw_tables: list[str]) -> list[str] | None:
     from gem.results.dataframes import _resolve_tables
 
     try:
-        _, resolved, _ = _resolve_tables(tables=parsed)
+        resolved = _resolve_tables(tables=parsed)
     except ValueError as exc:
-        Console(stderr=True).print(f"[red]Error:[/red] {exc}")
+        Console(stderr=True).print(f"[red]Error:[/red] {escape(str(exc))}")
         sys.exit(2)
-    return list(resolved) if resolved is not None else None
+    return list(resolved)
+
+
+_UNSET_TABLES: object = object()
 
 
 def _validate_parse_args(args: argparse.Namespace) -> list[str] | None:
@@ -436,8 +440,17 @@ def _validate_batch_args(args: argparse.Namespace) -> list[str] | None:
     return _parse_tables_arg(args.tables)
 
 
-def _run_parse(args: argparse.Namespace, console: Console) -> None:
-    tables = _validate_parse_args(args)
+def _run_parse(
+    args: argparse.Namespace,
+    console: Console,
+    *,
+    tables: list[str] | None | object = _UNSET_TABLES,
+) -> None:
+    resolved_tables: list[str] | None = (
+        _validate_parse_args(args)
+        if tables is _UNSET_TABLES
+        else (tables if isinstance(tables, list) else None)
+    )
 
     json_to_stdout = args.format == "json" and args.output is None
     tracker = _PhaseTracker(
@@ -474,7 +487,9 @@ def _run_parse(args: argparse.Namespace, console: Console) -> None:
 
         else:  # parquet
             tracker.start("parse_export_parquet")
-            written = parse_to_parquet(args.path, args.output, include=args.include, tables=tables)
+            written = parse_to_parquet(
+                args.path, args.output, include=args.include, tables=resolved_tables
+            )
             tracker.end("parse_export_parquet")
 
             if not args.quiet:
@@ -491,10 +506,19 @@ def _run_parse(args: argparse.Namespace, console: Console) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _run_batch(args: argparse.Namespace, console: Console) -> None:
+def _run_batch(
+    args: argparse.Namespace,
+    console: Console,
+    *,
+    tables: list[str] | None | object = _UNSET_TABLES,
+) -> None:
     from gem.replays.batch import parse_many_to_parquet
 
-    tables = _validate_batch_args(args)
+    resolved_tables: list[str] | None = (
+        _validate_batch_args(args)
+        if tables is _UNSET_TABLES
+        else (tables if isinstance(tables, list) else None)
+    )
 
     # source is a list (nargs="+") — unwrap to single path if it's a directory
     source: list[Path] | Path = (
@@ -518,7 +542,7 @@ def _run_batch(args: argparse.Namespace, console: Console) -> None:
             recursive=args.recursive,
             progress=not args.quiet,
             include=args.include,
-            tables=tables,
+            tables=resolved_tables,
         )
         tracker.end("batch_parquet")
 
@@ -566,9 +590,9 @@ def main() -> None:
         sys.exit(0)
 
     if args.subcommand == "parse":
-        _validate_parse_args(args)
+        tables = _validate_parse_args(args)
     else:
-        _validate_batch_args(args)
+        tables = _validate_batch_args(args)
 
     json_to_stdout = args.subcommand == "parse" and args.format == "json" and args.output is None
     console = Console(stderr=json_to_stdout)
@@ -578,9 +602,9 @@ def main() -> None:
         _print_banner(console)
 
     if args.subcommand == "parse":
-        _run_parse(args, console)
+        _run_parse(args, console, tables=tables)
     else:
-        _run_batch(args, console)
+        _run_batch(args, console, tables=tables)
 
 
 if __name__ == "__main__":

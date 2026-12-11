@@ -242,6 +242,7 @@ class TestCli:
         "argv_tail",
         [
             ["fake.dem", "--format", "parquet", "--output", "out", "--tables", "no_such_table"],
+            ["fake.dem", "--format", "parquet", "--output", "out", "--tables", "match[/]"],
             ["fake.dem", "--format", "parquet", "--output", "out", "--tables", "match,"],
             ["batch", "replays", "--output", "out", "--tables", "no_such_table"],
         ],

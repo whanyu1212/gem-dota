@@ -63,7 +63,7 @@ def to_parquet(match: ParsedMatch, output_dir: str | Path, *, include: Iterable[
 
 Export DataFrame projections for a parsed match to parquet files.
 
-Source: [src/gem/api.py:315](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L315)
+Source: [src/gem/api.py:316](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L316)
 
 ### `parse_to_parquet`
 
@@ -73,4 +73,4 @@ def parse_to_parquet(path: str | Path, output_dir: str | Path, *, include: Itera
 
 Parse a replay and export DataFrame projections to parquet files.
 
-Source: [src/gem/api.py:363](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L363)
+Source: [src/gem/api.py:362](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L362)

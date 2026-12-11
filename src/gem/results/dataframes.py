@@ -454,11 +454,13 @@ def build_dataframes(
             string.
         tables: Optional explicit selection of table names from
             :data:`ALL_TABLES` (a single table name or an iterable of names).
-            When provided, only the requested tables are extracted and returned
+            When provided, replaces :data:`CORE_TABLES` as the base selection
             (skipping unselected core tables and unselected optional analyses);
-            optional tables named here do not require ``include``. When
-            ``None`` (default), returns all :data:`CORE_TABLES` plus any
-            requested ``include`` groups.
+            any groups in ``include`` are added on top, and optional tables
+            named directly in ``tables`` do not require ``include``. Pass
+            ``tables=()`` with ``include=[...]`` to export only optional
+            group(s). When ``None`` (default), returns all :data:`CORE_TABLES`
+            plus any requested ``include`` groups.
 
     Returns:
         Dictionary mapping table name to DataFrame in canonical order.
@@ -488,26 +490,24 @@ def _resolve_tables(
     *,
     include: Iterable[str] = (),
     tables: Iterable[str] | None = None,
-) -> tuple[tuple[str, ...], tuple[str, ...] | None, frozenset[str]]:
-    """Validate and resolve ``include`` groups and explicit ``tables`` selection."""
+) -> tuple[str, ...]:
+    """Validate and resolve ``include`` groups and ``tables`` into canonical table names."""
     groups = _resolve_include(include)
-    resolved_include = tuple(sorted(groups))
     if tables is None:
         selected: set[str] = set(CORE_TABLES)
-        for group in groups:
-            selected.update(OPTIONAL_GROUPS[group])
-        return resolved_include, None, frozenset(selected)
+    else:
+        requested = {tables} if isinstance(tables, str) else set(tables)
+        unknown = requested - _ALL_TABLES_SET
+        if unknown:
+            raise ValueError(
+                f"Unknown DataFrame table(s) {sorted(unknown)}; "
+                f"expected any of {sorted(_ALL_TABLES_SET)}"
+            )
+        selected = set(requested)
 
-    requested = {tables} if isinstance(tables, str) else set(tables)
-    unknown = requested - _ALL_TABLES_SET
-    if unknown:
-        raise ValueError(
-            f"Unknown DataFrame table(s) {sorted(unknown)}; "
-            f"expected any of {sorted(_ALL_TABLES_SET)}"
-        )
-    selected_frozen = frozenset(requested)
-    resolved_tables = tuple(name for name in ALL_TABLES if name in selected_frozen)
-    return resolved_include, resolved_tables, selected_frozen
+    for group in groups:
+        selected.update(OPTIONAL_GROUPS[group])
+    return tuple(name for name in ALL_TABLES if name in selected)
 
 
 def _join(values: Iterable[Any]) -> str:
@@ -1532,7 +1532,7 @@ def _objectives_columns(match: ParsedMatch) -> tuple[_ColumnData, int]:
 
 def _iter_core_table_columns(
     match: ParsedMatch,
-    selected: frozenset[str] | None = None,
+    selected: frozenset[str],
 ) -> Iterator[_TableColumns]:
     from gem.combat.log import CombatLogEntry
     from gem.extractors.courier import CourierSnapshot
@@ -1555,7 +1555,7 @@ def _iter_core_table_columns(
     )
 
     def _want(name: str) -> bool:
-        return selected is None or name in selected
+        return name in selected
 
     match_id = match.match_id
     player_identity = _field_dtypes(ParsedPlayer, ("player_id", "player_name", "hero_name", "team"))
@@ -1941,12 +1941,12 @@ def _iter_core_table_columns(
 
 def _iter_gold_ledger_table_columns(
     match: ParsedMatch,
-    selected: frozenset[str] | None = None,
+    selected: frozenset[str],
 ) -> Iterator[_TableColumns]:
     from gem.results.models import GoldLedgerSnapshot
 
-    want_final = selected is None or "player_gold_ledger" in selected
-    want_minutes = selected is None or "player_gold_ledger_minutes" in selected
+    want_final = "player_gold_ledger" in selected
+    want_minutes = "player_gold_ledger_minutes" in selected
     snap_dtypes = _field_dtypes(GoldLedgerSnapshot)
     schema = {"player_id": _INT, **snap_dtypes}
     field_names = tuple(snap_dtypes)
@@ -1992,13 +1992,13 @@ def _iter_gold_ledger_table_columns(
 
 def _iter_opendota_table_columns(
     match: ParsedMatch,
-    selected: frozenset[str] | None = None,
+    selected: frozenset[str],
 ) -> Iterator[_TableColumns]:
     from gem.extractors.fights import OpenDotaTeamfight
 
     # OpenDota-shaped views for OpenDota-compatible consumers. Objective rows
     # carry type-specific keys, so the table holds the union of them.
-    if selected is None or "opendota_objectives" in selected:
+    if "opendota_objectives" in selected:
         objs = match.objectives
         obj_cols: _ColumnData = {
             col: [row.get(col) for row in objs] for col in _OPENDOTA_OBJECTIVES_SCHEMA
@@ -2014,7 +2014,7 @@ def _iter_opendota_table_columns(
     # The nested per-player breakdown is keyed by hero/ability/item names, so it
     # is JSON-encoded to keep one string column rather than a match-specific
     # struct type.
-    if selected is None or "opendota_teamfights" in selected:
+    if "opendota_teamfights" in selected:
         tfs = match.opendota_teamfights
         tf_schema = _field_dtypes(OpenDotaTeamfight)
         tf_cols: _ColumnData = {
@@ -2029,7 +2029,7 @@ def _iter_opendota_table_columns(
 
 def _iter_analysis_table_columns(
     match: ParsedMatch,
-    selected: frozenset[str] | None = None,
+    selected: frozenset[str],
 ) -> Iterator[_TableColumns]:
     from gem.analysis.farming import build_farming_routes
     from gem.analysis.fight_positioning import build_fight_positioning
@@ -2038,7 +2038,7 @@ def _iter_analysis_table_columns(
     match_id = match.match_id
 
     # --- fight_positioning ---
-    if selected is None or "fight_positioning" in selected:
+    if "fight_positioning" in selected:
         pos_cols: dict[str, list[Any]] = {col: [] for col in _POSITIONING_SCHEMA}
         for fight in build_fight_positioning(match):
             eng_src = fight.engagement_start_source.value
@@ -2106,8 +2106,8 @@ def _iter_analysis_table_columns(
         )
 
     # --- evidence-first Roshan conversions ---
-    want_rosh_conv = selected is None or "roshan_conversions" in selected
-    want_rosh_fights = selected is None or "roshan_conversion_fights" in selected
+    want_rosh_conv = "roshan_conversions" in selected
+    want_rosh_fights = "roshan_conversion_fights" in selected
     if want_rosh_conv or want_rosh_fights:
         rc_cols: dict[str, list[Any]] = (
             {col: [] for col in _ROSHAN_CONVERSION_SCHEMA} if want_rosh_conv else {}
@@ -2209,9 +2209,9 @@ def _iter_analysis_table_columns(
             )
 
     # --- evidence-first farming routes ---
-    want_fr = selected is None or "farming_routes" in selected
-    want_fs = selected is None or "farming_route_segments" in selected
-    want_fp = selected is None or "farming_route_points" in selected
+    want_fr = "farming_routes" in selected
+    want_fs = "farming_route_segments" in selected
+    want_fp = "farming_route_points" in selected
     if want_fr or want_fs or want_fp:
         fr_cols: dict[str, list[Any]] = (
             {col: [] for col in _FARMING_ROUTE_SCHEMA} if want_fr else {}
@@ -2328,13 +2328,12 @@ def _iter_table_columns(
     tables: Iterable[str] | None = None,
 ) -> Iterator[_TableColumns]:
     """Stream ``(table_name, columns, schema)`` one table at a time in canonical order."""
-    _, resolved_tables, selected = _resolve_tables(include=include, tables=tables)
-    filter_set = None if resolved_tables is None else selected
+    selected = frozenset(_resolve_tables(include=include, tables=tables))
     if selected & _CORE_TABLES_SET:
-        yield from _iter_core_table_columns(match, filter_set)
+        yield from _iter_core_table_columns(match, selected)
     if selected & _ANALYSIS_TABLES_SET:
-        yield from _iter_analysis_table_columns(match, filter_set)
+        yield from _iter_analysis_table_columns(match, selected)
     if selected & _OPENDOTA_TABLES_SET:
-        yield from _iter_opendota_table_columns(match, filter_set)
+        yield from _iter_opendota_table_columns(match, selected)
     if selected & _GOLD_LEDGER_TABLES_SET:
-        yield from _iter_gold_ledger_table_columns(match, filter_set)
+        yield from _iter_gold_ledger_table_columns(match, selected)

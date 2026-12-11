@@ -282,9 +282,10 @@ def parse_to_dataframe(
             (per-player earned/spent gold breakdown), and/or ``"opendota"``
             (OpenDota-shaped objective/teamfight views).
         tables: Optional explicit table names to build (from
-            :data:`gem.results.dataframes.ALL_TABLES`). When provided, only
-            the named tables are extracted and returned (skipping unselected
-            tables such as ``"combat_log"``); optional tables named here do
+            :data:`gem.results.dataframes.ALL_TABLES`). When provided, replaces
+            :data:`~gem.results.dataframes.CORE_TABLES` as the base selection
+            (skipping unselected tables such as ``"combat_log"``); any groups
+            in ``include`` are added on top, and optional tables named here do
             not require ``include``.
 
     Returns:
@@ -308,8 +309,8 @@ def parse_to_dataframe(
     """
     from gem.results.dataframes import _resolve_tables, build_dataframes
 
-    resolved_include, resolved_tables, _ = _resolve_tables(include=include, tables=tables)
-    return build_dataframes(parse(path), include=resolved_include, tables=resolved_tables)
+    resolved_tables = _resolve_tables(include=include, tables=tables)
+    return build_dataframes(parse(path), tables=resolved_tables)
 
 
 def to_parquet(
@@ -346,14 +347,12 @@ def to_parquet(
         _write_parquet_table,
     )
 
-    resolved_include, resolved_tables, _ = _resolve_tables(include=include, tables=tables)
+    resolved_tables = _resolve_tables(include=include, tables=tables)
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
 
     written: list[Path] = []
-    for key, cols, schema in _iter_table_columns(
-        match, include=resolved_include, tables=resolved_tables
-    ):
+    for key, cols, schema in _iter_table_columns(match, tables=resolved_tables):
         file_path = out / f"{key}.parquet"
         _write_parquet_table(cols, schema, file_path, index=index)
         written.append(file_path)
@@ -371,11 +370,10 @@ def parse_to_parquet(
     """Parse a replay and export DataFrame projections to parquet files."""
     from gem.results.dataframes import _resolve_tables
 
-    resolved_include, resolved_tables, _ = _resolve_tables(include=include, tables=tables)
+    resolved_tables = _resolve_tables(include=include, tables=tables)
     return to_parquet(
         parse(path),
         output_dir,
-        include=resolved_include,
         tables=resolved_tables,
         index=index,
     )
