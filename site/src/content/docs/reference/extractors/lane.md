@@ -28,6 +28,16 @@ Source: [src/gem/extractors/lane.py](https://github.com/whanyu1212/gem-dota/blob
 
 ### Top-level functions
 
+### `lane_for_world`
+
+```python
+def lane_for_world(x: float, y: float) -> int | None
+```
+
+Return OpenDota's lane for a world coordinate.
+
+Source: [src/gem/extractors/lane.py:44](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/extractors/lane.py#L44)
+
 ### `lane_for_cell`
 
 ```python
@@ -36,7 +46,7 @@ def lane_for_cell(x: int, y: int) -> int | None
 
 Return OpenDota's lane for a map cell.
 
-Source: [src/gem/extractors/lane.py:42](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/extractors/lane.py#L42)
+Source: [src/gem/extractors/lane.py:62](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/extractors/lane.py#L62)
 
 ### `assign_lane`
 
@@ -46,7 +56,7 @@ def assign_lane(lane_pos: dict[str, dict[str, int]], team: int) -> LaneAssignmen
 
 Assign a lane from a ``lane_pos`` heatmap, as OpenDota does.
 
-Source: [src/gem/extractors/lane.py:86](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/extractors/lane.py#L86)
+Source: [src/gem/extractors/lane.py:106](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/extractors/lane.py#L106)
 
 ### Top-level classes
 
@@ -58,7 +68,7 @@ class LaneAssignment
 
 A player's lane, lane role and roaming flag.
 
-Source: [src/gem/extractors/lane.py:71](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/extractors/lane.py#L71)
+Source: [src/gem/extractors/lane.py:91](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/extractors/lane.py#L91)
 
 #### Dataclass fields
 

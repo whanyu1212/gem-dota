@@ -102,12 +102,13 @@ def objective_table(match: gem.ParsedMatch) -> pd.DataFrame:
         )
         for t in match.tormentors
     ]
+    pickups = wisdom_pickups(match)
     rows += [
         (w["tick"], "wisdom_rune", f"{w['spot'] or 'unknown'}_wisdom_rune", w["team"], w["hero"])
-        for w in wisdom_pickups(match)
+        for w in pickups
     ]
     # A rune pickup keeps its own time: OpenDota's clock for its chat event.
-    rune_time = {(w["tick"], w["hero"]): w["time_s"] for w in wisdom_pickups(match)}
+    rune_time = {(w["tick"], w["hero"]): w["time_s"] for w in pickups}
     fight_ends = sorted(
         (clock.game_time_at(fight.end_tick), number)
         for number, fight in enumerate(sorted(match.fights, key=lambda f: f.start_tick), start=1)
@@ -417,6 +418,8 @@ def conversion_summary(edge_rows: pd.DataFrame) -> pd.DataFrame:
 
 def main(paths: list[str]) -> None:
     """Print each replay's objectives and edges, then each team's conversions."""
+    if not paths:
+        raise SystemExit("Usage: python examples/cookbook/objectives.py replay.dem [more.dem ...]")
     if len(paths) == 1:
         matches = [gem.parse(paths[0])]
     else:

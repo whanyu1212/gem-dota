@@ -229,6 +229,8 @@ def by_distance(samples: pd.DataFrame, step: int = 400) -> pd.DataFrame:
 
 def main(paths: list[str]) -> None:
     """Print the wards, observer lifetimes by region, and the circle check."""
+    if not paths:
+        raise SystemExit("Usage: python examples/cookbook/wards.py replay.dem [more.dem ...]")
     if len(paths) == 1:
         matches = [gem.parse(paths[0])]
     else:

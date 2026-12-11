@@ -100,6 +100,10 @@ def smoke_to_kill(match: gem.ParsedMatch) -> pd.DataFrame:
 
 def main(paths: list[str]) -> None:
     """Print the table for each replay, then how often a smoke led to a kill."""
+    if not paths:
+        raise SystemExit(
+            "Usage: python examples/cookbook/smoke_to_kill.py replay.dem [more.dem ...]"
+        )
     if len(paths) == 1:
         matches = [gem.parse(paths[0])]
     else:

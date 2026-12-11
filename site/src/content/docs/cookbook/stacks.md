@@ -120,7 +120,9 @@ The 9 fixture replays have 229 stacks:
 
 ## The recipe
 
+::: details Full script — examples/cookbook/stacks.py (302 lines)
 <<< @/examples/cookbook/stacks.py{python}
+:::
 
 ## What this does not say
 

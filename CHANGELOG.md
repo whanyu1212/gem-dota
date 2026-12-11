@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `gem.extractors.lane.lane_for_world(x, y)` — public helper that maps a world
+  coordinate directly to its OpenDota lane ID using OpenDota's float32 cell
+  rounding, removing the need for callers to import internal
+  `gem.extractors._cells.od_cell_index`.
+
 ## [0.18.0] - 2026-12-11
 
 Export, serialization, and API cleanup release (#403–#405). Adds selective

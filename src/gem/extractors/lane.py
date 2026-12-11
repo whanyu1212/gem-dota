@@ -18,6 +18,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from gem.extractors._cells import od_cell_index
+
 #: OpenDota lane ids (``lane``).
 LANE_BOT = 1
 LANE_MID = 2
@@ -37,6 +39,24 @@ _ROAMING_SHARE = 0.45
 # laneMappings covers cells 64-191 on each axis: 128 rows, indexed from the top.
 _GRID_ORIGIN = 64
 _GRID_SIZE = 128
+
+
+def lane_for_world(x: float, y: float) -> int | None:
+    """Return OpenDota's lane for a world coordinate.
+
+    Converts ``(x, y)`` to OpenDota map-cell indices using OpenDota's own
+    float32 one-decimal rounding, then looks up the cell in the lane grid.
+
+    Args:
+        x: World X coordinate.
+        y: World Y coordinate.
+
+    Returns:
+        One of ``LANE_BOT`` (1), ``LANE_MID`` (2), ``LANE_TOP`` (3),
+        ``LANE_RADIANT_JUNGLE`` (4), ``LANE_DIRE_JUNGLE`` (5), or ``None`` if
+        the coordinate falls outside the 128 x 128 grid.
+    """
+    return lane_for_cell(od_cell_index(x), od_cell_index(y))
 
 
 def lane_for_cell(x: int, y: int) -> int | None:

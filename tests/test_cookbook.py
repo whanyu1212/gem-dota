@@ -1189,3 +1189,28 @@ def test_stacks_credits_each_stacked_creep_to_its_killer() -> None:
         100,
         300,
     ]
+
+
+def test_lead_counts_summon_kill_gold_in_other() -> None:
+    match = _lead_match()
+    radiant_final = match.players[0].gold_ledger.final
+    assert radiant_final is not None
+    radiant_final.summon_kill_gold = 35
+    match.players[0].total_earned_gold_t[-1] += 35
+
+    gold = lead.lead_by_source(lead.gold_sources(match))
+    moved = lead.what_moved(gold)
+    assert moved["other"] == 35
+    assert moved["unlisted"] == 50
+
+
+def test_lane_for_world_matches_opendota_rounding() -> None:
+    from gem.extractors.lane import LANE_MID, lane_for_world
+
+    assert lane_for_world(90.46 * 128, 128 * 128) == LANE_MID
+    assert lane_for_world(0.0, 0.0) is None
+
+
+def test_cookbook_main_exits_with_usage_when_given_no_paths() -> None:
+    with pytest.raises(SystemExit, match="Usage: python examples/cookbook/fights.py"):
+        fights.main([])
