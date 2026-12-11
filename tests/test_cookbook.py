@@ -15,6 +15,7 @@ from gem.extractors.fights import Fight, FightPlayer
 from gem.extractors.objectives import AegisEvent, BarracksKill, RoshanKill, TormentorKill, TowerKill
 from gem.extractors.wards import WardEvent
 from gem.results.models import (
+    BuybackEvent,
     GoldLedger,
     GoldLedgerSnapshot,
     HeroVisibilityEvent,
@@ -50,6 +51,7 @@ lead = _recipe("lead")
 lanes = _recipe("lanes")
 runes = _recipe("runes")
 stacks = _recipe("stacks")
+buybacks = _recipe("buybacks")
 
 
 def _fight(first_death_tick: int, winner: str) -> Fight:
@@ -237,7 +239,10 @@ def test_recipes_run_on_a_replay_without_deprecation_warnings(canonical_parsed_m
         stacked = stacks.stacked_creeps(canonical_parsed_match)
         flow_rows = stacks.flows(stacked)
         player_rows = stacks.player_table(canonical_parsed_match, stack_rows, stacked)
+        buyback_rows = buybacks.buyback_table(canonical_parsed_match)
 
+    assert list(buyback_rows.columns) == buybacks.COLUMNS
+    assert len(buyback_rows) == sum(len(p.buybacks) for p in canonical_parsed_match.players)
     assert len(rosh) == len(canonical_parsed_match.roshans)
     assert list(rosh.columns) == roshan_next_fight.COLUMNS
     # The canonical replay's minute curves end before 20:00, so no core has the window.
@@ -1214,3 +1219,144 @@ def test_lane_for_world_matches_opendota_rounding() -> None:
 def test_cookbook_main_exits_with_usage_when_given_no_paths() -> None:
     with pytest.raises(SystemExit, match="Usage: python examples/cookbook/fights.py"):
         fights.main([])
+
+
+def test_buybacks_tracks_reentry_dieback_pause_and_buildings() -> None:
+    # A 60 s pause sits between tick 30_300 and 32_100: it must not count toward
+    # dieback or building-loss windows.
+    clock = GameClock(game_start_tick=0, pauses=[GamePause(start_tick=30_300, end_tick=32_100)])
+    fight = Fight(
+        start_tick=29_500,
+        end_tick=30_500,
+        first_death_tick=29_900,
+        last_death_tick=30_200,
+        deaths=2,
+        radiant_kills=0,
+        dire_kills=2,
+        winner="dire",
+    )
+    match = ParsedMatch(
+        match_id=42,
+        game_clock=clock,
+        fights=[fight],
+        players=[
+            ParsedPlayer(
+                player_id=0,
+                team=2,
+                hero_name="npc_dota_hero_axe",
+                buybacks=[
+                    BuybackEvent(
+                        tick=30_000,
+                        player_slot=0,
+                        cost=1200,
+                        net_worth=13000,
+                        cost_exact=True,
+                        reliable_gold=400,
+                        unreliable_gold=800,
+                    )
+                ],
+            ),
+            ParsedPlayer(
+                player_id=5,
+                team=3,
+                hero_name="npc_dota_hero_lina",
+                buybacks=[
+                    BuybackEvent(
+                        tick=40_000,
+                        player_slot=5,
+                        cost=900,
+                        net_worth=9100,
+                        cost_exact=True,
+                        reliable_gold=900,
+                        unreliable_gold=0,
+                    )
+                ],
+            ),
+        ],
+        combat_log=[
+            # Axe re-enters the fight at 30_100 by damaging Lina, then dies 20 in-game
+            # seconds after buying back (tick 32_400 = 30_000 + 600 active + 1800 pause).
+            CombatLogEntry(
+                tick=30_100,
+                log_type=CombatLogType.DAMAGE,
+                attacker_name="npc_dota_hero_axe",
+                target_name="npc_dota_hero_lina",
+                target_is_hero=True,
+                value=250,
+            ),
+            CombatLogEntry(
+                tick=32_400,
+                log_type=CombatLogType.DEATH,
+                attacker_name="npc_dota_hero_lina",
+                target_name="npc_dota_hero_axe",
+                target_is_hero=True,
+            ),
+            # Lina's reincarnating death must not count as a dieback.
+            CombatLogEntry(
+                tick=40_300,
+                log_type=CombatLogType.DEATH,
+                attacker_name="npc_dota_hero_axe",
+                target_name="npc_dota_hero_lina",
+                target_is_hero=True,
+                will_reincarnate=True,
+            ),
+        ],
+        towers=[
+            # Radiant tower falls 30 in-game seconds after Axe's buyback (after the pause).
+            TowerKill(
+                tick=32_700,
+                team=2,
+                killer="npc_dota_hero_lina",
+                tower_name="npc_dota_goodguys_tower3_mid",
+            ),
+            # Dire tower falls too: must not count against Radiant.
+            TowerKill(
+                tick=32_750,
+                team=3,
+                killer="npc_dota_hero_axe",
+                tower_name="npc_dota_badguys_tower2_top",
+            ),
+        ],
+    )
+
+    table = buybacks.buyback_table(match)
+    assert list(table.columns) == buybacks.COLUMNS
+    assert len(table) == 2
+
+    axe_row, lina_row = table.iloc[0], table.iloc[1]
+    assert (axe_row["hero"], axe_row["cost"], axe_row["fight"], axe_row["fight_winner"]) == (
+        "axe",
+        1200,
+        1,
+        "dire",
+    )
+    assert bool(axe_row["reentered"]) is True
+    assert int(axe_row["next_death_s"]) == 20
+    assert bool(axe_row["dieback"]) is True
+    assert bool(axe_row["died_on_cd"]) is True
+    assert int(axe_row["buildings_lost"]) == 1
+
+    assert pd.isna(lina_row["fight"])
+    assert bool(lina_row["reentered"]) is False
+    assert pd.isna(lina_row["next_death_s"])
+    assert bool(lina_row["dieback"]) is False
+    assert int(lina_row["buildings_lost"]) == 0
+
+    summary = buybacks.buyback_summary(table)
+    assert summary == {
+        "buybacks": 2,
+        "total_gold": 2100,
+        "median_cost": 1050,
+        "in_fight": 1,
+        "reentered": 1,
+        "decided_fights": 1,
+        "won_fight": 0,
+        "diebacks": 1,
+        "died_on_cd": 1,
+        "lost_building": 1,
+    }
+
+
+def test_buybacks_main_exits_with_usage_when_given_no_paths() -> None:
+    with pytest.raises(SystemExit, match="Usage: python examples/cookbook/buybacks.py"):
+        buybacks.main([])

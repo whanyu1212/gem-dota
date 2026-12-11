@@ -30,6 +30,7 @@ export interface Section {
 const RECIPES = [
   "/cookbook/questions",
   "/cookbook/roshan-next-fight",
+  "/cookbook/buybacks",
   "/cookbook/core-farm",
   "/cookbook/smoke-to-kill",
   "/cookbook/fights",
@@ -114,6 +115,7 @@ export const SECTIONS: Section[] = [
           { text: "Fights and Kills", link: "/cookbook/fights" },
           { text: "Objectives", link: "/cookbook/objectives" },
           { text: "Roshan and the Next Fight", link: "/cookbook/roshan-next-fight" },
+          { text: "Buybacks and Diebacks", link: "/cookbook/buybacks" },
         ],
       },
       {

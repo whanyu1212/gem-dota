@@ -48,7 +48,9 @@ describe("sidebar state", () => {
     expect(prevNext("/cookbook/questions", recipes.groups).prev).toBeUndefined();
     expect(prevNext("/cookbook/questions", recipes.groups).next?.link).toBe("/cookbook/fights");
     expect(groupOf("/cookbook/fights", recipes.groups)?.text).toBe("Fights and objectives");
-    expect(prevNext("/cookbook/roshan-next-fight", recipes.groups).next?.link).toBe("/cookbook/lead");
+    expect(prevNext("/cookbook/roshan-next-fight", recipes.groups).next?.link).toBe("/cookbook/buybacks");
+    expect(prevNext("/cookbook/buybacks", recipes.groups).next?.link).toBe("/cookbook/lead");
+    expect(groupOf("/cookbook/buybacks", recipes.groups)?.text).toBe("Fights and objectives");
     expect(prevNext("/cookbook/proto-fields/demo", internals.groups)).toEqual({});
   });
 });
