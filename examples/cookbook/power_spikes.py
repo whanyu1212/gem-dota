@@ -238,7 +238,9 @@ def neutral_table(match: gem.ParsedMatch) -> pd.DataFrame:
     return pd.DataFrame([row for _, row in rows], columns=NEUTRAL_COLUMNS)
 
 
-def summarize_spikes(spikes: pd.DataFrame, neutrals: pd.DataFrame) -> str:
+def summarize_spikes(
+    spikes: pd.DataFrame, neutrals: pd.DataFrame, *, window_s: int = WINDOW_S
+) -> str:
     """Return a concise conversion summary for power-spike purchases and neutral tiers."""
     if spikes.empty and neutrals.empty:
         return "No power-spike purchases or neutral item crafts found."
@@ -253,7 +255,7 @@ def summarize_spikes(spikes: pd.DataFrame, neutrals: pd.DataFrame) -> str:
         lines.append(
             f"{len(spikes)} power-spike completions across {n_matches} "
             f"match{'es' if n_matches != 1 else ''} "
-            f"({int(fought.sum())} fought within {WINDOW_S} s, "
+            f"({int(fought.sum())} fought within {window_s} s, "
             f"won {int(won.sum())} of {int(decided.sum())} decided fights, "
             f"{int(obj.sum())} followed by an objective):"
         )

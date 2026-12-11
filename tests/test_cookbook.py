@@ -1674,7 +1674,12 @@ def test_power_spikes_tracks_fight_conversion_pause_dedup_and_neutrals() -> None
 
     summary = power_spikes.summarize_spikes(spikes, neutrals)
     assert "2 power-spike completions" in summary
+    assert "within 180 s" in summary
     assert "Tier 1:  1 crafts" in summary
+    custom = power_spikes.summarize_spikes(
+        power_spikes.spike_table(match, window_s=60), neutrals, window_s=60
+    )
+    assert "within 60 s" in custom
 
 
 def test_power_spikes_main_exits_with_usage_when_given_no_paths() -> None:
