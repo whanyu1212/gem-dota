@@ -165,8 +165,7 @@ combat = gem.read_parquet_table("./out", "combat_log")  # adds a `replay` column
 ```
 
 Memory stays bounded by the worker count while parsing, and loading scales with the
-one table you read. `gem.parse_many_to_dataframe()` is deprecated: it keeps every
-parsed match and every table in memory until the batch finishes.
+one table you read.
 
 ## Plot gold advantage
 

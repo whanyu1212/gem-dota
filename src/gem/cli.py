@@ -9,7 +9,7 @@ Subcommands
     Parse a single replay — summary, JSON, or parquet output.
 
 ``batch``
-    Parse many replays in parallel — parquet or dataframe output.
+    Parse many replays in parallel — parquet output.
 """
 
 from __future__ import annotations
@@ -79,6 +79,13 @@ def _build_parser() -> argparse.ArgumentParser:
         "--analysis",
         action="store_true",
         help="With --format json, embed gem.analyze() results under an 'analysis' key.",
+    )
+    parse_cmd.add_argument(
+        "--indent",
+        type=int,
+        default=None,
+        metavar="N",
+        help="With --format json, pretty-print JSON with N-space indentation (default: compact).",
     )
     _add_common_flags(parse_cmd)
 
@@ -162,8 +169,6 @@ _PHASE_LABELS: dict[str, str] = {
     "write_json": "Writing JSON file",
     "parse_export_parquet": "Parsing & exporting Parquet",
     "batch_parquet": "Batch → Parquet",
-    "batch_dataframe": "Batch → DataFrame",
-    "write_dataframe": "Writing DataFrames",
 }
 
 
@@ -367,17 +372,33 @@ def _print_batch_summary(
 # ---------------------------------------------------------------------------
 
 
+def _validate_parse_args(args: argparse.Namespace) -> None:
+    if args.analysis and args.format != "json":
+        Console(stderr=True).print("[red]Error:[/red] --analysis requires --format json.")
+        sys.exit(2)
+    if args.indent is not None:
+        if args.format != "json":
+            Console(stderr=True).print("[red]Error:[/red] --indent requires --format json.")
+            sys.exit(2)
+        if args.indent < 0:
+            Console(stderr=True).print("[red]Error:[/red] --indent must be a non-negative integer.")
+            sys.exit(2)
+    if args.format == "parquet" and args.output is None:
+        Console(stderr=True).print(
+            "[red]Error:[/red] --output is required when --format parquet is selected."
+        )
+        sys.exit(2)
+
+
 def _run_parse(args: argparse.Namespace, console: Console) -> None:
+    _validate_parse_args(args)
+
     json_to_stdout = args.format == "json" and args.output is None
     tracker = _PhaseTracker(
         progress=args.progress and not args.quiet,
         timings=args.timings,
         console=Console(stderr=True) if json_to_stdout else console,
     )
-
-    if args.analysis and args.format != "json":
-        Console(stderr=True).print("[red]Error:[/red] --analysis requires --format json.")
-        sys.exit(2)
 
     try:
         if args.format == "summary":
@@ -390,7 +411,7 @@ def _run_parse(args: argparse.Namespace, console: Console) -> None:
 
         elif args.format == "json":
             tracker.start("parse_serialize_json")
-            payload = parse_to_json(args.path, analyze=args.analysis, indent=2)
+            payload = parse_to_json(args.path, analyze=args.analysis, indent=args.indent)
             tracker.end("parse_serialize_json")
 
             if args.output is None:
@@ -406,12 +427,6 @@ def _run_parse(args: argparse.Namespace, console: Console) -> None:
                 console.print(f"[green]✓[/green] Wrote JSON: [bold]{args.output}[/bold]")
 
         else:  # parquet
-            if args.output is None:
-                Console(stderr=True).print(
-                    "[red]Error:[/red] --output is required when --format parquet is selected."
-                )
-                sys.exit(2)
-
             tracker.start("parse_export_parquet")
             written = parse_to_parquet(args.path, args.output, include=args.include)
             tracker.end("parse_export_parquet")
@@ -500,6 +515,9 @@ def main() -> None:
     if args.subcommand is None:
         _build_parser().print_help()
         sys.exit(0)
+
+    if args.subcommand == "parse":
+        _validate_parse_args(args)
 
     json_to_stdout = args.subcommand == "parse" and args.format == "json" and args.output is None
     console = Console(stderr=json_to_stdout)

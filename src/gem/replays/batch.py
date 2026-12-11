@@ -11,9 +11,6 @@ Public functions:
   keeping at most one replay active per worker.
 - :func:`read_parquet_table` — load one table across every replay written by
   :func:`parse_many_to_parquet`.
-- :func:`parse_many_to_dataframe` — **deprecated**; holds every parsed match
-  and every table in memory at once. Use :func:`parse_many_to_parquet` plus
-  :func:`read_parquet_table` instead.
 
 :func:`parse_many` uses worker threads (releasing the GIL during Rust replay
 ingestion). :func:`parse_many_to_parquet` uses dedicated worker subprocesses
@@ -31,7 +28,6 @@ import socket
 import subprocess
 import sys
 import threading
-import warnings
 from collections import deque
 from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import (
@@ -691,67 +687,6 @@ def parse_many(
         _execute()
 
     return results
-
-
-def parse_many_to_dataframe(
-    source: str | Path | Sequence[str | Path],
-    *,
-    workers: int | None = None,
-    recursive: bool = False,
-    progress: bool = True,
-    timeout: float | None = None,
-) -> dict[str, pd.DataFrame]:
-    """Parse multiple replays and concatenate results into per-table DataFrames.
-
-    .. deprecated:: 0.10.0
-        Every parsed match and every table is held in memory until the batch
-        finishes, and failed replays are dropped without a report. Use
-        :func:`parse_many_to_parquet` and :func:`read_parquet_table` instead.
-
-    Each DataFrame gets a ``match_path`` column added so rows can be traced
-    back to their source replay.
-
-    Args:
-        source: Directory path or explicit list of replay paths.
-        workers: Number of workers (default: ``os.cpu_count()``).
-        recursive: Scan subdirectories when *source* is a directory.
-        progress: Show a Rich progress bar while parsing.
-        timeout: Batch wait timeout in seconds (see :func:`parse_many`).
-
-    Returns:
-        ``dict[str, DataFrame]`` with the same keys as
-        :func:`~gem.parse_to_dataframe`, containing rows from all successful
-        replays concatenated together.
-    """
-    warnings.warn(
-        "parse_many_to_dataframe is deprecated and will be removed in a future release; "
-        "use parse_many_to_parquet(...) and read_parquet_table(...) instead.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    import pandas as pd
-
-    from gem.results.dataframes import build_dataframes
-
-    results = parse_many(
-        source,
-        workers=workers,
-        recursive=recursive,
-        progress=progress,
-        timeout=timeout,
-    )
-
-    per_table: dict[str, list[pd.DataFrame]] = {}
-    for result in results:
-        if not result.ok or result.match is None:
-            continue
-        dfs = build_dataframes(result.match)
-        for key, df in dfs.items():
-            df = df.copy()
-            df.insert(0, "match_path", str(result.path))
-            per_table.setdefault(key, []).append(df)
-
-    return {key: pd.concat(frames, ignore_index=True) for key, frames in per_table.items()}
 
 
 def parse_many_to_parquet(

@@ -37,8 +37,7 @@ parse_many_to_parquet([paths]) ─ subprocess workers (_worker) ─► parse + t
   (`python -m gem.replays._worker`) when `workers > 1` so PyO3 model
   materialization and `to_parquet` DataFrame/Parquet export execute in parallel
   without sharing the GIL or re-importing `__main__`, while `read_parquet_table` loads
-  one table back across replays. `parse_many_to_dataframe` is deprecated
-  because it keeps every match and table in memory.
+  one table back across replays.
 
 ## What this layer does NOT do
 

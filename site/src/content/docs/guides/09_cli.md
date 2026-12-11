@@ -44,6 +44,7 @@ The `parse` keyword is optional. `python -m gem match.dem` is identical to
 | `--output` | file or directory | stdout / cwd | Output destination. Required for `parquet`; optional for `json` |
 | `--include` | `analysis`, `gold_ledger`, `opendota` (repeatable) | none | Add optional Parquet table groups |
 | `--analysis` | flag | off | With `--format json`, embed `gem.analyze()` results under an `analysis` key |
+| `--indent` | non-negative integer | compact | With `--format json`, pretty-print JSON with N-space indentation |
 | `--progress` | flag | off | Show a live phase-by-phase progress bar |
 | `--timings` | flag | off | Print a timing breakdown after parsing |
 | `--quiet`, `-q` | flag | off | Suppress banner and non-essential output |
@@ -62,12 +63,13 @@ python -m gem my_replay.dem --quiet
 
 ### JSON output
 
-With `--format json`, the full `ParsedMatch` structure is serialized to JSON. Omit
-`--output` to print JSON to stdout:
+With `--format json`, the full `ParsedMatch` structure is serialized as compact JSON by
+default. Pass `--indent N` to pretty-print, and omit `--output` to print JSON to stdout:
 
 ```bash
 python -m gem my_replay.dem --format json
 python -m gem parse my_replay.dem --format json --output match.json
+python -m gem parse my_replay.dem --format json --indent 2 --output match.json
 ```
 
 Timings go to stderr when JSON is written to stdout, so piping works cleanly:

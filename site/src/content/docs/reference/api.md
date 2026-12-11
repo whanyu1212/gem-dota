@@ -23,7 +23,7 @@ def parse(path: str | Path) -> ParsedMatch
 
 Parse a Dota 2 replay in Rust and assemble structured match data.
 
-Source: [src/gem/api.py:212](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L212)
+Source: [src/gem/api.py:208](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L208)
 
 ### `find_player`
 
@@ -33,7 +33,7 @@ def find_player(match: ParsedMatch, hero: str) -> ParsedPlayer | None
 
 Look up a player by hero name.
 
-Source: [src/gem/api.py:227](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L227)
+Source: [src/gem/api.py:223](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L223)
 
 ### `parse_to_json`
 
@@ -43,7 +43,7 @@ def parse_to_json(path: str | Path, *, analyze: bool = False, indent: int | None
 
 Parse a replay and return the result as JSON.
 
-Source: [src/gem/api.py:247](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L247)
+Source: [src/gem/api.py:243](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L243)
 
 ### `parse_to_dataframe`
 
@@ -53,7 +53,7 @@ def parse_to_dataframe(path: str | Path, *, include: Iterable[str] = ()) -> dict
 
 Parse a replay and return flat tabular projections as pandas DataFrames.
 
-Source: [src/gem/api.py:271](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L271)
+Source: [src/gem/api.py:267](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L267)
 
 ### `to_parquet`
 
@@ -63,7 +63,7 @@ def to_parquet(match: ParsedMatch, output_dir: str | Path, *, include: Iterable[
 
 Export DataFrame projections for a parsed match to parquet files.
 
-Source: [src/gem/api.py:307](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L307)
+Source: [src/gem/api.py:303](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L303)
 
 ### `parse_to_parquet`
 
@@ -73,4 +73,4 @@ def parse_to_parquet(path: str | Path, output_dir: str | Path, *, include: Itera
 
 Parse a replay and export DataFrame projections to parquet files.
 
-Source: [src/gem/api.py:349](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L349)
+Source: [src/gem/api.py:345](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L345)

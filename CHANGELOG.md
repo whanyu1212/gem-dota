@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Compact CLI JSON output by default (`--indent`)**: `python -m gem parse --format json` now emits compact JSON (`indent=None`) by default instead of hardcoding `indent=2`, avoiding ~2–4.5 s of formatting overhead and 35–85 MiB of whitespace on typical replays. Pass `--indent N` (non-negative integer, valid with `--format json`) to pretty-print. Also removed dead `batch_dataframe` / `write_dataframe` phase labels from `gem.cli`.
+
+### Removed
+
+- **`gem.parse_many_to_dataframe()`**: Removed after deprecation in v0.10.0. Use `gem.parse_many_to_parquet()` and `gem.read_parquet_table()` instead so batch memory stays bounded by worker count.
+
 ## [0.17.1] - 2026-12-10
 
 Core Rust engine performance release. Across the 63-match (`5.86 GiB`) GCE `c3-standard-8` cross-parser corpus (`9f4c509b` vs `v0.17.0` `f29cb650`), the four `gem-core` optimization passes below (#396–#399) cut single-worker `gem-core-minimal` by **31.8%** (`78.39 s → 53.46 s`, **1.47×**, `112.2 MiB/s` — ahead of `manta` at `59.12 s`), `gem-core-full` by **43.4%** (`118.14 s → 66.82 s`, **1.77×**, `89.7 MiB/s`), `gem.parse()` by **38.9%** (`139.53 s → 85.22 s`, **1.64×**, `70.4 MiB/s` — ahead of warm `odota/parser` single-worker CLI/HTTP at `120.26`/`130.41 s`), 8-worker `gem.parse_many()` by **26.1%** (`44.27 s → 32.73 s`, **1.35×**, `183.2 MiB/s`), and 8-worker `gem.parse_many_to_parquet()` by **34.1%** (`38.83 s → 25.59 s`, **1.52×**, `234.3 MiB/s`, `147.7 matches/min`). No public API or schema changes; `schema_version` remains `4` with byte-identical output parity.

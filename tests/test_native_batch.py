@@ -111,17 +111,6 @@ def test_parquet_matches_single_export(native_batch, tmp_path):
         pd.testing.assert_frame_equal(pd.read_parquet(actual), pd.read_parquet(reference))
 
 
-def test_dataframe_skips_failed_replays(native_batch, tmp_path):
-    replay = tmp_path / "partial.dem"
-    replay.write_bytes(b"bad replay")
-    with pytest.warns(DeprecationWarning, match="parse_many_to_parquet"):
-        tables = gem.parse_many_to_dataframe(
-            [replay, tmp_path / "missing.dem"], workers=2, progress=False
-        )
-
-    assert tables["match"]["match_path"].tolist() == [str(replay)]
-
-
 @pytest.mark.parametrize("mode", ["stdin", "script"])
 def test_runs_without_main_guard(native_schema, tmp_path, mode):
     pytest.importorskip("pyarrow")

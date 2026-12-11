@@ -28,10 +28,7 @@ def _mixed(path: Path) -> ParsedMatch:
     return _fail(path) if path.name == "bad.dem" else _ok(path)
 
 
-@pytest.mark.parametrize(
-    "entrypoint", ["parse_many", "parse_many_to_dataframe", "parse_many_to_parquet"]
-)
-@pytest.mark.filterwarnings("ignore:parse_many_to_dataframe is deprecated:DeprecationWarning")
+@pytest.mark.parametrize("entrypoint", ["parse_many", "parse_many_to_parquet"])
 def test_missing_extension_starts_no_workers(tmp_path, monkeypatch, entrypoint):
     replays = [tmp_path / "one.dem", tmp_path / "two.dem"]
     for replay in replays:
@@ -50,9 +47,7 @@ def test_missing_extension_starts_no_workers(tmp_path, monkeypatch, entrypoint):
     popen.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    "entrypoint", ["parse_many", "parse_many_to_dataframe", "parse_many_to_parquet"]
-)
+@pytest.mark.parametrize("entrypoint", ["parse_many", "parse_many_to_parquet"])
 def test_rejects_removed_backend_selector(tmp_path, entrypoint):
     args = ([tmp_path / "example.dem"],)
     if entrypoint == "parse_many_to_parquet":
@@ -190,61 +185,10 @@ class TestParseMany:
         assert ParseResult(path=Path("b.dem"), match=None, error=ValueError()).ok is False
 
 
-# ---------------------------------------------------------------------------
-# parse_many_to_dataframe
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.filterwarnings("ignore:parse_many_to_dataframe is deprecated:DeprecationWarning")
-class TestParseManyToDataframe:
-    def test_emits_deprecation_warning(self, tmp_path):
-        (tmp_path / "0.dem").touch()
-
-        with (
-            patch("gem.parse", _ok),
-            pytest.warns(DeprecationWarning, match="parse_many_to_parquet"),
-        ):
-            gem.parse_many_to_dataframe(tmp_path, progress=False)
-
-    def test_returns_dict_with_match_path_column(self, tmp_path):
-        for i in range(2):
-            (tmp_path / f"{i}.dem").touch()
-
-        with patch("gem.parse", _ok):
-            dfs = gem.parse_many_to_dataframe(tmp_path, progress=False)
-
-        assert isinstance(dfs, dict)
-        assert "player_summary" in dfs
-        assert "match_path" in dfs["player_summary"].columns
-
-    def test_skips_failed_replays(self, tmp_path):
-        good, bad = tmp_path / "good.dem", tmp_path / "bad.dem"
-        good.touch()
-        bad.touch()
-
-        with patch("gem.parse", _mixed):
-            dfs = gem.parse_many_to_dataframe([good, bad], progress=False)
-
-        assert all("bad.dem" not in str(v) for v in dfs["match"]["match_path"])
-
-    def test_match_path_column_is_string(self, tmp_path):
-        p = tmp_path / "123.dem"
-        p.touch()
-
-        with patch("gem.parse", _ok):
-            dfs = gem.parse_many_to_dataframe([p], progress=False)
-
-        assert dfs["match"]["match_path"].dtype == object
-
-    def test_rows_concatenated_across_replays(self, tmp_path):
-        for i in range(3):
-            (tmp_path / f"{i}.dem").touch()
-
-        with patch("gem.parse", _ok):
-            dfs = gem.parse_many_to_dataframe(tmp_path, progress=False)
-
-        # match table has one row per replay → 3 rows
-        assert len(dfs["match"]) == 3
+def test_parse_many_to_dataframe_removed():
+    assert not hasattr(gem, "parse_many_to_dataframe")
+    assert not hasattr(gem.replays, "parse_many_to_dataframe")
+    assert not hasattr(gem.replays.batch, "parse_many_to_dataframe")
 
 
 # ---------------------------------------------------------------------------
