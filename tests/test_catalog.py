@@ -36,9 +36,20 @@ def test_catalog_resolves_internal_hero_suffixes() -> None:
 def test_hero_id_resolves_numeric_id() -> None:
     assert catalog.hero_id("npc_dota_hero_antimage") == 1
     assert catalog.hero_id("npc_dota_hero_broodmother") == 61
+    assert catalog.hero_id("npc_dota_hero_bex") == 150
     assert catalog.hero_id("NPC_DOTA_HERO_AXE") == 2  # case-insensitive
     assert catalog.hero_id("npc_dota_hero_not_a_hero") == 0  # unknown -> 0
     assert "hero_id" in gem.catalog.__all__
+
+
+def test_bex_hero_and_ability_lookups() -> None:
+    assert catalog.hero_display("npc_dota_hero_bex") == "Bex"
+    assert catalog.hero_npc_name("Bex") == "npc_dota_hero_bex"
+    assert catalog.hero_npc_name("bex") == "npc_dota_hero_bex"
+    assert catalog.hero_meta("npc_dota_hero_bex")["primary_attr"] == "int"
+    assert catalog.ability_display("bex_howling_mass") == "The Howling Mass"
+    assert catalog.ability_display("bex_madness") == "Mouth of Madness"
+    assert catalog.ability_display("bex_unknown_spell") == "Unknown Spell"
 
 
 def test_item_display_unknown_falls_back_to_raw_name() -> None:

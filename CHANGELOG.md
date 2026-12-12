@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Patch 7.42a constants: added **Bex** (`npc_dota_hero_bex`, hero ID `150`) to
+  the bundled hero catalog (`src/gem/data/heroes.json`, 128 heroes) along with
+  Bex's abilities and 7.42a talent updates in `src/gem/data/abilities.json`.
 - Opt-in point-in-time world-state reconstruction (`HY-636`, foundation):
   `gem.parse(path, state=True | StateConfig(...))` builds a Rust-owned
   `StateIndex` backing `ParsedMatch.at(timestamp | seconds, *, tick=...)` with
