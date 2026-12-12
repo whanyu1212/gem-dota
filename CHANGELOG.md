@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-12
+
+Draft attribution fix, All Pick draft support, and documentation & cookbook
+polish release (#407–#413). Fixes Captains Mode `DraftEvent.team` attribution
+across both the Rust and Python extractors, adds All Pick / Ranked All Draft
+ban and pick extraction, exposes `gem.extractors.lane.lane_for_world()`, adds
+three new cookbook recipes (Buybacks and Diebacks, Captains Mode Draft Order &
+Lane Conversion, and Power-Spike Items & Neutrals), and polishes the Astro docs
+site across all hubs with updated patch 7.42 map annotations. No breaking API
+or schema changes; JSON `schema_version` remains `4`.
+
 ### Added
 
 - All Pick / Ranked All Draft support in `DraftCollector` and `DraftExtractor`:
@@ -2896,7 +2907,8 @@ combat-log layers. The supported top-level API (`gem.parse`, `gem.ParsedMatch`,
 - CLI and example scripts, including HTML match report.
 - Validation, fuzzing, and parser robustness foundations.
 
-[Unreleased]: https://github.com/whanyu1212/gem-dota/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/whanyu1212/gem-dota/compare/v0.18.1...HEAD
+[0.18.1]: https://github.com/whanyu1212/gem-dota/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/whanyu1212/gem-dota/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/whanyu1212/gem-dota/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/whanyu1212/gem-dota/compare/v0.16.0...v0.17.0

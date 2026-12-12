@@ -8,6 +8,34 @@ This page is a curated narrative summary of the parser, validation, and site cha
 
 It is intentionally short-range. The full per-release SemVer history lives in the canonical [CHANGELOG.md](https://github.com/whanyu1212/gem-dota/blob/main/CHANGELOG.md).
 
+## December 2026 — Draft fixes, All Pick drafts, and docs & recipe polish (v0.18.1)
+
+A targeted correctness and documentation release (#407–#413) covering draft
+extraction, a public lane-lookup helper, new cookbook recipes, and a full
+editorial polish pass across the docs site:
+
+- **Captains Mode team attribution & All Pick draft support** (#410): fixes
+  `DraftEvent.team` in Captains Mode / Captains Draft across both Rust
+  (`DraftCollector`) and Python (`DraftExtractor`) by deriving team from
+  team-partitioned `CDOTAGamerulesProxy` slots rather than `m_iActiveTeam`,
+  adds All Pick / Ranked All Draft support (global bans with `team=0` and
+  revealed picks from `CDOTA_PlayerResource`), and returns `0` from
+  `resolve_pick_team()` for unattributed global bans.
+- **Public `lane_for_world()` helper** (#408): exposes
+  `gem.extractors.lane.lane_for_world(x, y)` so callers can map world
+  coordinates directly to OpenDota lane IDs without importing private
+  `gem.extractors._cells`.
+- **New cookbook recipes & docs site polish** (#407–#409, #411–#413): adds
+  [Buybacks and Diebacks](./cookbook/buybacks.md),
+  [Draft Order & Lane Conversion](./cookbook/draft.md), and
+  [Power-Spike Items & Neutrals](./cookbook/power-spikes.md); updates map
+  annotations to patch 7.42; and standardizes the Editorial hub layouts and
+  stale API/proto references across Home, Guide, Recipes, Reference, Internals,
+  and Experimental.
+
+See [Draft Reference](./reference/extractors/draft.md), [Recipes](./cookbook/questions.md),
+and [Lanes Reference](./reference/extractors/lane.md).
+
 ## December 2026 — Selective export, faster JSON, and API cleanup (v0.18.0)
 
 Three focused export and serialization passes (#403–#405) trim DataFrame,
