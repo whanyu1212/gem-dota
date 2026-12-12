@@ -9,6 +9,7 @@ pub mod proto;
 pub mod replay;
 pub mod schema;
 pub mod state;
+pub mod world;
 
 /// Returns the version of the Rust replay engine crate.
 pub fn engine_version() -> &'static str {

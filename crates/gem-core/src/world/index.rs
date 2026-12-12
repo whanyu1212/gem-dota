@@ -1,0 +1,623 @@
+//! Compact Rust-owned world-state index with strictly causal (`<= tick`) queries.
+
+use std::fmt;
+use std::sync::Arc;
+
+use crate::collectors::{
+    CourierSnapshot, HeroVisibilityEvent, PlayerSnapshot, Rune, VisibilityState, WardEvent,
+    WardType,
+};
+use crate::state::game_clock::{ClockError, GameClock, ParseTimestampError, parse_timestamp};
+
+use super::config::{StateConfig, StateLayers};
+
+const PLAYERS: usize = 10;
+
+/// Failure resolving a timestamp or game-time query on a [`StateIndex`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StateQueryError {
+    Timestamp(ParseTimestampError),
+    Clock(ClockError),
+    UnresolvedTime,
+    TickOutOfRange(i64),
+}
+
+impl fmt::Display for StateQueryError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Timestamp(err) => err.fmt(f),
+            Self::Clock(err) => err.fmt(f),
+            Self::UnresolvedTime => f.write_str(
+                "cannot resolve game time to a replay tick (game start not observed or blocked by an unended pause)",
+            ),
+            Self::TickOutOfRange(tick) => {
+                write!(f, "resolved replay tick {tick} is outside valid u32 range")
+            }
+        }
+    }
+}
+
+impl std::error::Error for StateQueryError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Timestamp(err) => Some(err),
+            Self::Clock(err) => Some(err),
+            Self::UnresolvedTime | Self::TickOutOfRange(_) => None,
+        }
+    }
+}
+
+impl From<ParseTimestampError> for StateQueryError {
+    fn from(err: ParseTimestampError) -> Self {
+        Self::Timestamp(err)
+    }
+}
+
+impl From<ClockError> for StateQueryError {
+    fn from(err: ClockError) -> Self {
+        Self::Clock(err)
+    }
+}
+
+/// Reconstructed state of one canonical player hero at a query tick.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeroState {
+    pub player_id: usize,
+    pub hero_name: Arc<str>,
+    pub team: i64,
+    pub level: i64,
+    pub xp: i64,
+    pub gold: i64,
+    pub net_worth: i64,
+    pub total_earned_gold: i64,
+    pub total_earned_xp: i64,
+    pub last_hits: i64,
+    pub denies: i64,
+    pub hp: i64,
+    pub max_hp: i64,
+    pub mana: f64,
+    pub max_mana: f64,
+    pub position: Option<(f64, f64)>,
+    pub life_state: i64,
+    pub alive: bool,
+    pub radiant_visibility: VisibilityState,
+    pub dire_visibility: VisibilityState,
+    pub ability_levels: Vec<(Arc<str>, i64)>,
+    pub sample_tick: u32,
+    pub sample_age_ticks: u32,
+}
+
+/// Reconstructed state of one active ward at a query tick.
+///
+/// Only strictly causal facts observed at or before the query tick are exposed;
+/// future kill or expiry ticks are deliberately omitted.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WardState {
+    pub placed_tick: u32,
+    pub ward_type: WardType,
+    pub team: i64,
+    pub player_id: i64,
+    pub placer: Arc<str>,
+    pub position: Option<(f64, f64)>,
+    pub age_ticks: u32,
+}
+
+/// Reconstructed state of one active map rune at a query tick.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RuneState {
+    pub spawn_tick: u32,
+    pub rune_type: i64,
+    pub position: Option<(f64, f64)>,
+    pub age_ticks: u32,
+}
+
+/// Reconstructed state of one courier at a query tick.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CourierState {
+    pub team: i64,
+    pub state: i64,
+    pub flying: bool,
+    pub position: Option<(f64, f64)>,
+    pub sample_tick: u32,
+    pub sample_age_ticks: u32,
+}
+
+/// Point-in-time match snapshot materialized on demand from [`StateIndex`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorldState {
+    pub tick: u32,
+    pub game_time_s: Option<f64>,
+    pub game_time_str: String,
+    pub layers: StateLayers,
+    pub heroes: Vec<HeroState>,
+    pub wards: Vec<WardState>,
+    pub runes: Vec<RuneState>,
+    pub couriers: Vec<CourierState>,
+}
+
+#[derive(Debug, Clone)]
+struct AbilityLevelsEntry {
+    tick: u32,
+    levels: Vec<(Arc<str>, i64)>,
+}
+
+#[derive(Debug, Clone)]
+struct HeroTimeline {
+    player_id: usize,
+    hero_name: Arc<str>,
+    ticks: Vec<u32>,
+    team: Vec<i64>,
+    level: Vec<i64>,
+    xp: Vec<i64>,
+    gold: Vec<i64>,
+    net_worth: Vec<i64>,
+    total_earned_gold: Vec<i64>,
+    total_earned_xp: Vec<i64>,
+    last_hits: Vec<i64>,
+    denies: Vec<i64>,
+    hp: Vec<i64>,
+    max_hp: Vec<i64>,
+    mana: Vec<f64>,
+    max_mana: Vec<f64>,
+    position: Vec<Option<(f64, f64)>>,
+    life_state: Vec<i64>,
+    /// Change-only ability level deltas in strictly increasing tick order.
+    ability_levels: Vec<AbilityLevelsEntry>,
+    /// Causal hero visibility transitions in strictly increasing tick order.
+    visibility: Vec<(u32, VisibilityState, VisibilityState)>,
+}
+
+impl HeroTimeline {
+    fn new(player_id: usize) -> Self {
+        Self {
+            player_id,
+            hero_name: Arc::from(""),
+            ticks: Vec::new(),
+            team: Vec::new(),
+            level: Vec::new(),
+            xp: Vec::new(),
+            gold: Vec::new(),
+            net_worth: Vec::new(),
+            total_earned_gold: Vec::new(),
+            total_earned_xp: Vec::new(),
+            last_hits: Vec::new(),
+            denies: Vec::new(),
+            hp: Vec::new(),
+            max_hp: Vec::new(),
+            mana: Vec::new(),
+            max_mana: Vec::new(),
+            position: Vec::new(),
+            life_state: Vec::new(),
+            ability_levels: Vec::new(),
+            visibility: Vec::new(),
+        }
+    }
+
+    fn build_from_sorted(
+        player_id: usize,
+        snapshots: Vec<&PlayerSnapshot>,
+        vis: Vec<&HeroVisibilityEvent>,
+    ) -> Self {
+        let mut timeline = Self::new(player_id);
+        for snap in snapshots {
+            timeline.push_sorted_snapshot(snap);
+        }
+        for ev in vis {
+            timeline.push_sorted_visibility(ev);
+        }
+        timeline
+    }
+
+    fn overwrite_at(&mut self, idx: usize, snap: &PlayerSnapshot, pos: Option<(f64, f64)>) {
+        self.team[idx] = snap.team;
+        self.level[idx] = snap.level;
+        self.xp[idx] = snap.xp;
+        self.gold[idx] = snap.gold;
+        self.net_worth[idx] = snap.net_worth;
+        self.total_earned_gold[idx] = snap.total_earned_gold;
+        self.total_earned_xp[idx] = snap.total_earned_xp;
+        self.last_hits[idx] = snap.lh;
+        self.denies[idx] = snap.dn;
+        self.hp[idx] = snap.hp;
+        self.max_hp[idx] = snap.max_hp;
+        self.mana[idx] = snap.mana;
+        self.max_mana[idx] = snap.max_mana;
+        self.position[idx] = pos;
+        self.life_state[idx] = snap.life_state;
+    }
+
+    fn push_sorted_snapshot(&mut self, snap: &PlayerSnapshot) {
+        if !snap.npc_name.is_empty() {
+            self.hero_name = Arc::clone(&snap.npc_name);
+        }
+        let pos = snap.x.zip(snap.y);
+        if self.ticks.last() == Some(&snap.tick) {
+            let last = self.ticks.len() - 1;
+            self.overwrite_at(last, snap, pos);
+            self.push_sorted_ability_levels(snap.tick, &snap.ability_levels);
+            return;
+        }
+
+        self.ticks.push(snap.tick);
+        self.team.push(snap.team);
+        self.level.push(snap.level);
+        self.xp.push(snap.xp);
+        self.gold.push(snap.gold);
+        self.net_worth.push(snap.net_worth);
+        self.total_earned_gold.push(snap.total_earned_gold);
+        self.total_earned_xp.push(snap.total_earned_xp);
+        self.last_hits.push(snap.lh);
+        self.denies.push(snap.dn);
+        self.hp.push(snap.hp);
+        self.max_hp.push(snap.max_hp);
+        self.mana.push(snap.mana);
+        self.max_mana.push(snap.max_mana);
+        self.position.push(pos);
+        self.life_state.push(snap.life_state);
+        self.push_sorted_ability_levels(snap.tick, &snap.ability_levels);
+    }
+
+    fn push_sorted_ability_levels(&mut self, tick: u32, levels: &[(Arc<str>, i64)]) {
+        if let Some(last) = self.ability_levels.last_mut() {
+            if last.tick == tick {
+                if !levels.is_empty() {
+                    last.levels = levels.to_vec();
+                }
+                return;
+            }
+            if last.levels.as_slice() == levels {
+                return;
+            }
+        } else if levels.is_empty() {
+            return;
+        }
+        self.ability_levels.push(AbilityLevelsEntry {
+            tick,
+            levels: levels.to_vec(),
+        });
+    }
+
+    fn push_sorted_visibility(&mut self, ev: &HeroVisibilityEvent) {
+        if self.hero_name.is_empty() && !ev.hero_name.is_empty() {
+            self.hero_name = Arc::clone(&ev.hero_name);
+        }
+        if let Some((last_tick, last_rad, last_dire)) = self.visibility.last_mut()
+            && *last_tick == ev.tick
+        {
+            *last_rad = ev.radiant_state;
+            *last_dire = ev.dire_state;
+            return;
+        }
+        self.visibility
+            .push((ev.tick, ev.radiant_state, ev.dire_state));
+    }
+
+    fn at_tick(&self, tick: u32) -> Option<HeroState> {
+        let idx = self.ticks.partition_point(|&t| t <= tick);
+        if idx == 0 {
+            return None;
+        }
+        let i = idx - 1;
+        let sample_tick = self.ticks[i];
+
+        let vis_idx = self.visibility.partition_point(|(t, _, _)| *t <= tick);
+        let (radiant_visibility, dire_visibility) = if vis_idx == 0 {
+            (VisibilityState::Unknown, VisibilityState::Unknown)
+        } else {
+            let (_, r, d) = self.visibility[vis_idx - 1];
+            (r, d)
+        };
+
+        let ab_idx = self.ability_levels.partition_point(|e| e.tick <= tick);
+        let ability_levels = if ab_idx == 0 {
+            Vec::new()
+        } else {
+            self.ability_levels[ab_idx - 1].levels.clone()
+        };
+
+        let life_state = self.life_state[i];
+        Some(HeroState {
+            player_id: self.player_id,
+            hero_name: Arc::clone(&self.hero_name),
+            team: self.team[i],
+            level: self.level[i],
+            xp: self.xp[i],
+            gold: self.gold[i],
+            net_worth: self.net_worth[i],
+            total_earned_gold: self.total_earned_gold[i],
+            total_earned_xp: self.total_earned_xp[i],
+            last_hits: self.last_hits[i],
+            denies: self.denies[i],
+            hp: self.hp[i],
+            max_hp: self.max_hp[i],
+            mana: self.mana[i],
+            max_mana: self.max_mana[i],
+            position: self.position[i],
+            life_state,
+            alive: life_state == 0,
+            radiant_visibility,
+            dire_visibility,
+            ability_levels,
+            sample_tick,
+            sample_age_ticks: tick - sample_tick,
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
+struct WardRecord {
+    placed_tick: u32,
+    end_tick: Option<u32>,
+    ward_type: WardType,
+    team: i64,
+    player_id: i64,
+    placer: Arc<str>,
+    position: Option<(f64, f64)>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct RuneRecord {
+    spawn_tick: u32,
+    end_tick: Option<u32>,
+    rune_type: i64,
+    position: Option<(f64, f64)>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct CourierFrame {
+    tick: u32,
+    start: usize,
+    end: usize,
+}
+
+/// Borrowed collector timelines consumed to build a [`StateIndex`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct StateInputs<'a> {
+    pub snapshots: &'a [PlayerSnapshot],
+    pub minute_snapshots: &'a [PlayerSnapshot],
+    pub hero_visibility: &'a [HeroVisibilityEvent],
+    pub wards: &'a [WardEvent],
+    pub runes: &'a [Rune],
+    pub couriers: &'a [CourierSnapshot],
+}
+
+/// Compact, immutable Rust index supporting fast causal (`<= tick`) world-state queries.
+#[derive(Debug, Clone)]
+pub struct StateIndex {
+    config: StateConfig,
+    clock: GameClock,
+    heroes: Vec<HeroTimeline>,
+    wards: Vec<WardRecord>,
+    runes: Vec<RuneRecord>,
+    courier_frames: Vec<CourierFrame>,
+    courier_entries: Vec<CourierSnapshot>,
+}
+
+impl StateIndex {
+    /// Builds a [`StateIndex`] from collected replay timelines for the layers enabled in `config`.
+    ///
+    /// Both dense and minute player snapshots are merged in tick order so minute
+    /// boundaries (including `00:00`) have no sampling gap.
+    #[must_use]
+    pub fn build(config: StateConfig, clock: GameClock, inputs: StateInputs<'_>) -> Self {
+        let layers = config.layers;
+
+        let heroes = if layers.contains(StateLayers::HEROES) {
+            let mut by_player: [Vec<&PlayerSnapshot>; PLAYERS] =
+                std::array::from_fn(|_| Vec::new());
+            for snap in inputs
+                .snapshots
+                .iter()
+                .chain(inputs.minute_snapshots.iter())
+            {
+                if snap.player_id < PLAYERS {
+                    by_player[snap.player_id].push(snap);
+                }
+            }
+            let mut vis_by_player: [Vec<&HeroVisibilityEvent>; PLAYERS] =
+                std::array::from_fn(|_| Vec::new());
+            for ev in inputs.hero_visibility {
+                if ev.player_id < PLAYERS {
+                    vis_by_player[ev.player_id].push(ev);
+                }
+            }
+            by_player
+                .into_iter()
+                .zip(vis_by_player)
+                .enumerate()
+                .map(|(player_id, (mut snaps, mut vis))| {
+                    snaps.sort_by_key(|s| s.tick);
+                    vis.sort_by_key(|ev| ev.tick);
+                    HeroTimeline::build_from_sorted(player_id, snaps, vis)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+
+        let wards = if layers.contains(StateLayers::WARDS) {
+            let mut records: Vec<WardRecord> = inputs
+                .wards
+                .iter()
+                .map(|w| {
+                    let end_tick = match (w.killed_tick, w.expires_tick) {
+                        (Some(k), Some(e)) => Some(k.min(e)),
+                        (a, b) => a.or(b),
+                    };
+                    WardRecord {
+                        placed_tick: w.tick,
+                        end_tick,
+                        ward_type: w.ward_type,
+                        team: w.team,
+                        player_id: w.player_id,
+                        placer: Arc::from(w.placer.as_str()),
+                        position: w.x.zip(w.y),
+                    }
+                })
+                .collect();
+            records.sort_by_key(|w| w.placed_tick);
+            records
+        } else {
+            Vec::new()
+        };
+
+        let runes = if layers.contains(StateLayers::RUNES) {
+            let mut records: Vec<RuneRecord> = inputs
+                .runes
+                .iter()
+                .map(|r| RuneRecord {
+                    spawn_tick: r.spawn_tick,
+                    end_tick: r.end_tick,
+                    rune_type: r.rune_type,
+                    position: r.x.zip(r.y),
+                })
+                .collect();
+            records.sort_by_key(|r| r.spawn_tick);
+            records
+        } else {
+            Vec::new()
+        };
+
+        let (courier_frames, courier_entries) = if layers.contains(StateLayers::COURIERS) {
+            let mut entries = inputs.couriers.to_vec();
+            entries.sort_by_key(|c| c.tick);
+            let mut frames = Vec::new();
+            let mut start = 0;
+            while start < entries.len() {
+                let tick = entries[start].tick;
+                let mut end = start + 1;
+                while end < entries.len() && entries[end].tick == tick {
+                    end += 1;
+                }
+                frames.push(CourierFrame { tick, start, end });
+                start = end;
+            }
+            (frames, entries)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+
+        Self {
+            config,
+            clock,
+            heroes,
+            wards,
+            runes,
+            courier_frames,
+            courier_entries,
+        }
+    }
+
+    /// Returns the configuration used to build this index.
+    #[must_use]
+    pub const fn config(&self) -> StateConfig {
+        self.config
+    }
+
+    /// Returns the enabled layer bitmask.
+    #[must_use]
+    pub const fn layers(&self) -> StateLayers {
+        self.config.layers
+    }
+
+    /// Returns the pause-aware game clock captured with this index.
+    #[must_use]
+    pub const fn clock(&self) -> &GameClock {
+        &self.clock
+    }
+
+    /// Reconstructs world state at `tick` using strictly causal (`<= tick`) observations.
+    #[must_use]
+    pub fn at_tick(&self, tick: u32) -> WorldState {
+        let tick_i64 = i64::from(tick);
+        let game_time_s = self.clock.game_time_at(tick_i64);
+        let game_time_str = self
+            .clock
+            .format_tick(tick_i64)
+            .unwrap_or_else(|_| "--:--".to_owned());
+
+        let heroes = self
+            .heroes
+            .iter()
+            .filter_map(|timeline| timeline.at_tick(tick))
+            .collect();
+
+        let ward_upper = self.wards.partition_point(|w| w.placed_tick <= tick);
+        let wards = self.wards[..ward_upper]
+            .iter()
+            .filter(|w| w.end_tick.is_none_or(|end| tick < end))
+            .map(|w| WardState {
+                placed_tick: w.placed_tick,
+                ward_type: w.ward_type,
+                team: w.team,
+                player_id: w.player_id,
+                placer: Arc::clone(&w.placer),
+                position: w.position,
+                age_ticks: tick - w.placed_tick,
+            })
+            .collect();
+
+        let rune_upper = self.runes.partition_point(|r| r.spawn_tick <= tick);
+        let runes = self.runes[..rune_upper]
+            .iter()
+            .filter(|r| r.end_tick.is_none_or(|end| tick < end))
+            .map(|r| RuneState {
+                spawn_tick: r.spawn_tick,
+                rune_type: r.rune_type,
+                position: r.position,
+                age_ticks: tick - r.spawn_tick,
+            })
+            .collect();
+
+        let courier_idx = self.courier_frames.partition_point(|f| f.tick <= tick);
+        let couriers = if courier_idx == 0 {
+            Vec::new()
+        } else {
+            let frame = self.courier_frames[courier_idx - 1];
+            self.courier_entries[frame.start..frame.end]
+                .iter()
+                .map(|c| CourierState {
+                    team: c.team,
+                    state: c.state,
+                    flying: c.flying,
+                    position: c.x.zip(c.y),
+                    sample_tick: frame.tick,
+                    sample_age_ticks: tick - frame.tick,
+                })
+                .collect()
+        };
+
+        WorldState {
+            tick,
+            game_time_s,
+            game_time_str,
+            layers: self.config.layers,
+            heroes,
+            wards,
+            runes,
+            couriers,
+        }
+    }
+
+    /// Resolves `game_time_s` (seconds relative to horn) via the pause-aware clock and queries state.
+    ///
+    /// # Errors
+    /// Returns [`StateQueryError`] when the game clock cannot resolve `game_time_s` to a valid tick.
+    pub fn at_seconds(&self, game_time_s: f64) -> Result<WorldState, StateQueryError> {
+        let tick = self
+            .clock
+            .tick_at(game_time_s)?
+            .ok_or(StateQueryError::UnresolvedTime)?;
+        let tick_u32 = u32::try_from(tick).map_err(|_| StateQueryError::TickOutOfRange(tick))?;
+        Ok(self.at_tick(tick_u32))
+    }
+
+    /// Parses a signed `MM:SS` (or `MM:SS.frac`) timestamp and queries state at that time.
+    ///
+    /// # Errors
+    /// Returns [`StateQueryError`] when the timestamp is malformed or cannot resolve to a tick.
+    pub fn at_timestamp(&self, text: &str) -> Result<WorldState, StateQueryError> {
+        let seconds = parse_timestamp(text)?;
+        self.at_seconds(seconds)
+    }
+}

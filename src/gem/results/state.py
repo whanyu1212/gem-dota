@@ -1,0 +1,362 @@
+"""Point-in-time world-state query models and configuration.
+
+Reference: gem-original (`crates/gem-core/src/world/`).
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from gem.catalog import hero_npc_name
+from gem.results._native_collectors import _VISIBILITY_STATES
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from gem.results.models import VisibilityState
+
+#: Every world-state layer currently supported by :class:`StateConfig`.
+VALID_STATE_LAYERS: frozenset[str] = frozenset({"heroes", "wards", "runes", "couriers"})
+
+#: Default layer set enabled when passing ``state=True`` to :func:`gem.parse`.
+DEFAULT_STATE_LAYERS: frozenset[str] = VALID_STATE_LAYERS
+
+
+@dataclass(frozen=True, slots=True)
+class StateConfig:
+    """Configuration for opt-in point-in-time world-state reconstruction.
+
+    Pass ``state=True`` or a :class:`StateConfig` instance to :func:`gem.parse`
+    to enable :meth:`~gem.ParsedMatch.at`.
+
+    Attributes:
+        layers: Non-empty set of world-state layers to index. Valid names are
+            ``"heroes"``, ``"wards"``, ``"runes"``, and ``"couriers"``.
+    """
+
+    layers: frozenset[str] = DEFAULT_STATE_LAYERS
+
+    def __post_init__(self) -> None:
+        normalized = frozenset(self.layers)
+        object.__setattr__(self, "layers", normalized)
+        if not normalized:
+            raise ValueError("StateConfig.layers cannot be empty")
+        unknown = sorted(normalized - VALID_STATE_LAYERS)
+        if unknown:
+            valid = ", ".join(sorted(VALID_STATE_LAYERS))
+            raise ValueError(f"Unknown state layer(s): {', '.join(unknown)}; expected: {valid}")
+
+    @classmethod
+    def default(cls) -> StateConfig:
+        """Return the default configuration with all supported layers enabled."""
+        return cls()
+
+    @classmethod
+    def from_layers(cls, *layers: str) -> StateConfig:
+        """Build a :class:`StateConfig` from explicit layer names.
+
+        Args:
+            *layers: One or more layer names from :data:`VALID_STATE_LAYERS`.
+
+        Returns:
+            A validated :class:`StateConfig`.
+
+        Raises:
+            ValueError: If no layers are given or any layer name is unknown.
+        """
+        return cls(layers=frozenset(layers))
+
+
+@dataclass(frozen=True, slots=True)
+class HeroState:
+    """Causal snapshot of one canonical player hero at a queried tick.
+
+    Attributes:
+        player_id: Player slot ``0``-``9``.
+        hero_name: Hero NPC name (e.g. ``"npc_dota_hero_axe"``).
+        team: Team number (``2`` Radiant, ``3`` Dire, ``0`` unknown).
+        level: Hero level at ``sample_tick``.
+        xp: Hero XP at ``sample_tick``.
+        gold: Spendable gold at ``sample_tick``.
+        net_worth: Net worth at ``sample_tick``.
+        total_earned_gold: Cumulative earned gold at ``sample_tick``.
+        total_earned_xp: Cumulative earned XP at ``sample_tick``.
+        last_hits: Last-hit count at ``sample_tick``.
+        denies: Deny count at ``sample_tick``.
+        hp: Current health at ``sample_tick``.
+        max_hp: Maximum health at ``sample_tick``.
+        mana: Current mana at ``sample_tick``.
+        max_mana: Maximum mana at ``sample_tick``.
+        position: World ``(x, y)`` coordinates, or ``None`` when unavailable.
+        life_state: Raw engine ``m_lifeState`` (``0`` alive, ``1`` dying, ``2`` dead).
+        alive: ``True`` when ``life_state == 0``.
+        radiant_visibility: Replay-confirmed visibility to Radiant at the query tick.
+        dire_visibility: Replay-confirmed visibility to Dire at the query tick.
+        ability_levels: Learned ability levels as of the query tick.
+        sample_tick: Replay tick of the underlying hero sample (``<= state.tick``).
+        sample_age_ticks: Elapsed replay ticks since ``sample_tick``.
+    """
+
+    player_id: int
+    hero_name: str
+    team: int
+    level: int
+    xp: int
+    gold: int
+    net_worth: int
+    total_earned_gold: int
+    total_earned_xp: int
+    last_hits: int
+    denies: int
+    hp: int
+    max_hp: int
+    mana: float
+    max_mana: float
+    position: tuple[float, float] | None
+    life_state: int
+    alive: bool
+    radiant_visibility: VisibilityState
+    dire_visibility: VisibilityState
+    ability_levels: dict[str, int]
+    sample_tick: int
+    sample_age_ticks: int
+
+
+@dataclass(frozen=True, slots=True)
+class WardState:
+    """Causal snapshot of one active ward at a queried tick.
+
+    Ward lifetimes are half-open ``[placed_tick, end_tick)``, where ``end_tick``
+    is the earlier of ``killed_tick`` and ``expires_tick``. Future kill or expiry
+    ticks are deliberately omitted to preserve strict causality; see
+    ``ParsedMatch.wards`` for complete retrospective ward lifecycles.
+    """
+
+    placed_tick: int
+    ward_type: str
+    team: int
+    player_id: int
+    placer: str
+    position: tuple[float, float] | None
+    age_ticks: int
+
+
+@dataclass(frozen=True, slots=True)
+class RuneState:
+    """Snapshot of one active map rune at a queried tick (half-open lifetime)."""
+
+    spawn_tick: int
+    rune_type: int
+    position: tuple[float, float] | None
+    age_ticks: int
+
+
+@dataclass(frozen=True, slots=True)
+class CourierState:
+    """Causal snapshot of one team courier at a queried tick."""
+
+    team: int
+    state: int
+    flying: bool
+    position: tuple[float, float] | None
+    sample_tick: int
+    sample_age_ticks: int
+
+
+@dataclass(frozen=True, slots=True)
+class GameState:
+    """Immutable point-in-time match snapshot returned by :meth:`gem.ParsedMatch.at`.
+
+    All observations are strictly causal (recorded at or before ``tick``).
+
+    Attributes:
+        tick: Queried replay tick.
+        game_time_s: Pause-aware game time in seconds relative to the horn, or
+            ``None`` when the horn was not observed.
+        game_time_str: Formatted signed ``MM:SS`` clock reading (``"--:--"`` if
+            unavailable).
+        layers: Layers enabled in the backing state index.
+        heroes: Active hero snapshots in player-slot order.
+        wards: Active observer and sentry wards.
+        runes: Active runes currently on the map.
+        couriers: Latest sampled couriers as of ``tick``.
+    """
+
+    tick: int
+    game_time_s: float | None
+    game_time_str: str
+    layers: frozenset[str]
+    heroes: tuple[HeroState, ...]
+    wards: tuple[WardState, ...]
+    runes: tuple[RuneState, ...]
+    couriers: tuple[CourierState, ...]
+
+    def hero(self, hero: str) -> HeroState | None:
+        """Look up a hero snapshot by display name, NPC name, or bare suffix.
+
+        Args:
+            hero: Display name (``"Axe"``, ``"Anti-Mage"``), full NPC name
+                (``"npc_dota_hero_axe"``), or bare suffix (``"axe"``).
+
+        Returns:
+            Matching :class:`HeroState`, or ``None`` if absent.
+        """
+        npc = (
+            hero
+            if hero.startswith("npc_dota_hero_")
+            else (hero_npc_name(hero) or f"npc_dota_hero_{hero.lower()}")
+        )
+        return next((h for h in self.heroes if h.hero_name == npc), None)
+
+    def player(self, player_id: int) -> HeroState | None:
+        """Look up a hero snapshot by player slot (``0``-``9``).
+
+        Args:
+            player_id: Player slot index.
+
+        Returns:
+            Matching :class:`HeroState`, or ``None`` if absent.
+        """
+        return next((h for h in self.heroes if h.player_id == player_id), None)
+
+
+def resolve_state_layers(state: bool | StateConfig) -> list[str] | None:
+    """Convert ``parse(..., state=...)`` into validated Rust layer names or ``None``."""
+    if isinstance(state, bool):
+        return sorted(DEFAULT_STATE_LAYERS) if state else None
+    if isinstance(state, StateConfig):
+        return sorted(state.layers)
+    raise TypeError(f"state must be bool or StateConfig, got {type(state).__name__}")
+
+
+def _materialize_game_state(raw: tuple[Any, ...]) -> GameState:
+    (
+        tick,
+        game_time_s,
+        game_time_str,
+        layer_names,
+        raw_heroes,
+        raw_wards,
+        raw_runes,
+        raw_couriers,
+    ) = raw
+
+    heroes = tuple(
+        HeroState(
+            player_id=h[0],
+            hero_name=h[1],
+            team=h[2],
+            level=h[3],
+            xp=h[4],
+            gold=h[5],
+            net_worth=h[6],
+            total_earned_gold=h[7],
+            total_earned_xp=h[8],
+            last_hits=h[9],
+            denies=h[10],
+            hp=h[11],
+            max_hp=h[12],
+            mana=h[13],
+            max_mana=h[14],
+            position=h[15],
+            life_state=h[16],
+            alive=h[17],
+            radiant_visibility=h[18],
+            dire_visibility=h[19],
+            ability_levels=dict(h[20]),
+            sample_tick=h[21],
+            sample_age_ticks=h[22],
+        )
+        for h in raw_heroes
+    )
+    wards = tuple(
+        WardState(
+            placed_tick=w[0],
+            ward_type=w[1],
+            team=w[2],
+            player_id=w[3],
+            placer=w[4],
+            position=w[5],
+            age_ticks=w[6],
+        )
+        for w in raw_wards
+    )
+    runes = tuple(
+        RuneState(
+            spawn_tick=r[0],
+            rune_type=r[1],
+            position=r[2],
+            age_ticks=r[3],
+        )
+        for r in raw_runes
+    )
+    couriers = tuple(
+        CourierState(
+            team=c[0],
+            state=c[1],
+            flying=c[2],
+            position=c[3],
+            sample_tick=c[4],
+            sample_age_ticks=c[5],
+        )
+        for c in raw_couriers
+    )
+    return GameState(
+        tick=tick,
+        game_time_s=game_time_s,
+        game_time_str=game_time_str,
+        layers=frozenset(layer_names),
+        heroes=heroes,
+        wards=wards,
+        runes=runes,
+        couriers=couriers,
+    )
+
+
+def query_state_index(
+    state_index: Any,
+    timestamp: str | int | float | None = None,
+    *,
+    tick: int | None = None,
+) -> GameState:
+    """Query a native Rust ``StateIndex`` by timestamp, game seconds, or explicit replay tick."""
+    if state_index is None:
+        raise RuntimeError(
+            "World-state index is not enabled for this match; parse with "
+            "gem.parse(path, state=True) or gem.parse(path, state=StateConfig(...))"
+        )
+    if (timestamp is None) == (tick is None):
+        raise ValueError("Pass either a timestamp/game_time_s or tick=..., not both or neither")
+
+    if tick is not None:
+        if isinstance(tick, bool) or not isinstance(tick, int):
+            raise TypeError(f"tick must be an int, got {type(tick).__name__}")
+        if tick < 0 or tick > 0xFFFF_FFFF:
+            raise ValueError(f"tick must be in 0..=4294967295, got {tick}")
+        raw = state_index.at_tick(tick, _VISIBILITY_STATES)
+        return _materialize_game_state(raw)
+
+    if isinstance(timestamp, str):
+        raw = state_index.at_timestamp(timestamp, _VISIBILITY_STATES)
+        return _materialize_game_state(raw)
+
+    if isinstance(timestamp, bool) or not isinstance(timestamp, (int, float)):
+        raise TypeError(f"timestamp must be str, int, or float, got {type(timestamp).__name__}")
+    try:
+        seconds = float(timestamp)
+    except OverflowError as err:
+        raise ValueError(f"timestamp seconds outside representable range: {timestamp!r}") from err
+    if not math.isfinite(seconds):
+        raise ValueError(f"timestamp seconds must be finite, got {timestamp!r}")
+    raw = state_index.at_seconds(seconds, _VISIBILITY_STATES)
+    return _materialize_game_state(raw)
+
+
+def state_index_layers(state_index: Any) -> frozenset[str]:
+    """Return enabled layer names for a native state index, or an empty set when disabled."""
+    if state_index is None:
+        return frozenset()
+    raw: Iterable[str] = state_index.layers
+    return frozenset(raw)

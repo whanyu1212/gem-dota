@@ -377,3 +377,15 @@ def test_assembled_match_preserves_entry_identity_and_drains():
         native.take_combat_log(CombatLogEntry, _COMBAT_LOG_TYPES, _COMBAT_LOG_SOURCES)
     with pytest.raises(RuntimeError, match="already drained"):
         native.take_visibility(object, EntityVisibilityEvent, _VISIBILITY_STATES)
+
+    # 5-arg state_layers validation and take_state_index() draining.
+    assert native.take_state_index() is None
+    with pytest.raises(ValueError, match="cannot be empty"):
+        parse_assembled_match(_TRUNCATED, [], [], [], [])
+    with pytest.raises(ValueError, match="unknown state layer"):
+        parse_assembled_match(_TRUNCATED, [], [], [], ["heroes", "projectiles"])
+    with_state = parse_assembled_match(_TRUNCATED, [], [], [], ["heroes", "wards"])
+    index = with_state.take_state_index()
+    assert index is not None
+    assert index.layers == ["heroes", "wards"]
+    assert with_state.take_state_index() is None

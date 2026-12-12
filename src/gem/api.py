@@ -192,7 +192,17 @@ from gem.results.serialization import (
     to_dict,
     to_json,
 )
-from gem.state.game_clock import GameClock, GamePause
+from gem.results.state import (
+    DEFAULT_STATE_LAYERS,
+    VALID_STATE_LAYERS,
+    CourierState,
+    GameState,
+    HeroState,
+    RuneState,
+    StateConfig,
+    WardState,
+)
+from gem.state.game_clock import GameClock, GamePause, parse_timestamp
 
 try:
     __version__ = _pkg_version("gem-dota")
@@ -203,11 +213,16 @@ if TYPE_CHECKING:
     import pandas as pd
 
 
-def parse(path: str | Path) -> ParsedMatch:
+def parse(path: str | Path, *, state: bool | StateConfig = False) -> ParsedMatch:
     """Parse a Dota 2 replay in Rust and assemble structured match data.
 
     Args:
         path: Path to the ``.dem`` replay file.
+        state: Opt-in point-in-time world-state reconstruction backing
+            :meth:`ParsedMatch.at`. Pass ``True`` for the default layers
+            (``heroes``, ``wards``, ``runes``, ``couriers``) or a
+            :class:`StateConfig` to pick specific layers. Defaults to
+            ``False`` (zero extra memory or parse overhead).
 
     Returns:
         A :class:`ParsedMatch` with all extracted data populated. Partial
@@ -215,7 +230,7 @@ def parse(path: str | Path) -> ParsedMatch:
     """
     from gem.results._native_parse import parse_native
 
-    return parse_native(path)
+    return parse_native(path, state=state)
 
 
 def find_player(match: ParsedMatch, hero: str) -> ParsedPlayer | None:
@@ -424,6 +439,15 @@ __all__ = [
     "CampStack",
     "GameClock",
     "GamePause",
+    "parse_timestamp",
+    "StateConfig",
+    "DEFAULT_STATE_LAYERS",
+    "VALID_STATE_LAYERS",
+    "GameState",
+    "HeroState",
+    "WardState",
+    "RuneState",
+    "CourierState",
     "SmokeEvent",
     "SmokeParticipant",
     "find_player",

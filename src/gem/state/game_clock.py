@@ -16,6 +16,7 @@ tracking in ``onTickStart``; pinned revision in CLAUDE.md).
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -34,6 +35,45 @@ TICKS_PER_SECOND = 30
 def _round_half_up(value: float) -> int:
     """Round the way Java ``Math.round`` does (half up, also for negatives)."""
     return math.floor(value + 0.5)
+
+
+_TIMESTAMP_RE = re.compile(r"^(-?)([0-9]+):([0-9]{2})(?:\.([0-9]+))?$")
+
+
+def parse_timestamp(timestamp: str) -> float:
+    """Parse a signed ``MM:SS`` (or ``MM:SS.frac``) in-game clock string into seconds.
+
+    Accepts leading ``-`` for pre-horn times (e.g. ``"-00:30"`` → ``-30.0``),
+    arbitrary non-negative minute widths (e.g. ``"105:12"`` → ``6312.0``), and
+    optional fractional seconds (e.g. ``"24:35.5"`` → ``1475.5``).
+
+    Args:
+        timestamp: Signed ``MM:SS`` or ``MM:SS.frac`` string.
+
+    Returns:
+        Seconds relative to the horn (negative before it).
+
+    Raises:
+        ValueError: If ``timestamp`` is empty, malformed, or has seconds ``>= 60``.
+    """
+    trimmed = timestamp.strip()
+    if not trimmed:
+        raise ValueError("timestamp cannot be empty")
+    match = _TIMESTAMP_RE.match(trimmed)
+    if match is None:
+        raise ValueError(f"timestamp must use signed MM:SS or MM:SS.frac format: {timestamp!r}")
+    sign, min_part, whole_sec_part, frac_part = match.groups()
+    whole_seconds = int(whole_sec_part)
+    if whole_seconds >= 60:
+        raise ValueError(f"timestamp seconds must be in 00..59: {timestamp!r}")
+    frac_seconds = float(f"0.{frac_part}") if frac_part is not None else 0.0
+    try:
+        total = float(int(min_part) * 60 + whole_seconds) + frac_seconds
+    except OverflowError as err:
+        raise ValueError(f"timestamp outside representable range: {timestamp!r}") from err
+    if not math.isfinite(total):
+        raise ValueError(f"timestamp outside representable range: {timestamp!r}")
+    return -total if sign == "-" and total != 0.0 else total
 
 
 @dataclass(frozen=True)
@@ -165,6 +205,21 @@ class GameClock:
                 return None
             tick += pause.end_tick - pause.start_tick
         return tick
+
+    def tick_at_timestamp(self, timestamp: str) -> int | None:
+        """Return the first replay tick at which the in-game clock reads ``timestamp``.
+
+        Args:
+            timestamp: Signed ``MM:SS`` or ``MM:SS.frac`` clock string.
+
+        Returns:
+            Earliest replay tick at or after ``timestamp``, or ``None`` when the
+            game start was never observed or an unended pause blocks it.
+
+        Raises:
+            ValueError: If ``timestamp`` is not a valid signed ``MM:SS`` string.
+        """
+        return self.tick_at(parse_timestamp(timestamp))
 
     def format_tick(self, tick: int) -> str:
         """Format a replay tick as the in-game clock (``MM:SS``, ``-MM:SS`` pre-horn).

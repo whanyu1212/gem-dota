@@ -16,18 +16,20 @@ use gem_core::post_parse::{
     AssembledGoldLedger, AssembledGoldLedgerSnapshot, AssembledMatch, AssembledMaxHeroHit,
     AssembledNeutralCreep, AssembledObjective, AssembledOpenDotaTeamfight, AssembledPlayer,
     AssembledSmokeEvent, AssembledVisionModifierEvent, AssembledVisionModifierPairingIssue,
-    AssembledWardLeftEntry, MaxHeroHitTime, assemble_match,
+    AssembledWardLeftEntry, MaxHeroHitTime, assemble_match_with_state,
 };
 use gem_core::replay::{ReplayError, parse_replay_file};
 use gem_core::state::combat_log::CombatLogSource;
+use gem_core::world::{StateConfig, StateIndex};
 use pyo3::IntoPyObjectExt;
-use pyo3::exceptions::PyRuntimeError;
+use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyList, PyString, PyTuple};
 
 use crate::match_bridge::{Header, HeaderData, StringInterner, validate_enum_tuple};
 use crate::replay::{collect_roster_owned, io_err_to_py};
 use crate::state::clock_error;
+use crate::world_bridge::NativeStateIndex;
 
 type PlayerCombatLogLists<'py> = (
     Bound<'py, PyList>,
@@ -854,6 +856,7 @@ fn tuple_to_array<'py, const N: usize>(
 pub(crate) struct NativeAssembledMatch {
     header: Option<HeaderData>,
     assembled: Option<AssembledMatch>,
+    state_index: Option<StateIndex>,
     intern: StringInterner,
 }
 
@@ -869,6 +872,10 @@ impl NativeAssembledMatch {
 impl NativeAssembledMatch {
     fn take_header<'py>(&mut self, py: Python<'py>) -> Option<Header<'py>> {
         self.header.take().map(|h| h.into_py(py))
+    }
+
+    fn take_state_index(&mut self) -> Option<NativeStateIndex> {
+        self.state_index.take().map(NativeStateIndex::new)
     }
 
     /// Materialize all `CombatLogEntry` objects directly via `object.__new__`
@@ -1496,13 +1503,22 @@ impl NativeAssembledMatch {
 
 /// Parses and runs the full post-parse assembly pipeline in Rust inside `py.detach()`.
 #[pyfunction]
+#[pyo3(signature = (path, hero_catalog, camp_centres, ancients, state_layers = None))]
 fn parse_assembled_match(
     py: Python<'_>,
     path: PathBuf,
     hero_catalog: Vec<(i32, String)>,
     camp_centres: Vec<(i64, f64, f64)>,
     ancients: Vec<String>,
+    state_layers: Option<Vec<String>>,
 ) -> PyResult<NativeAssembledMatch> {
+    let state_config = match state_layers {
+        Some(names) => Some(
+            StateConfig::try_from_layer_names(names)
+                .map_err(|err| PyValueError::new_err(err.to_string()))?,
+        ),
+        None => None,
+    };
     py.detach(|| {
         let mut collectors =
             EntityCollectors::new(hero_catalog, 150).with_neutral_camps(camp_centres.clone());
@@ -1515,10 +1531,18 @@ fn parse_assembled_match(
         let roster = collect_roster_owned(&replay);
         let header = HeaderData::from_replay(&mut replay, roster);
         let ancients_set: HashSet<String> = ancients.into_iter().collect();
-        let assembled = assemble_match(&mut replay, records, &camp_centres, &ancients_set);
+        let mut assembled = assemble_match_with_state(
+            &mut replay,
+            records,
+            &camp_centres,
+            &ancients_set,
+            state_config,
+        );
+        let state_index = assembled.state_index.take();
         Ok(NativeAssembledMatch {
             header: Some(header),
             assembled: Some(assembled),
+            state_index,
             intern: StringInterner::default(),
         })
     })
