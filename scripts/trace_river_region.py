@@ -153,7 +153,7 @@ def water_mask(image: Image.Image) -> np.ndarray:
     Returns:
         A boolean array the size of the tracing copy.
     """
-    small = image.convert("RGB").resize(trace_size(image.size), Image.BOX)
+    small = image.convert("RGB").resize(trace_size(image.size), Image.Resampling.BOX)
     pixels = np.asarray(small.filter(ImageFilter.GaussianBlur(3))).astype(int)
     red, green, blue = pixels[..., 0], pixels[..., 1], pixels[..., 2]
     return (
@@ -308,7 +308,7 @@ def render_overlay(image_path: Path, constants_path: Path, out_path: Path) -> No
     """
     regions = json.loads(constants_path.read_text(encoding="utf-8"))["regions"]
     with Image.open(image_path) as source:
-        image = source.convert("RGB").resize(trace_size(source.size), Image.LANCZOS)
+        image = source.convert("RGB").resize(trace_size(source.size), Image.Resampling.LANCZOS)
     width, height = image.size
 
     def px(points: list[list[float]]) -> list[tuple[float, float]]:

@@ -212,6 +212,7 @@ class TestResolveNameStaticLookup:
             (1, "npc_dota_hero_antimage"),
             (14, "npc_dota_hero_pudge"),
             (79, "npc_dota_hero_shadow_demon"),
+            (150, "npc_dota_hero_bex"),
         ],
     )
     def test_resolves_real_hero_id(self, hero_id, name):
