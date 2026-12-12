@@ -400,3 +400,63 @@ fn merges_minute_snapshots_and_handles_out_of_order_and_duplicate_ticks() {
     assert_eq!(s0.heroes[0].sample_age_ticks, 0);
     assert_eq!(s0.heroes[0].ability_levels, vec![(Arc::from("a"), 2)]);
 }
+
+#[test]
+fn hero_name_is_causal_across_swaps_and_empty_abilities_preserve_last_known() {
+    let snaps = vec![
+        make_hero_snap(
+            100,
+            0,
+            "npc_dota_hero_axe",
+            700,
+            (1.0, 2.0),
+            0,
+            &[("axe_berserkers_call", 1)],
+        ),
+        // Later tick with unresolved empty ability levels should retain last known abilities.
+        make_hero_snap(130, 0, "", 680, (2.0, 3.0), 0, &[]),
+        // Pre-horn hero swap to Sven at tick 200.
+        make_hero_snap(
+            200,
+            0,
+            "npc_dota_hero_sven",
+            720,
+            (3.0, 4.0),
+            0,
+            &[("sven_storm_bolt", 1)],
+        ),
+    ];
+
+    let index = StateIndex::build(
+        StateConfig::new(),
+        make_clock_with_pause(),
+        StateInputs {
+            snapshots: &snaps,
+            ..Default::default()
+        },
+    );
+
+    // Pre-swap tick 100 must see Axe, not future Sven.
+    let s100 = index.at_tick(100);
+    assert_eq!(s100.heroes[0].hero_name.as_ref(), "npc_dota_hero_axe");
+    assert_eq!(
+        s100.heroes[0].ability_levels,
+        vec![(Arc::from("axe_berserkers_call"), 1)]
+    );
+
+    // Tick 130 with empty name & empty abilities carries forward Axe and its learned ability.
+    let s130 = index.at_tick(130);
+    assert_eq!(s130.heroes[0].hero_name.as_ref(), "npc_dota_hero_axe");
+    assert_eq!(
+        s130.heroes[0].ability_levels,
+        vec![(Arc::from("axe_berserkers_call"), 1)]
+    );
+
+    // Post-swap tick 200 sees Sven and Sven's abilities.
+    let s200 = index.at_tick(200);
+    assert_eq!(s200.heroes[0].hero_name.as_ref(), "npc_dota_hero_sven");
+    assert_eq!(
+        s200.heroes[0].ability_levels,
+        vec![(Arc::from("sven_storm_bolt"), 1)]
+    );
+}

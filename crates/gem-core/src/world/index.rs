@@ -144,8 +144,8 @@ struct AbilityLevelsEntry {
 #[derive(Debug, Clone)]
 struct HeroTimeline {
     player_id: usize,
-    hero_name: Arc<str>,
     ticks: Vec<u32>,
+    hero_name: Vec<Arc<str>>,
     team: Vec<i64>,
     level: Vec<i64>,
     xp: Vec<i64>,
@@ -171,8 +171,8 @@ impl HeroTimeline {
     fn new(player_id: usize) -> Self {
         Self {
             player_id,
-            hero_name: Arc::from(""),
             ticks: Vec::new(),
+            hero_name: Vec::new(),
             team: Vec::new(),
             level: Vec::new(),
             xp: Vec::new(),
@@ -209,6 +209,9 @@ impl HeroTimeline {
     }
 
     fn overwrite_at(&mut self, idx: usize, snap: &PlayerSnapshot, pos: Option<(f64, f64)>) {
+        if !snap.npc_name.is_empty() {
+            self.hero_name[idx] = Arc::clone(&snap.npc_name);
+        }
         self.team[idx] = snap.team;
         self.level[idx] = snap.level;
         self.xp[idx] = snap.xp;
@@ -227,9 +230,6 @@ impl HeroTimeline {
     }
 
     fn push_sorted_snapshot(&mut self, snap: &PlayerSnapshot) {
-        if !snap.npc_name.is_empty() {
-            self.hero_name = Arc::clone(&snap.npc_name);
-        }
         let pos = snap.x.zip(snap.y);
         if self.ticks.last() == Some(&snap.tick) {
             let last = self.ticks.len() - 1;
@@ -238,7 +238,16 @@ impl HeroTimeline {
             return;
         }
 
+        let causal_name = if !snap.npc_name.is_empty() {
+            Arc::clone(&snap.npc_name)
+        } else if let Some(prev) = self.hero_name.last() {
+            Arc::clone(prev)
+        } else {
+            Arc::from("")
+        };
+
         self.ticks.push(snap.tick);
+        self.hero_name.push(causal_name);
         self.team.push(snap.team);
         self.level.push(snap.level);
         self.xp.push(snap.xp);
@@ -258,18 +267,17 @@ impl HeroTimeline {
     }
 
     fn push_sorted_ability_levels(&mut self, tick: u32, levels: &[(Arc<str>, i64)]) {
+        if levels.is_empty() {
+            return;
+        }
         if let Some(last) = self.ability_levels.last_mut() {
             if last.tick == tick {
-                if !levels.is_empty() {
-                    last.levels = levels.to_vec();
-                }
+                last.levels = levels.to_vec();
                 return;
             }
             if last.levels.as_slice() == levels {
                 return;
             }
-        } else if levels.is_empty() {
-            return;
         }
         self.ability_levels.push(AbilityLevelsEntry {
             tick,
@@ -278,9 +286,6 @@ impl HeroTimeline {
     }
 
     fn push_sorted_visibility(&mut self, ev: &HeroVisibilityEvent) {
-        if self.hero_name.is_empty() && !ev.hero_name.is_empty() {
-            self.hero_name = Arc::clone(&ev.hero_name);
-        }
         if let Some((last_tick, last_rad, last_dire)) = self.visibility.last_mut()
             && *last_tick == ev.tick
         {
@@ -318,7 +323,7 @@ impl HeroTimeline {
         let life_state = self.life_state[i];
         Some(HeroState {
             player_id: self.player_id,
-            hero_name: Arc::clone(&self.hero_name),
+            hero_name: Arc::clone(&self.hero_name[i]),
             team: self.team[i],
             level: self.level[i],
             xp: self.xp[i],
