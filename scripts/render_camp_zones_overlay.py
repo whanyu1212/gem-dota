@@ -359,7 +359,7 @@ def render_overlay(
     zones = _load_json(zones_path)
     img = Image.open(image_path).convert("RGBA")
     if width is not None and width != img.width:
-        img = img.resize((width, round(img.height * width / img.width)), Image.LANCZOS)
+        img = img.resize((width, round(img.height * width / img.width)), Image.Resampling.LANCZOS)
     map_width, map_height = img.size
     if margin or legend_panel:
         canvas = Image.new(
