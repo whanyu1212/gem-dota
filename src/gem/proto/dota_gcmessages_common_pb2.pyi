@@ -3342,3 +3342,16 @@ class CDotaMsgStructuredTooltipProperties(_message.Message):
     preview_video_url: str
     chunks: _containers.RepeatedCompositeFieldContainer[CDotaMsgStructuredTooltipProperties.TooltipContentChunk]
     def __init__(self, ability_name_loc_token: _Optional[str] = ..., ability_category: _Optional[_Union[CDotaMsgStructuredTooltipProperties.EAbilityTooltipCategory, str]] = ..., ability_level: _Optional[int] = ..., current_mana_cost: _Optional[int] = ..., current_health_cost: _Optional[int] = ..., current_cooldown: _Optional[float] = ..., summary_description_loc_token: _Optional[str] = ..., summary_description_embed_values: _Optional[_Iterable[_Union[CDotaMsgStructuredTooltipProperties.Attribute, _Mapping]]] = ..., summary_description_surfaced_lines: _Optional[_Iterable[str]] = ..., summary_description_embedded_sub_abilities: _Optional[_Iterable[_Union[CDotaMsgStructuredTooltipProperties.SummaryDescriptionEmbeddedSubAbility, _Mapping]]] = ..., summary_description_aghs_scepter: _Optional[str] = ..., summary_description_aghs_shard: _Optional[str] = ..., preview_video_url: _Optional[str] = ..., chunks: _Optional[_Iterable[_Union[CDotaMsgStructuredTooltipProperties.TooltipContentChunk, _Mapping]]] = ...) -> None: ...
+
+class CMsgDarkCarnivalRewards(_message.Message):
+    __slots__ = ("players",)
+    class Player(_message.Message):
+        __slots__ = ("player_slot", "cogs_granted")
+        PLAYER_SLOT_FIELD_NUMBER: _ClassVar[int]
+        COGS_GRANTED_FIELD_NUMBER: _ClassVar[int]
+        player_slot: int
+        cogs_granted: int
+        def __init__(self, player_slot: _Optional[int] = ..., cogs_granted: _Optional[int] = ...) -> None: ...
+    PLAYERS_FIELD_NUMBER: _ClassVar[int]
+    players: _containers.RepeatedCompositeFieldContainer[CMsgDarkCarnivalRewards.Player]
+    def __init__(self, players: _Optional[_Iterable[_Union[CMsgDarkCarnivalRewards.Player, _Mapping]]] = ...) -> None: ...

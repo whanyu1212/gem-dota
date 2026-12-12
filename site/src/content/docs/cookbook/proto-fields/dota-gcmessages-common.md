@@ -4,7 +4,7 @@
 
 - Module: `dota_gcmessages_common_pb2`
 - Imports: **5**
-- Messages: **185** (top-level: 101)
+- Messages: **187** (top-level: 102)
 - Enums: **30** (top-level: 12)
 
 ## Imports
@@ -3142,6 +3142,31 @@ Expand any message to inspect all fields.
 | 1 | `ability_name_loc_token` | `string` | `optional` |  |  |
 | 2 | `ability_desc_loc_token` | `string` | `optional` |  |  |
 | 3 | `ability_icon_url` | `string` | `optional` |  |  |
+
+</details>
+
+<details>
+<summary><code>CMsgDarkCarnivalRewards</code> — fields: 1; oneofs: 0; nested messages: 1; nested enums: 0</summary>
+
+- Parent: *(top-level)*
+- Oneofs: *(none)*
+
+| Tag | Field | Type | Label | Oneof | Notes |
+|---:|---|---|---|---|---|
+| 1 | `players` | `.CMsgDarkCarnivalRewards.Player` | `repeated` |  |  |
+
+</details>
+
+<details>
+<summary><code>CMsgDarkCarnivalRewards.Player</code> — fields: 2; oneofs: 0; nested messages: 0; nested enums: 0</summary>
+
+- Parent: `CMsgDarkCarnivalRewards`
+- Oneofs: *(none)*
+
+| Tag | Field | Type | Label | Oneof | Notes |
+|---:|---|---|---|---|---|
+| 1 | `player_slot` | `uint32` | `optional` |  | boxed_type = "GCPlayerSlot_t" |
+| 2 | `cogs_granted` | `uint32` | `optional` |  |  |
 
 </details>
 
