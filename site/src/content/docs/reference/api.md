@@ -18,12 +18,12 @@ Source: [src/gem/api.py](https://github.com/whanyu1212/gem-dota/blob/main/src/ge
 ### `parse`
 
 ```python
-def parse(path: str | Path) -> ParsedMatch
+def parse(path: str | Path, *, state: bool | StateConfig = False) -> ParsedMatch
 ```
 
 Parse a Dota 2 replay in Rust and assemble structured match data.
 
-Source: [src/gem/api.py:206](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L206)
+Source: [src/gem/api.py:216](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L216)
 
 ### `find_player`
 
@@ -33,7 +33,7 @@ def find_player(match: ParsedMatch, hero: str) -> ParsedPlayer | None
 
 Look up a player by hero name.
 
-Source: [src/gem/api.py:221](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L221)
+Source: [src/gem/api.py:236](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L236)
 
 ### `parse_to_json`
 
@@ -43,7 +43,7 @@ def parse_to_json(path: str | Path, *, analyze: bool = False, include_combat_log
 
 Parse a replay and return the result as JSON.
 
-Source: [src/gem/api.py:241](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L241)
+Source: [src/gem/api.py:256](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L256)
 
 ### `parse_to_dataframe`
 
@@ -53,7 +53,7 @@ def parse_to_dataframe(path: str | Path, *, include: Iterable[str] = (), tables:
 
 Parse a replay and return flat tabular projections as pandas DataFrames.
 
-Source: [src/gem/api.py:279](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L279)
+Source: [src/gem/api.py:294](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L294)
 
 ### `to_parquet`
 
@@ -63,7 +63,7 @@ def to_parquet(match: ParsedMatch, output_dir: str | Path, *, include: Iterable[
 
 Export DataFrame projections for a parsed match to parquet files.
 
-Source: [src/gem/api.py:328](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L328)
+Source: [src/gem/api.py:343](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L343)
 
 ### `parse_to_parquet`
 
@@ -73,4 +73,4 @@ def parse_to_parquet(path: str | Path, output_dir: str | Path, *, include: Itera
 
 Parse a replay and export DataFrame projections to parquet files.
 
-Source: [src/gem/api.py:374](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L374)
+Source: [src/gem/api.py:389](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L389)

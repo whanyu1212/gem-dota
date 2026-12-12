@@ -7,12 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.2] - 2026-12-12
+
+Patch 7.42a hero support (**Bex**), updated Dota 2 protobuf bindings, and the
+opt-in `match.at()` world-state reconstruction foundation (#402, #416–#417).
+Adds Bex (`npc_dota_hero_bex`, hero ID `150`) and 7.42a abilities to the bundled
+catalogs, refreshes the generated Python/Rust protobuf bindings to SteamTracking
+`3fd287819317` (Bex MVP accolades and Dark Carnival rewards), and introduces the
+opt-in Rust-owned `StateIndex` behind `gem.parse(..., state=...)` and
+`ParsedMatch.at()`. No breaking API or schema changes; default `gem.parse()`
+keeps zero extra overhead and JSON `schema_version` remains `4`.
+
 ### Added
 
-- Patch 7.42a constants: added **Bex** (`npc_dota_hero_bex`, hero ID `150`) to
-  the bundled hero catalog (`src/gem/data/heroes.json`, 128 heroes) along with
-  Bex's abilities and 7.42a talent updates in `src/gem/data/abilities.json`.
-- Opt-in point-in-time world-state reconstruction (`HY-636`, foundation):
+- Patch 7.42a constants (#417): added **Bex** (`npc_dota_hero_bex`, hero ID
+  `150`) to the bundled hero catalog (`src/gem/data/heroes.json`, 128 heroes)
+  along with Bex's abilities and 7.42a talent updates in
+  `src/gem/data/abilities.json`.
+- Opt-in point-in-time world-state reconstruction (`HY-636`, foundation, #416):
   `gem.parse(path, state=True | StateConfig(...))` builds a Rust-owned
   `StateIndex` backing `ParsedMatch.at(timestamp | seconds, *, tick=...)` with
   strictly causal (`<= tick`) queries returning immutable `GameState`,
@@ -21,6 +33,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keeps zero overhead and `_state_index` is excluded from JSON serialization).
 - Signed `MM:SS` / `MM:SS.frac` timestamp parsing via `gem.parse_timestamp()`
   and `GameClock.tick_at_timestamp()` (in both Rust `gem-core` and Python).
+
+### Changed
+
+- Updated bundled Dota 2 protobuf bindings (Python + Rust prost) and generated
+  proto field reference docs to `SteamTracking/Protobufs` `3fd287819317`
+  (Patch 7.42a Bex MVP accolades and Dark Carnival rewards, #402).
+
+### Fixed
+
+- Updated Pillow resampling constants (`Image.Resampling.BOX` /
+  `Image.Resampling.LANCZOS`) in helper scripts (`scripts/trace_river_region.py`,
+  `scripts/render_camp_zones_overlay.py`) for Pillow 12 `mypy` compatibility
+  (#417).
 
 ## [0.18.1] - 2026-12-12
 
@@ -2922,7 +2947,8 @@ combat-log layers. The supported top-level API (`gem.parse`, `gem.ParsedMatch`,
 - CLI and example scripts, including HTML match report.
 - Validation, fuzzing, and parser robustness foundations.
 
-[Unreleased]: https://github.com/whanyu1212/gem-dota/compare/v0.18.1...HEAD
+[Unreleased]: https://github.com/whanyu1212/gem-dota/compare/v0.18.2...HEAD
+[0.18.2]: https://github.com/whanyu1212/gem-dota/compare/v0.18.1...v0.18.2
 [0.18.1]: https://github.com/whanyu1212/gem-dota/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/whanyu1212/gem-dota/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/whanyu1212/gem-dota/compare/v0.17.0...v0.17.1
