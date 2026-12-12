@@ -33,7 +33,7 @@ const defaultInstall = INSTALL_OPTIONS[0];
 // The example prints the team Table 1 shows: players 0-4 are Radiant, 5-9 Dire.
 const slice = team === "radiant" ? "[:5]" : "[5:]";
 const example = `import gem
-from gem.constants import hero_display
+from gem.catalog import hero_display
 
 match = gem.parse("${match.match_id}.dem")
 for p in match.players${slice}:
@@ -172,7 +172,7 @@ frames = gem.parse_to_dataframe("${match.match_id}.dem")`;
               );
             })}
           </div>
-          <p class="recipes-more"><a href={`${base}/cookbook/questions`}>Browse all 10 recipes →</a></p>
+          <p class="recipes-more"><a href={`${base}/cookbook/questions`}>Browse all 13 recipes →</a></p>
         </div>
       </div>
     </section>

@@ -45,6 +45,7 @@ GOLD_SOURCES = {
         "ability_gold",
         "comeback_gold",
         "creep_deny_gold",
+        "summon_kill_gold",
         "other_gold",
     ),
 }
@@ -122,7 +123,7 @@ def gold_sources(match: gem.ParsedMatch) -> pd.DataFrame:
                 else _total_at(player.times, player.total_earned_gold_t, tick)
             )
             row = {
-                name: sum(getattr(snapshot, f) for f in fields)
+                name: sum(getattr(snapshot, f) or 0 for f in fields)
                 for name, fields in GOLD_SOURCES.items()
             }
             row["unlisted"] = total - sum(row.values())
@@ -297,6 +298,8 @@ def lead_changes(lead: pd.DataFrame) -> pd.DataFrame:
 
 def main(paths: list[str]) -> None:
     """Print what moved each replay's gold and XP lead over the whole match."""
+    if not paths:
+        raise SystemExit("Usage: python examples/cookbook/lead.py replay.dem [more.dem ...]")
     if len(paths) == 1:
         matches = [gem.parse(paths[0])]
     else:

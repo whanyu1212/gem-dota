@@ -130,7 +130,9 @@ Heroes do more of the work the deeper the tower. Of the damage to towers in the
 
 ## The recipe
 
+::: details Full script — examples/cookbook/objectives.py (445 lines)
 <<< @/examples/cookbook/objectives.py{python}
+:::
 
 ## What this does not say
 

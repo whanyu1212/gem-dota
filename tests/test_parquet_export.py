@@ -42,16 +42,53 @@ class TestParquetExport:
 
         monkeypatch.setattr(gem.api, "parse", lambda path: fake_match)
 
-        def _fake_to_parquet(match, output_dir, *, include=(), index=False):
+        def _fake_to_parquet(match, output_dir, *, include=(), tables=None, index=False):
             assert match is fake_match
             assert Path(output_dir) == tmp_path
+            assert include == ()
+            assert tables == ("match", "player_summary")
             assert index is True
-            return [tmp_path / "players.parquet"]
+            return [tmp_path / "match.parquet", tmp_path / "player_summary.parquet"]
 
         monkeypatch.setattr(gem.api, "to_parquet", _fake_to_parquet)
 
-        written = gem.parse_to_parquet("dummy.dem", tmp_path, index=True)
-        assert written == [tmp_path / "players.parquet"]
+        written = gem.parse_to_parquet(
+            "dummy.dem",
+            tmp_path,
+            tables=(t for t in ["player_summary", "match"]),
+            index=True,
+        )
+        assert written == [tmp_path / "match.parquet", tmp_path / "player_summary.parquet"]
+
+    def test_parse_to_parquet_validates_tables_before_parsing(self, monkeypatch, tmp_path):
+        def _fail_parse(path):
+            raise AssertionError("parse should not run for unknown tables")
+
+        monkeypatch.setattr(gem.api, "parse", _fail_parse)
+
+        with pytest.raises(ValueError, match="Unknown DataFrame table"):
+            gem.parse_to_parquet("dummy.dem", tmp_path, tables=["unknown_table"])
+
+    @pytest.mark.skipif(not _has_parquet_engine(), reason="No parquet engine installed")
+    def test_to_parquet_writes_selected_tables_only(self, tmp_path):
+        import pandas as pd
+
+        from gem.results.dataframes import build_dataframes
+        from tests.test_dataframes import _populated_match
+
+        match = _populated_match()
+        selected = ["match", "player_summary", "player_gold_ledger"]
+        written = gem.to_parquet(match, tmp_path, tables=(t for t in selected))
+
+        assert [p.stem for p in written] == selected
+        assert sorted(p.name for p in tmp_path.glob("*.parquet")) == sorted(
+            f"{name}.parquet" for name in selected
+        )
+        expected = build_dataframes(match, tables=selected)
+        for path in written:
+            pd.testing.assert_frame_equal(
+                pd.read_parquet(path), expected[path.stem], check_exact=True, check_dtype=True
+            )
 
     @pytest.mark.skipif(not _has_parquet_engine(), reason="No parquet engine installed")
     def test_to_parquet_writes_files(self, tmp_path):

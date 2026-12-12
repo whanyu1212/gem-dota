@@ -11,9 +11,6 @@ Public functions:
   keeping at most one replay active per worker.
 - :func:`read_parquet_table` — load one table across every replay written by
   :func:`parse_many_to_parquet`.
-- :func:`parse_many_to_dataframe` — **deprecated**; holds every parsed match
-  and every table in memory at once. Use :func:`parse_many_to_parquet` plus
-  :func:`read_parquet_table` instead.
 
 :func:`parse_many` uses worker threads (releasing the GIL during Rust replay
 ingestion). :func:`parse_many_to_parquet` uses dedicated worker subprocesses
@@ -31,7 +28,6 @@ import socket
 import subprocess
 import sys
 import threading
-import warnings
 from collections import deque
 from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import (
@@ -182,11 +178,13 @@ class _InProcessParquetPool:
         *,
         output_dir: Path,
         include: tuple[str, ...],
+        tables: tuple[str, ...] | None = None,
         index: bool,
         check_deadline: Callable[[], float | None],
     ) -> None:
         self._output_dir = output_dir
         self._include = include
+        self._tables = tables
         self._index = index
         self._check_deadline = check_deadline
         self._pending: Path | None = None
@@ -212,6 +210,7 @@ class _InProcessParquetPool:
                 match,
                 self._output_dir / path.stem,
                 include=self._include,
+                tables=self._tables,
                 index=self._index,
             )
             return [(path, written)]
@@ -306,6 +305,7 @@ class _SubprocessParquetPool:
         *,
         output_dir: Path,
         include: tuple[str, ...],
+        tables: tuple[str, ...] | None = None,
         index: bool,
         check_deadline: Callable[[], float | None] = lambda: None,
         max_tasks_per_child: int = _MAX_TASKS_PER_CHILD,
@@ -313,6 +313,7 @@ class _SubprocessParquetPool:
         self._max_workers = max_workers
         self._output_dir = output_dir
         self._include = include
+        self._tables = tables
         self._index = index
         self._check_deadline = check_deadline
         self._max_tasks_per_child = max_tasks_per_child
@@ -326,6 +327,7 @@ class _SubprocessParquetPool:
         base_config: dict[str, Any] = {
             "output_dir": str(self._output_dir),
             "include": list(self._include),
+            "tables": list(self._tables) if self._tables is not None else None,
             "index": self._index,
         }
         conn: _IPCConnection
@@ -582,6 +584,7 @@ def _parquet_workers(
     *,
     output_dir: Path,
     include: tuple[str, ...],
+    tables: tuple[str, ...] | None = None,
     index: bool,
     check_deadline: Callable[[], float | None],
 ) -> Iterator[_ParquetPool]:
@@ -594,6 +597,7 @@ def _parquet_workers(
         _InProcessParquetPool(
             output_dir=output_dir,
             include=include,
+            tables=tables,
             index=index,
             check_deadline=check_deadline,
         )
@@ -602,6 +606,7 @@ def _parquet_workers(
             workers,
             output_dir=output_dir,
             include=include,
+            tables=tables,
             index=index,
             check_deadline=check_deadline,
         )
@@ -693,67 +698,6 @@ def parse_many(
     return results
 
 
-def parse_many_to_dataframe(
-    source: str | Path | Sequence[str | Path],
-    *,
-    workers: int | None = None,
-    recursive: bool = False,
-    progress: bool = True,
-    timeout: float | None = None,
-) -> dict[str, pd.DataFrame]:
-    """Parse multiple replays and concatenate results into per-table DataFrames.
-
-    .. deprecated:: 0.10.0
-        Every parsed match and every table is held in memory until the batch
-        finishes, and failed replays are dropped without a report. Use
-        :func:`parse_many_to_parquet` and :func:`read_parquet_table` instead.
-
-    Each DataFrame gets a ``match_path`` column added so rows can be traced
-    back to their source replay.
-
-    Args:
-        source: Directory path or explicit list of replay paths.
-        workers: Number of workers (default: ``os.cpu_count()``).
-        recursive: Scan subdirectories when *source* is a directory.
-        progress: Show a Rich progress bar while parsing.
-        timeout: Batch wait timeout in seconds (see :func:`parse_many`).
-
-    Returns:
-        ``dict[str, DataFrame]`` with the same keys as
-        :func:`~gem.parse_to_dataframe`, containing rows from all successful
-        replays concatenated together.
-    """
-    warnings.warn(
-        "parse_many_to_dataframe is deprecated and will be removed in a future release; "
-        "use parse_many_to_parquet(...) and read_parquet_table(...) instead.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    import pandas as pd
-
-    from gem.results.dataframes import build_dataframes
-
-    results = parse_many(
-        source,
-        workers=workers,
-        recursive=recursive,
-        progress=progress,
-        timeout=timeout,
-    )
-
-    per_table: dict[str, list[pd.DataFrame]] = {}
-    for result in results:
-        if not result.ok or result.match is None:
-            continue
-        dfs = build_dataframes(result.match)
-        for key, df in dfs.items():
-            df = df.copy()
-            df.insert(0, "match_path", str(result.path))
-            per_table.setdefault(key, []).append(df)
-
-    return {key: pd.concat(frames, ignore_index=True) for key, frames in per_table.items()}
-
-
 def parse_many_to_parquet(
     source: str | Path | Sequence[str | Path],
     output_dir: str | Path,
@@ -763,6 +707,7 @@ def parse_many_to_parquet(
     progress: bool = True,
     timeout: float | None = None,
     include: Iterable[str] = (),
+    tables: Iterable[str] | None = None,
     index: bool = False,
 ) -> list[Path]:
     """Parse multiple replays and write each to its own parquet subdirectory.
@@ -797,6 +742,8 @@ def parse_many_to_parquet(
             single-worker calls finish the current synchronous step first.
             ``None`` means no limit.
         include: Optional table groups to add (see :func:`gem.parse_to_dataframe`).
+        tables: Optional explicit table names to export (see
+            :func:`gem.parse_to_dataframe`).
         index: Whether to include the DataFrame index in parquet output.
 
     Returns:
@@ -805,6 +752,8 @@ def parse_many_to_parquet(
 
     Raises:
         TimeoutError: If the batch deadline expires.
+        ValueError: If ``include`` names an unknown group, ``tables`` names an
+            unknown table, or ``workers <= 0``.
         Exception: Executor, worker-crash, or export failures propagate;
             ordinary parse failures are skipped. Previously written and
             partially written files remain after failure or timeout.
@@ -817,11 +766,11 @@ def parse_many_to_parquet(
         TimeElapsedColumn,
     )
 
-    from gem.results.dataframes import _resolve_include
+    from gem.results.dataframes import _resolve_tables
 
-    # Resolve once: a one-shot iterable would otherwise be exhausted by the
-    # first export, and an unknown group should fail before any parsing.
-    include = tuple(sorted(_resolve_include(include)))
+    # Resolve once: one-shot iterables would otherwise be exhausted by the
+    # first export, and unknown groups/tables should fail before any parsing.
+    resolved_tables = _resolve_tables(include=include, tables=tables)
 
     paths = _collect_paths(source, recursive=recursive)
     deadline = None if timeout is None else monotonic() + timeout
@@ -876,7 +825,8 @@ def parse_many_to_parquet(
         with _parquet_workers(
             n_workers,
             output_dir=out_root,
-            include=include,
+            include=(),
+            tables=resolved_tables,
             index=index,
             check_deadline=remaining,
         ) as pool:

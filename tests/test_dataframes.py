@@ -1186,3 +1186,138 @@ class TestColumnarBuilders:
         assert adv["radiant_xp_adv"].tolist() == [5, 0]
         assert adv["game_time_s"].tolist() == [0, 60]
         assert adv["minute"].tolist() == [0, 1]
+
+
+class TestSelectiveTables:
+    def test_all_tables_matches_full_build_order(self):
+        from gem.results.dataframes import ALL_TABLES
+
+        full = build_dataframes(ParsedMatch(), include=list(OPTIONAL_GROUPS))
+        assert tuple(full.keys()) == ALL_TABLES
+
+    def test_filters_core_and_optional_tables_in_canonical_order(self):
+        match = _populated_match()
+        full = build_dataframes(match, include=list(OPTIONAL_GROUPS))
+        wanted = ["player_gold_ledger", "wards", "match", "fight_positioning"]
+
+        subset = build_dataframes(match, tables=wanted)
+
+        assert list(subset.keys()) == [
+            "match",
+            "wards",
+            "fight_positioning",
+            "player_gold_ledger",
+        ]
+        for name, df in subset.items():
+            pd.testing.assert_frame_equal(df, full[name], check_exact=True, check_dtype=True)
+
+    def test_include_groups_are_additive_with_tables(self):
+        match = _populated_match()
+        full = build_dataframes(match, include=list(OPTIONAL_GROUPS))
+
+        combined = build_dataframes(match, include=["gold_ledger"], tables=["match"])
+        assert list(combined.keys()) == [
+            "match",
+            "player_gold_ledger",
+            "player_gold_ledger_minutes",
+        ]
+        for name, df in combined.items():
+            pd.testing.assert_frame_equal(df, full[name], check_exact=True, check_dtype=True)
+
+        group_only = build_dataframes(match, include=["opendota"], tables=[])
+        assert list(group_only.keys()) == ["opendota_objectives", "opendota_teamfights"]
+
+    @pytest.mark.parametrize(
+        "child_table",
+        [
+            "roshan_conversion_fights",
+            "farming_route_segments",
+            "farming_route_points",
+            "player_gold_ledger_minutes",
+        ],
+    )
+    def test_selects_child_only_optional_table(self, child_table):
+        match = _populated_match()
+        full = build_dataframes(match, include=list(OPTIONAL_GROUPS))
+        subset = build_dataframes(match, tables=[child_table])
+        assert list(subset.keys()) == [child_table]
+        pd.testing.assert_frame_equal(
+            subset[child_table], full[child_table], check_exact=True, check_dtype=True
+        )
+
+    def test_accepts_single_string_generator_and_empty_selection(self):
+        match = _populated_match()
+
+        single = build_dataframes(match, tables="match")
+        assert list(single.keys()) == ["match"]
+
+        generated = build_dataframes(match, tables=(t for t in ["player_summary", "match"]))
+        assert list(generated.keys()) == ["match", "player_summary"]
+
+        assert build_dataframes(match, tables=[]) == {}
+
+    def test_rejects_unknown_table_or_include_group(self):
+        match = ParsedMatch()
+        with pytest.raises(ValueError, match="Unknown DataFrame table"):
+            build_dataframes(match, tables=["match", "no_such_table"])
+        with pytest.raises(ValueError, match="Unknown DataFrame group"):
+            build_dataframes(match, include=["no_such_group"], tables=["match"])
+
+    def test_skips_unselected_heavy_extractors(self, monkeypatch):
+        import gem.results.dataframes as df_mod
+
+        def _fail(*args, **kwargs):
+            raise AssertionError("unselected extractor should not run")
+
+        monkeypatch.setattr(df_mod, "_combat_log_columns", _fail)
+        monkeypatch.setattr(df_mod, "_entity_visibility_columns", _fail)
+
+        dfs = build_dataframes(_populated_match(), tables=["match", "player_summary"])
+        assert list(dfs.keys()) == ["match", "player_summary"]
+
+    @pytest.mark.parametrize(
+        ("table", "skipped_targets"),
+        [
+            (
+                "fight_positioning",
+                (
+                    "gem.analysis.roshan.build_rosh_conversions",
+                    "gem.analysis.farming.build_farming_routes",
+                ),
+            ),
+            (
+                "roshan_conversions",
+                (
+                    "gem.analysis.fight_positioning.build_fight_positioning",
+                    "gem.analysis.farming.build_farming_routes",
+                ),
+            ),
+            (
+                "farming_routes",
+                (
+                    "gem.analysis.fight_positioning.build_fight_positioning",
+                    "gem.analysis.roshan.build_rosh_conversions",
+                ),
+            ),
+        ],
+    )
+    def test_skips_unselected_analysis_builders(self, monkeypatch, table, skipped_targets):
+        def _fail(*args, **kwargs):
+            raise AssertionError("unselected analysis builder should not run")
+
+        for target in skipped_targets:
+            monkeypatch.setattr(target, _fail)
+
+        dfs = build_dataframes(_populated_match(), tables=[table])
+        assert list(dfs.keys()) == [table]
+
+    def test_parse_to_dataframe_validates_before_parsing(self, monkeypatch):
+        import gem
+        import gem.api
+
+        def _fail_parse(path):
+            raise AssertionError("parse should not run for unknown tables")
+
+        monkeypatch.setattr(gem.api, "parse", _fail_parse)
+        with pytest.raises(ValueError, match="Unknown DataFrame table"):
+            gem.parse_to_dataframe("missing.dem", tables=["nope"])

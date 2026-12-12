@@ -5,12 +5,15 @@ killed it, what happened to the Aegis, and what happened in the window that
 followed. It compares the two teams across fights, structures, resources,
 forward wards, the Tormentor and buybacks, and keeps the signed values visible.
 
-It reports what happened, not whether the Roshan "converted". gem 0.12's tags
-(`conversion_tags`, `RoshTagThresholds`), verdicts (`conversion_score`,
-`conversion_label`, `aegis_outcome`, `drivers`), territory windows and
-`enemy_half_farm_share_*` were removed in 0.13. For where a team was, use
-`gem.region_of` with the players' `position_log`; for an example of answering a
+It reports what happened, not whether the Roshan "converted". For where a team was,
+use `gem.region_of` with the players' `position_log`; for an example of answering a
 question from these facts, see the [Roshan recipe](../cookbook/roshan-next-fight.md).
+
+::: details Removed in v0.13
+gem 0.13 removed v0.12's tags (`conversion_tags`, `RoshTagThresholds`), verdicts
+(`conversion_score`, `conversion_label`, `aegis_outcome`, `drivers`), territory
+windows, and `enemy_half_farm_share_*`.
+:::
 
 ## Why this is experimental
 

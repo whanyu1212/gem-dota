@@ -7,6 +7,89 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Patch 7.42a constants: added **Bex** (`npc_dota_hero_bex`, hero ID `150`) to
+  the bundled hero catalog (`src/gem/data/heroes.json`, 128 heroes) along with
+  Bex's abilities and 7.42a talent updates in `src/gem/data/abilities.json`.
+- Opt-in point-in-time world-state reconstruction (`HY-636`, foundation):
+  `gem.parse(path, state=True | StateConfig(...))` builds a Rust-owned
+  `StateIndex` backing `ParsedMatch.at(timestamp | seconds, *, tick=...)` with
+  strictly causal (`<= tick`) queries returning immutable `GameState`,
+  `HeroState`, `WardState`, `RuneState`, and `CourierState` snapshots
+  (`ParsedMatch.state_layers` reports enabled layers; default `state=False`
+  keeps zero overhead and `_state_index` is excluded from JSON serialization).
+- Signed `MM:SS` / `MM:SS.frac` timestamp parsing via `gem.parse_timestamp()`
+  and `GameClock.tick_at_timestamp()` (in both Rust `gem-core` and Python).
+
+## [0.18.1] - 2026-12-12
+
+Draft attribution fix, All Pick draft support, and documentation & cookbook
+polish release (#407–#413). Fixes Captains Mode `DraftEvent.team` attribution
+across both the Rust and Python extractors, adds All Pick / Ranked All Draft
+ban and pick extraction, exposes `gem.extractors.lane.lane_for_world()`, adds
+three new cookbook recipes (Buybacks and Diebacks, Captains Mode Draft Order &
+Lane Conversion, and Power-Spike Items & Neutrals), and polishes the Astro docs
+site across all hubs with updated patch 7.42 map annotations. No breaking API
+or schema changes; JSON `schema_version` remains `4`.
+
+### Added
+
+- All Pick / Ranked All Draft support in `DraftCollector` and `DraftExtractor`:
+  global bans from `m_pGameRules.m_vecNewBannedHeroes` (emitted with
+  `team=0`) and revealed hero picks from `CDOTA_PlayerResource` (filtering
+  the `1_000_000` blind-pick sentinel and deduplicating pre-game hero swaps).
+- `gem.extractors.lane.lane_for_world(x, y)` — public helper that maps a world
+  coordinate directly to its OpenDota lane ID using OpenDota's float32 cell
+  rounding, removing the need for callers to import internal
+  `gem.extractors._cells.od_cell_index`.
+
+### Fixed
+
+- `DraftEvent.team` attribution in Captains Mode (`DraftCollector` and
+  `DraftExtractor`): derive team from the team-partitioned
+  `CDOTAGamerulesProxy` slot index (0–6 Radiant / 7–13 Dire for bans,
+  0–4 Radiant / 5–9 Dire for picks) instead of `m_pGameRules.m_iActiveTeam`,
+  which flipped to the next team on the same tick and misattributed slots
+  pre-populated at replay start. `resolve_pick_team()` now returns `0`
+  for unattributed global bans instead of defaulting to Radiant (`2`).
+
+## [0.18.0] - 2026-12-11
+
+Export, serialization, and API cleanup release (#403–#405). Adds selective
+DataFrame/Parquet table export (`tables=`, CLI `--tables`) to skip unselected
+streams and analysis builders (~60–87% faster Parquet exports), adds raw-stream
+opt-out controls on JSON export (`include_combat_log`, `include_entity_visibility`,
+CLI `--no-combat-log` / `--no-entity-visibility`), speeds up `to_dict()` by ~10×
+and `to_json()` by ~4.8×, stops serializing internal
+`ParsedPlayer._ability_snapshots`, defaults CLI JSON output to compact
+(`--indent N` to pretty-print), and removes `gem.parse_many_to_dataframe()`,
+`gem.load_json()`, and `gem.from_dict()`.
+
+Upgrading from 0.17: `gem.parse_many_to_dataframe()` (deprecated in 0.10.0),
+`gem.load_json()`, and `gem.from_dict()` have been removed — use
+`gem.parse_many_to_parquet()` + `gem.read_parquet_table()` for batch tabular
+data and `gem.parse()` directly on `.dem` files for `ParsedMatch` objects.
+`python -m gem parse --format json` now emits compact JSON by default; pass
+`--indent 2` to restore pretty-printed output. JSON `schema_version` remains
+`4`.
+
+### Added
+
+- **Selective DataFrame & Parquet table export (`tables=`, CLI `--tables`)**: added a `tables` parameter to `build_dataframes()`, `parse_to_dataframe()`, `to_parquet()`, `parse_to_parquet()`, and `parse_many_to_parquet()` (propagated to subprocess workers), an `ALL_TABLES` constant in `gem.results.dataframes`, and a repeatable/comma-separated `--tables` flag on `python -m gem parse --format parquet` and `python -m gem batch`. Unselected tables — including `combat_log`, `entity_visibility`, and unselected `analysis` builders — are skipped before extraction, cutting Parquet export time by ~60–87% when raw streams are not needed. Optional tables named in `tables` are included automatically without requiring `include`, and any `include` groups passed alongside `tables` are added on top.
+- **Raw-stream opt-out controls on JSON export (`include_combat_log`, `include_entity_visibility`, CLI `--no-combat-log` / `--no-entity-visibility`)**: added `include_combat_log: bool = True` and `include_entity_visibility: bool = True` to `to_json()` and `parse_to_json()`, plus `--no-combat-log` and `--no-entity-visibility` flags on `python -m gem parse --format json`. Excluded streams are skipped before dict conversion (omitting the top-level `combat_log` / `entity_visibility_events` keys while keeping per-player logs and `hero_visibility_events`), cutting full-match JSON size by ~90–95% and serialization time from ~0.7 s to ~0.07 s when raw streams are not needed.
+
+### Changed
+
+- **Compact CLI JSON output by default (`--indent`)**: `python -m gem parse --format json` now emits compact JSON (`indent=None`) by default instead of hardcoding `indent=2`, avoiding ~2–4.5 s of formatting overhead and 35–85 MiB of whitespace on typical replays. Pass `--indent N` (non-negative integer, valid with `--format json`) to pretty-print. Also removed dead `batch_dataframe` / `write_dataframe` phase labels from `gem.cli`.
+- **Faster `to_dict()` / `to_json()` serialization**: replaced per-instance dataclass reflection (`is_dataclass()` / `fields()` / `read_quietly()`) with direct dict builders for high-volume records (`CombatLogEntry`, `HeroVisibilityEvent`, `EntityVisibilityEvent`) and cached per-class field specs for other dataclasses, cutting `to_dict()` time by ~10× (e.g. `3.03 s → 0.28 s` on a 96 MiB replay) and full `to_json()` time by ~4.8× (`3.53 s → 0.74 s`).
+- **Omit internal `ParsedPlayer._ability_snapshots` from JSON output**: marked `ParsedPlayer._ability_snapshots` with `metadata={"serialize": False}` so `to_dict()` and `to_json()` no longer emit internal per-minute ability snapshots (trimming `players` JSON by ~43–47%; `_ability_snapshots` remains populated on `ParsedPlayer` in Python for `ability_level_at_tick()`).
+
+### Removed
+
+- **`gem.parse_many_to_dataframe()`**: Removed after deprecation in v0.10.0. Use `gem.parse_many_to_parquet()` and `gem.read_parquet_table()` instead so batch memory stays bounded by worker count.
+- **`gem.load_json()` and `gem.from_dict()`**: Removed in favor of re-parsing `.dem` files directly with the Rust engine (`gem.parse()`, ~1.3 s median) or reading exported Parquet tables (`gem.read_parquet_table()`). JSON output (`to_json()`, `parse_to_json()`, `to_dict()`) is now a write-only interchange format. Also removed `--gem-json-dir` / `--save-gem-json` JSON-cache flags from `scripts/audit_opendota_parity.py`.
+
 ## [0.17.1] - 2026-12-10
 
 Core Rust engine performance release. Across the 63-match (`5.86 GiB`) GCE `c3-standard-8` cross-parser corpus (`9f4c509b` vs `v0.17.0` `f29cb650`), the four `gem-core` optimization passes below (#396–#399) cut single-worker `gem-core-minimal` by **31.8%** (`78.39 s → 53.46 s`, **1.47×**, `112.2 MiB/s` — ahead of `manta` at `59.12 s`), `gem-core-full` by **43.4%** (`118.14 s → 66.82 s`, **1.77×**, `89.7 MiB/s`), `gem.parse()` by **38.9%** (`139.53 s → 85.22 s`, **1.64×**, `70.4 MiB/s` — ahead of warm `odota/parser` single-worker CLI/HTTP at `120.26`/`130.41 s`), 8-worker `gem.parse_many()` by **26.1%** (`44.27 s → 32.73 s`, **1.35×**, `183.2 MiB/s`), and 8-worker `gem.parse_many_to_parquet()` by **34.1%** (`38.83 s → 25.59 s`, **1.52×**, `234.3 MiB/s`, `147.7 matches/min`). No public API or schema changes; `schema_version` remains `4` with byte-identical output parity.
@@ -2839,7 +2922,9 @@ combat-log layers. The supported top-level API (`gem.parse`, `gem.ParsedMatch`,
 - CLI and example scripts, including HTML match report.
 - Validation, fuzzing, and parser robustness foundations.
 
-[Unreleased]: https://github.com/whanyu1212/gem-dota/compare/v0.17.1...HEAD
+[Unreleased]: https://github.com/whanyu1212/gem-dota/compare/v0.18.1...HEAD
+[0.18.1]: https://github.com/whanyu1212/gem-dota/compare/v0.18.0...v0.18.1
+[0.18.0]: https://github.com/whanyu1212/gem-dota/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/whanyu1212/gem-dota/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/whanyu1212/gem-dota/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/whanyu1212/gem-dota/compare/v0.15.0...v0.16.0

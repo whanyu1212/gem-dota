@@ -9,7 +9,7 @@ Subcommands
     Parse a single replay — summary, JSON, or parquet output.
 
 ``batch``
-    Parse many replays in parallel — parquet or dataframe output.
+    Parse many replays in parallel — parquet output.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from pathlib import Path
 from rich.align import Align
 from rich.box import HEAVY
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TaskID, TextColumn, TimeElapsedColumn
 from rich.table import Table
@@ -75,10 +76,28 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Output file (json) or directory (parquet). Omit for json to print to stdout.",
     )
     _add_include_flag(parse_cmd)
+    _add_tables_flag(parse_cmd)
     parse_cmd.add_argument(
         "--analysis",
         action="store_true",
         help="With --format json, embed gem.analyze() results under an 'analysis' key.",
+    )
+    parse_cmd.add_argument(
+        "--indent",
+        type=int,
+        default=None,
+        metavar="N",
+        help="With --format json, pretty-print JSON with N-space indentation (default: compact).",
+    )
+    parse_cmd.add_argument(
+        "--no-combat-log",
+        action="store_true",
+        help="With --format json, omit the raw top-level combat_log stream.",
+    )
+    parse_cmd.add_argument(
+        "--no-entity-visibility",
+        action="store_true",
+        help="With --format json, omit the raw top-level entity_visibility_events stream.",
     )
     _add_common_flags(parse_cmd)
 
@@ -121,6 +140,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Scan source directory recursively for .dem files.",
     )
     _add_include_flag(batch_cmd)
+    _add_tables_flag(batch_cmd)
     _add_common_flags(batch_cmd)
 
     return parser
@@ -138,6 +158,19 @@ def _add_include_flag(p: argparse.ArgumentParser) -> None:
         help=(
             "Add an optional parquet table group (repeatable): "
             f"{', '.join(sorted(OPTIONAL_GROUPS))}."
+        ),
+    )
+
+
+def _add_tables_flag(p: argparse.ArgumentParser) -> None:
+    p.add_argument(
+        "--tables",
+        action="append",
+        default=[],
+        metavar="TABLE",
+        help=(
+            "Export only specific parquet table(s); repeatable or comma-separated "
+            "(e.g. --tables match,player_summary). Overrides default core tables."
         ),
     )
 
@@ -162,8 +195,6 @@ _PHASE_LABELS: dict[str, str] = {
     "write_json": "Writing JSON file",
     "parse_export_parquet": "Parsing & exporting Parquet",
     "batch_parquet": "Batch → Parquet",
-    "batch_dataframe": "Batch → DataFrame",
-    "write_dataframe": "Writing DataFrames",
 }
 
 
@@ -367,17 +398,84 @@ def _print_batch_summary(
 # ---------------------------------------------------------------------------
 
 
-def _run_parse(args: argparse.Namespace, console: Console) -> None:
+def _parse_tables_arg(raw_tables: list[str]) -> list[str] | None:
+    if not raw_tables:
+        return None
+    parsed: list[str] = []
+    for item in raw_tables:
+        parts = [part.strip() for part in item.split(",")]
+        if any(not part for part in parts):
+            Console(stderr=True).print(
+                "[red]Error:[/red] --tables entries must be non-empty table names."
+            )
+            sys.exit(2)
+        parsed.extend(parts)
+
+    from gem.results.dataframes import _resolve_tables
+
+    try:
+        resolved = _resolve_tables(tables=parsed)
+    except ValueError as exc:
+        Console(stderr=True).print(f"[red]Error:[/red] {escape(str(exc))}")
+        sys.exit(2)
+    return list(resolved)
+
+
+_UNSET_TABLES: object = object()
+
+
+def _validate_parse_args(args: argparse.Namespace) -> list[str] | None:
+    if args.analysis and args.format != "json":
+        Console(stderr=True).print("[red]Error:[/red] --analysis requires --format json.")
+        sys.exit(2)
+    if args.indent is not None:
+        if args.format != "json":
+            Console(stderr=True).print("[red]Error:[/red] --indent requires --format json.")
+            sys.exit(2)
+        if args.indent < 0:
+            Console(stderr=True).print("[red]Error:[/red] --indent must be a non-negative integer.")
+            sys.exit(2)
+    if args.no_combat_log and args.format != "json":
+        Console(stderr=True).print("[red]Error:[/red] --no-combat-log requires --format json.")
+        sys.exit(2)
+    if args.no_entity_visibility and args.format != "json":
+        Console(stderr=True).print(
+            "[red]Error:[/red] --no-entity-visibility requires --format json."
+        )
+        sys.exit(2)
+    if args.tables and args.format != "parquet":
+        Console(stderr=True).print("[red]Error:[/red] --tables requires --format parquet.")
+        sys.exit(2)
+    if args.format == "parquet" and args.output is None:
+        Console(stderr=True).print(
+            "[red]Error:[/red] --output is required when --format parquet is selected."
+        )
+        sys.exit(2)
+    return _parse_tables_arg(args.tables)
+
+
+def _validate_batch_args(args: argparse.Namespace) -> list[str] | None:
+    return _parse_tables_arg(args.tables)
+
+
+def _run_parse(
+    args: argparse.Namespace,
+    console: Console,
+    *,
+    tables: list[str] | None | object = _UNSET_TABLES,
+) -> None:
+    resolved_tables: list[str] | None = (
+        _validate_parse_args(args)
+        if tables is _UNSET_TABLES
+        else (tables if isinstance(tables, list) else None)
+    )
+
     json_to_stdout = args.format == "json" and args.output is None
     tracker = _PhaseTracker(
         progress=args.progress and not args.quiet,
         timings=args.timings,
         console=Console(stderr=True) if json_to_stdout else console,
     )
-
-    if args.analysis and args.format != "json":
-        Console(stderr=True).print("[red]Error:[/red] --analysis requires --format json.")
-        sys.exit(2)
 
     try:
         if args.format == "summary":
@@ -390,7 +488,13 @@ def _run_parse(args: argparse.Namespace, console: Console) -> None:
 
         elif args.format == "json":
             tracker.start("parse_serialize_json")
-            payload = parse_to_json(args.path, analyze=args.analysis, indent=2)
+            payload = parse_to_json(
+                args.path,
+                analyze=args.analysis,
+                include_combat_log=not args.no_combat_log,
+                include_entity_visibility=not args.no_entity_visibility,
+                indent=args.indent,
+            )
             tracker.end("parse_serialize_json")
 
             if args.output is None:
@@ -406,14 +510,10 @@ def _run_parse(args: argparse.Namespace, console: Console) -> None:
                 console.print(f"[green]✓[/green] Wrote JSON: [bold]{args.output}[/bold]")
 
         else:  # parquet
-            if args.output is None:
-                Console(stderr=True).print(
-                    "[red]Error:[/red] --output is required when --format parquet is selected."
-                )
-                sys.exit(2)
-
             tracker.start("parse_export_parquet")
-            written = parse_to_parquet(args.path, args.output, include=args.include)
+            written = parse_to_parquet(
+                args.path, args.output, include=args.include, tables=resolved_tables
+            )
             tracker.end("parse_export_parquet")
 
             if not args.quiet:
@@ -430,8 +530,19 @@ def _run_parse(args: argparse.Namespace, console: Console) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _run_batch(args: argparse.Namespace, console: Console) -> None:
+def _run_batch(
+    args: argparse.Namespace,
+    console: Console,
+    *,
+    tables: list[str] | None | object = _UNSET_TABLES,
+) -> None:
     from gem.replays.batch import parse_many_to_parquet
+
+    resolved_tables: list[str] | None = (
+        _validate_batch_args(args)
+        if tables is _UNSET_TABLES
+        else (tables if isinstance(tables, list) else None)
+    )
 
     # source is a list (nargs="+") — unwrap to single path if it's a directory
     source: list[Path] | Path = (
@@ -455,6 +566,7 @@ def _run_batch(args: argparse.Namespace, console: Console) -> None:
             recursive=args.recursive,
             progress=not args.quiet,
             include=args.include,
+            tables=resolved_tables,
         )
         tracker.end("batch_parquet")
 
@@ -501,6 +613,11 @@ def main() -> None:
         _build_parser().print_help()
         sys.exit(0)
 
+    if args.subcommand == "parse":
+        tables = _validate_parse_args(args)
+    else:
+        tables = _validate_batch_args(args)
+
     json_to_stdout = args.subcommand == "parse" and args.format == "json" and args.output is None
     console = Console(stderr=json_to_stdout)
 
@@ -509,9 +626,9 @@ def main() -> None:
         _print_banner(console)
 
     if args.subcommand == "parse":
-        _run_parse(args, console)
+        _run_parse(args, console, tables=tables)
     else:
-        _run_batch(args, console)
+        _run_batch(args, console, tables=tables)
 
 
 if __name__ == "__main__":

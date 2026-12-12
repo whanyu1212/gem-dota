@@ -30,12 +30,15 @@ export interface Section {
 const RECIPES = [
   "/cookbook/questions",
   "/cookbook/roshan-next-fight",
+  "/cookbook/buybacks",
   "/cookbook/core-farm",
+  "/cookbook/power-spikes",
   "/cookbook/smoke-to-kill",
   "/cookbook/fights",
   "/cookbook/objectives",
   "/cookbook/lead",
   "/cookbook/lanes",
+  "/cookbook/draft",
   "/cookbook/runes",
   "/cookbook/stacks",
   "/cookbook/wards",
@@ -53,8 +56,8 @@ export const SECTIONS: Section[] = [
       {
         text: "Getting started",
         items: [
+          { text: "Overview", link: "/guides/" },
           { text: "Quickstart", link: "/guides/01_quickstart" },
-          { text: "Guides Overview", link: "/guides/" },
           { text: "Full Match Data", link: "/guides/04_match_data" },
           { text: "Time Series and DataFrames", link: "/guides/05_timeseries" },
         ],
@@ -88,9 +91,7 @@ export const SECTIONS: Section[] = [
         items: [
           { text: "Overview", link: "/experimental/" },
           { text: "Farming Patterns", link: "/experimental/farming-patterns" },
-          { text: "Farming Route Calibration", link: "/experimental/farming-patterns-calibration" },
           { text: "Roshan Conversion", link: "/experimental/rosh-conversion" },
-          { text: "Roshan Conversion Calibration", link: "/experimental/rosh-conversion-calibration" },
           { text: "Smoke Analysis", link: "/experimental/smoke-analysis" },
           { text: "Fight Positioning", link: "/experimental/fight-positioning" },
           { text: "Fight Timeline", link: "/experimental/fight-timeline" },
@@ -108,18 +109,34 @@ export const SECTIONS: Section[] = [
     groups: [
       {
         text: "Recipes",
+        items: [{ text: "Overview", link: "/cookbook/questions" }],
+      },
+      {
+        text: "Fights and objectives",
         items: [
-          { text: "Answering Questions from the Facts", link: "/cookbook/questions" },
-          { text: "Roshan and the Next Fight", link: "/cookbook/roshan-next-fight" },
-          { text: "Core Farm, 10 to 20 Minutes", link: "/cookbook/core-farm" },
-          { text: "Smokes and Kills", link: "/cookbook/smoke-to-kill" },
-          { text: "Wards and Vision", link: "/cookbook/wards" },
           { text: "Fights and Kills", link: "/cookbook/fights" },
           { text: "Objectives", link: "/cookbook/objectives" },
+          { text: "Roshan and the Next Fight", link: "/cookbook/roshan-next-fight" },
+          { text: "Buybacks and Diebacks", link: "/cookbook/buybacks" },
+        ],
+      },
+      {
+        text: "Economy and farming",
+        items: [
           { text: "The Gold and XP Lead", link: "/cookbook/lead" },
-          { text: "Lanes", link: "/cookbook/lanes" },
-          { text: "Runes", link: "/cookbook/runes" },
           { text: "Camp Stacks", link: "/cookbook/stacks" },
+          { text: "Core Farm, 10 to 20 Minutes", link: "/cookbook/core-farm" },
+          { text: "Power-Spike Items & Neutrals", link: "/cookbook/power-spikes" },
+        ],
+      },
+      {
+        text: "Vision, lanes and map",
+        items: [
+          { text: "Wards and Vision", link: "/cookbook/wards" },
+          { text: "Lanes", link: "/cookbook/lanes" },
+          { text: "Captains Mode Draft", link: "/cookbook/draft" },
+          { text: "Runes", link: "/cookbook/runes" },
+          { text: "Smokes and Kills", link: "/cookbook/smoke-to-kill" },
         ],
       },
     ],

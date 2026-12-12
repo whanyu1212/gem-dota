@@ -4,6 +4,7 @@ mod match_bridge;
 mod replay;
 mod schema;
 mod state;
+mod world_bridge;
 
 use std::collections::HashSet;
 
@@ -266,5 +267,6 @@ fn _gem_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     assembled_bridge::register(m)?;
     schema::register(m)?;
     state::register(m)?;
+    world_bridge::register(m)?;
     Ok(())
 }

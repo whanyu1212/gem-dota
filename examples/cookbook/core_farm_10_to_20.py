@@ -94,6 +94,10 @@ def core_farm(match: gem.ParsedMatch) -> pd.DataFrame:
 
 def main(paths: list[str]) -> None:
     """Print the table for each replay, then the averages by role."""
+    if not paths:
+        raise SystemExit(
+            "Usage: python examples/cookbook/core_farm_10_to_20.py replay.dem [more.dem ...]"
+        )
     if len(paths) == 1:
         matches = [gem.parse(paths[0])]
     else:

@@ -23,8 +23,7 @@ from collections import Counter
 import pandas as pd
 
 import gem
-from gem.extractors._cells import od_cell_index
-from gem.extractors.lane import LANE_BOT, LANE_MID, LANE_TOP, lane_for_cell
+from gem.extractors.lane import LANE_BOT, LANE_MID, LANE_TOP, lane_for_world
 
 LANE_S = 360  # the laning stage: lanes, and the first reading
 COMPARE_S = 600  # the second reading, the one people quote
@@ -43,8 +42,7 @@ EVENT_COLUMNS = ["match_id", "time_s", "end_s", "kind", "lane", "hero", "side", 
 
 def lane_at(x: float, y: float) -> str:
     """The lane a world position is on: ``top``, ``mid``, ``bot``, ``jungle`` or ``""``."""
-    # OpenDota's own cell rounding (float32, one decimal, then half up), as gem's lane_pos uses.
-    lane = lane_for_cell(od_cell_index(x), od_cell_index(y))
+    lane = lane_for_world(x, y)
     return LANES.get(lane, "jungle") if lane is not None else ""
 
 
@@ -258,6 +256,8 @@ def lane_gaps(table: pd.DataFrame) -> pd.DataFrame:
 
 def main(paths: list[str]) -> None:
     """Print each replay's lanes, their numbers at both readings, and their events."""
+    if not paths:
+        raise SystemExit("Usage: python examples/cookbook/lanes.py replay.dem [more.dem ...]")
     if len(paths) == 1:
         matches = [gem.parse(paths[0])]
     else:

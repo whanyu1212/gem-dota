@@ -2,9 +2,8 @@
 
 Runs offline over the local OpenDota fixtures (``tests/fixtures/opendota``: a
 ``<match_id>.dem`` next to its ``<match_id>.opendota.json``). For each match
-OpenDota fully parsed, it parses the replay with gem (or loads a cached
-``to_json`` file), maps gem's output format onto OpenDota's, and reports how
-many matches and players agree on each field.
+OpenDota fully parsed, it parses the replay with gem, maps gem's output format
+onto OpenDota's, and reports how many matches and players agree on each field.
 
 The mapping keeps only value differences:
 
@@ -39,10 +38,8 @@ smaller field set; this script is the exhaustive offline one.
 
 Usage:
     uv run python scripts/audit_opendota_parity.py
-    uv run python scripts/audit_opendota_parity.py --save-gem-json tmp/gem-json
-    uv run python scripts/audit_opendota_parity.py --gem-json-dir tmp/gem-json --examples
-    uv run python scripts/audit_opendota_parity.py --gem-json-dir tmp/gem-json \\
-        --json-out after.json --compare before.json
+    uv run python scripts/audit_opendota_parity.py --examples
+    uv run python scripts/audit_opendota_parity.py --json-out after.json --compare before.json
 """
 
 from __future__ import annotations
@@ -525,32 +522,19 @@ def merge_results(into: dict[str, FieldResult], part: dict[str, FieldResult]) ->
 def audit_fixture(
     match_id: str,
     fixtures_dir: Path,
-    gem_json_dir: Path | None = None,
-    save_gem_json: Path | None = None,
 ) -> dict[str, FieldResult]:
-    """Load (or parse) one fixture's gem output and audit it.
+    """Parse one fixture with gem and audit it against OpenDota's reference JSON.
 
     Args:
         match_id: The fixture's match id.
         fixtures_dir: Directory with ``<match_id>.dem`` and ``.opendota.json``.
-        gem_json_dir: Directory of cached ``<match_id>.json`` gem output. The
-            replay is parsed only when no cached file exists.
-        save_gem_json: Directory to write freshly parsed gem JSON to.
 
     Returns:
         Field name -> result for this match.
     """
     import gem
 
-    cached = gem_json_dir / f"{match_id}.json" if gem_json_dir else None
-    if cached is not None and cached.exists():
-        text = cached.read_text()
-    else:
-        text = gem.parse_to_json(fixtures_dir / f"{match_id}.dem")
-        if save_gem_json is not None:
-            save_gem_json.mkdir(parents=True, exist_ok=True)
-            (save_gem_json / f"{match_id}.json").write_text(text)
-    match = gem.from_dict(json.loads(text))
+    match = gem.parse(fixtures_dir / f"{match_id}.dem")
     od = json.loads((fixtures_dir / f"{match_id}.opendota.json").read_text())
     results: dict[str, FieldResult] = {}
     audit_match(
@@ -568,8 +552,6 @@ def run_audit(
     match_ids: list[str],
     fixtures_dir: Path,
     *,
-    gem_json_dir: Path | None = None,
-    save_gem_json: Path | None = None,
     workers: int = 4,
 ) -> dict[str, FieldResult]:
     """Audit every match, one worker process per match at a time.
@@ -577,22 +559,22 @@ def run_audit(
     Args:
         match_ids: Matches to audit.
         fixtures_dir: Directory with the replays and OpenDota JSON.
-        gem_json_dir: Directory of cached gem JSON (see :func:`audit_fixture`).
-        save_gem_json: Directory to write freshly parsed gem JSON to.
         workers: Parallel worker processes.
 
     Returns:
         Field name -> result across all matches, sorted by name.
     """
     results: dict[str, FieldResult] = {}
+    if workers <= 1 or len(match_ids) <= 1:
+        for match_id in match_ids:
+            merge_results(results, audit_fixture(match_id, fixtures_dir))
+        return dict(sorted(results.items()))
     n = len(match_ids)
     with ProcessPoolExecutor(max_workers=workers) as pool:
         parts = pool.map(
             audit_fixture,
             match_ids,
             [fixtures_dir] * n,
-            [gem_json_dir] * n,
-            [save_gem_json] * n,
         )
         for part in parts:
             merge_results(results, part)
@@ -745,8 +727,6 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--fixtures-dir", type=Path, default=DEFAULT_FIXTURES_DIR)
     parser.add_argument("--match", action="append", help="Audit only this match id (repeatable).")
-    parser.add_argument("--gem-json-dir", type=Path, help="Load cached gem JSON from here.")
-    parser.add_argument("--save-gem-json", type=Path, help="Write parsed gem JSON here.")
     parser.add_argument("--workers", type=int, default=4, help="Parallel worker processes.")
     parser.add_argument("--examples", action="store_true", help="Show each field's first mismatch.")
     parser.add_argument("--json-out", type=Path, help="Write the summary as JSON.")
@@ -764,8 +744,6 @@ def main(argv: list[str] | None = None) -> int:
     results = run_audit(
         match_ids,
         args.fixtures_dir,
-        gem_json_dir=args.gem_json_dir,
-        save_gem_json=args.save_gem_json,
         workers=args.workers,
     )
     baseline = json.loads(args.compare.read_text()) if args.compare else None

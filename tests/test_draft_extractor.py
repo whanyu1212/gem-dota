@@ -212,6 +212,7 @@ class TestResolveNameStaticLookup:
             (1, "npc_dota_hero_antimage"),
             (14, "npc_dota_hero_pudge"),
             (79, "npc_dota_hero_shadow_demon"),
+            (150, "npc_dota_hero_bex"),
         ],
     )
     def test_resolves_real_hero_id(self, hero_id, name):
@@ -566,7 +567,7 @@ class TestDraftPollingCutoff:
         assert ext.draft_events == [
             DraftEvent(10, 0, 2, "npc_dota_hero_axe", False, 2),
             DraftEvent(10, 0, 14, "npc_dota_hero_pudge", True, 2),
-            DraftEvent(20, 0, 2, "npc_dota_hero_axe", True, 3),
+            DraftEvent(20, 0, 2, "npc_dota_hero_axe", True, 2),
         ]
 
     def test_start_update_and_same_tick_are_scanned(self, monkeypatch):
@@ -686,3 +687,111 @@ class TestDraftPollingCutoff:
         assert [(e.hero_id, e.tick) for e in ext.draft_events] == (
             [(4, 10), (28, 20)] if include_start else [(4, 10)]
         )
+
+
+class TestDraftModesAndTeams:
+    def test_captains_mode_slot_teams_ignore_active_team(self):
+        from gem.state.entities import EntityOp
+
+        parser, ext, dispatch = _attached_draft()
+        entity = _make_entity(
+            "CDOTAGamerulesProxy",
+            {
+                "m_pGameRules.m_iGameMode": 2,
+                "m_pGameRules.m_iActiveTeam": 3,
+                "m_pGameRules.m_BannedHeroes.0000": 2,  # Radiant ban
+                "m_pGameRules.m_BannedHeroes.0007": 14,  # Dire ban
+                "m_pGameRules.m_SelectedHeroes.0000": 1,  # Radiant pick
+                "m_pGameRules.m_SelectedHeroes.0005": 4,  # Dire pick
+            },
+        )
+        parser.tick = 10
+        dispatch(entity, EntityOp.CREATED_ENTERED)
+        assert [(e.is_pick, e.slot_index, e.team) for e in ext.draft_events] == [
+            (False, 0, 2),
+            (False, 7, 3),
+            (True, 0, 2),
+            (True, 5, 3),
+        ]
+
+        # Player hero claim in Captains Mode must not emit duplicate picks.
+        resource = _make_entity(
+            "CDOTA_PlayerResource",
+            {
+                "m_vecPlayerTeamData.0000.m_nSelectedHeroID": 1,
+                "m_vecPlayerData.0000.m_iPlayerTeam": 2,
+            },
+        )
+        parser.tick = 20
+        dispatch(resource, EntityOp.UPDATED)
+        assert len(ext.draft_events) == 4
+
+    def test_all_pick_global_bans_blind_sentinel_and_swap_dedup(self):
+        from gem.state.entities import EntityOp
+
+        parser, ext, dispatch = _attached_draft()
+        rules = _make_entity(
+            "CDOTAGamerulesProxy",
+            {
+                "m_pGameRules.m_iGameMode": 22,
+                "m_pGameRules.m_vecNewBannedHeroes.0000": 13,
+                "m_pGameRules.m_vecNewBannedHeroes.0001": 90,
+            },
+        )
+        parser.tick = 2
+        dispatch(rules, EntityOp.CREATED_ENTERED)
+
+        resource = _make_entity(
+            "CDOTA_PlayerResource",
+            {
+                "m_vecPlayerData.0000.m_iPlayerTeam": 2,
+                "m_vecPlayerData.0001.m_iPlayerTeam": 2,
+                "m_vecPlayerData.0005.m_iPlayerTeam": 3,
+                "m_vecPlayerTeamData.0000.m_nSelectedHeroID": 1_000_000,
+            },
+        )
+        parser.tick = 60
+        dispatch(resource, EntityOp.UPDATED)
+
+        set_fields(
+            resource,
+            {
+                "m_vecPlayerTeamData.0000.m_nSelectedHeroID": 76,
+                "m_vecPlayerTeamData.0001.m_nSelectedHeroID": 49,
+                "m_vecPlayerTeamData.0005.m_nSelectedHeroID": 14,
+            },
+        )
+        parser.tick = 280
+        dispatch(resource, EntityOp.UPDATED)
+
+        # Pre-game hero swap between slots 0 and 1 must not duplicate picks.
+        set_fields(
+            resource,
+            {
+                "m_vecPlayerTeamData.0000.m_nSelectedHeroID": 49,
+                "m_vecPlayerTeamData.0001.m_nSelectedHeroID": 76,
+            },
+        )
+        parser.tick = 400
+        dispatch(resource, EntityOp.UPDATED)
+
+        assert [(e.tick, e.is_pick, e.slot_index, e.hero_id, e.team) for e in ext.draft_events] == [
+            (2, False, 0, 13, 0),
+            (2, False, 1, 90, 0),
+            (280, True, 0, 76, 2),
+            (280, True, 1, 49, 2),
+            (280, True, 5, 14, 3),
+        ]
+
+    def test_resolve_pick_team_handles_unattributed_bans(self):
+        from gem.extractors.draft import resolve_pick_team
+        from gem.results.models import ParsedPlayer
+
+        players = [ParsedPlayer(player_id=0, team=3, hero_name="npc_dota_hero_axe")]
+        pick = DraftEvent(10, 0, 2, "npc_dota_hero_axe", True, 2)
+        cm_ban = DraftEvent(10, 7, 14, "npc_dota_hero_pudge", False, 3)
+        ap_ban = DraftEvent(2, 0, 13, "npc_dota_hero_puck", False, 0)
+
+        assert resolve_pick_team(pick, players) == 3
+        assert resolve_pick_team(cm_ban, players) == 3
+        assert resolve_pick_team(ap_ban, players) == 0

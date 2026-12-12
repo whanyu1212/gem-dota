@@ -10,7 +10,13 @@ from gem.parser import ReplayParser
 from gem.results.assembly import _tick_game_seconds, _ward_left_entry
 from gem.results.models import ParsedMatch
 from gem.state.entities import Entity
-from gem.state.game_clock import GameClock, GameClockTracker, GamePause, game_clock_for
+from gem.state.game_clock import (
+    GameClock,
+    GameClockTracker,
+    GamePause,
+    game_clock_for,
+    parse_timestamp,
+)
 from tests._entities import set_fields
 
 # One 600-tick (20 s) pause starting 60 s after a horn at tick 1000.
@@ -81,6 +87,40 @@ class TestGameClock:
     def test_format_tick(self) -> None:
         assert _PAUSED.format_tick(3430) == "01:01"
         assert _PAUSED.format_tick(100) == "-00:30"
+
+    def test_parse_timestamp_and_tick_at_timestamp(self) -> None:
+        import pytest
+
+        assert parse_timestamp("00:00") == 0.0
+        assert parse_timestamp("-00:00") == 0.0
+        assert parse_timestamp("24:35") == 1475.0
+        assert parse_timestamp("  5:03 ") == 303.0
+        assert parse_timestamp("105:12") == 6312.0
+        assert parse_timestamp("-00:30") == -30.0
+        assert parse_timestamp("-1:15.5") == -75.5
+        assert parse_timestamp("24:35.25") == 1475.25
+
+        assert _PAUSED.tick_at_timestamp("00:00") == 1000
+        assert _PAUSED.tick_at_timestamp("01:00") == 2800
+        assert _PAUSED.tick_at_timestamp("01:01") == 3430
+        assert _PAUSED.tick_at_timestamp("-00:30") == 100
+        assert GameClock().tick_at_timestamp("00:00") is None
+
+        for bad in (
+            "",
+            "   ",
+            "1475",
+            "1:02:03",
+            "--:--",
+            "+01:00",
+            ":30",
+            "1:5",
+            "1:05.",
+            "1:60",
+            "9" * 310 + ":00",
+        ):
+            with pytest.raises(ValueError):
+                parse_timestamp(bad)
 
     def test_game_clock_for_falls_back_to_start_tick(self) -> None:
         match = ParsedMatch(game_start_tick=900)

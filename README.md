@@ -134,7 +134,7 @@ state = gem.hero_visibility_at(match, player_id=5, observing_team=2, tick=60_000
 Good entry points:
 
 - `gem.parse()` → `ParsedMatch`; `gem.parse_many()` for parallel batches
-- `gem.parse_to_dataframe()`, `gem.to_json()` / `gem.load_json()`, `gem.to_parquet()`
+- `gem.parse_to_dataframe()`, `gem.to_json()`, `gem.to_parquet()`
 - `gem.find_player()`, `gem.position_at_tick()`, `gem.fight_at_tick()`, `gem.region_of()`
 - `gem.fetch_replay()` to download and decompress a replay by match ID
 

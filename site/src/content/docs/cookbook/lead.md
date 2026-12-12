@@ -102,7 +102,9 @@ Over the 9 fixture replays, at the end of the game:
 
 ## The recipe
 
+::: details Full script — examples/cookbook/lead.py (334 lines)
 <<< @/examples/cookbook/lead.py{python}
+:::
 
 ## What this does not say
 

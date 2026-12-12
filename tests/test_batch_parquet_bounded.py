@@ -72,9 +72,11 @@ def scheduler(monkeypatch: pytest.MonkeyPatch) -> list[ControlledParquetPool]:
         *,
         output_dir: Path,
         include: tuple[str, ...],
+        tables: tuple[str, ...] | None = None,
         index: bool,
         check_deadline: Callable[[], float | None],
     ):
+        del tables
         if workers <= 0:
             raise ValueError("max_workers must be greater than 0")
         pool = ControlledParquetPool(
@@ -252,8 +254,8 @@ def test_cooperative_deadline_in_process_worker(
             clock[0] = budget + 0.1
         return ParsedMatch(match_id=1)
 
-    def fake_to_parquet(_match, _output, *, include, index):
-        del include, index
+    def fake_to_parquet(_match, _output, *, include, tables=None, index):
+        del include, tables, index
         marker.write_text("complete")
         clock[0] = budget + 0.1
         return [marker]
@@ -409,8 +411,8 @@ def test_worker_module_handles_parse_error_and_unpicklable_export_error(
             raise ValueError("corrupt")
         return ParsedMatch(match_id=7)
 
-    def fake_to_parquet(match, output_dir, *, include, index):
-        del match, include, index
+    def fake_to_parquet(match, output_dir, *, include, tables=None, index):
+        del match, include, tables, index
         if Path(output_dir).name == "boom":
             raise _UnpicklableError("disk broke")
         return [Path(output_dir) / "match.parquet"]

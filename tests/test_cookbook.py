@@ -11,13 +11,16 @@ import pandas as pd
 import pytest
 
 from gem.combat.log import CombatLogEntry, CombatLogType
+from gem.extractors.draft import DraftEvent
 from gem.extractors.fights import Fight, FightPlayer
 from gem.extractors.objectives import AegisEvent, BarracksKill, RoshanKill, TormentorKill, TowerKill
 from gem.extractors.wards import WardEvent
 from gem.results.models import (
+    BuybackEvent,
     GoldLedger,
     GoldLedgerSnapshot,
     HeroVisibilityEvent,
+    NeutralItemFoundEvent,
     ParsedMatch,
     ParsedPlayer,
     SmokeEvent,
@@ -50,6 +53,9 @@ lead = _recipe("lead")
 lanes = _recipe("lanes")
 runes = _recipe("runes")
 stacks = _recipe("stacks")
+buybacks = _recipe("buybacks")
+draft = _recipe("draft")
+power_spikes = _recipe("power_spikes")
 
 
 def _fight(first_death_tick: int, winner: str) -> Fight:
@@ -237,7 +243,10 @@ def test_recipes_run_on_a_replay_without_deprecation_warnings(canonical_parsed_m
         stacked = stacks.stacked_creeps(canonical_parsed_match)
         flow_rows = stacks.flows(stacked)
         player_rows = stacks.player_table(canonical_parsed_match, stack_rows, stacked)
+        buyback_rows = buybacks.buyback_table(canonical_parsed_match)
 
+    assert list(buyback_rows.columns) == buybacks.COLUMNS
+    assert len(buyback_rows) == sum(len(p.buybacks) for p in canonical_parsed_match.players)
     assert len(rosh) == len(canonical_parsed_match.roshans)
     assert list(rosh.columns) == roshan_next_fight.COLUMNS
     # The canonical replay's minute curves end before 20:00, so no core has the window.
@@ -1189,3 +1198,501 @@ def test_stacks_credits_each_stacked_creep_to_its_killer() -> None:
         100,
         300,
     ]
+
+
+def test_lead_counts_summon_kill_gold_in_other() -> None:
+    match = _lead_match()
+    radiant_final = match.players[0].gold_ledger.final
+    assert radiant_final is not None
+    radiant_final.summon_kill_gold = 35
+    match.players[0].total_earned_gold_t[-1] += 35
+
+    gold = lead.lead_by_source(lead.gold_sources(match))
+    moved = lead.what_moved(gold)
+    assert moved["other"] == 35
+    assert moved["unlisted"] == 50
+
+
+def test_lane_for_world_matches_opendota_rounding() -> None:
+    from gem.extractors.lane import LANE_MID, lane_for_world
+
+    assert lane_for_world(90.46 * 128, 128 * 128) == LANE_MID
+    assert lane_for_world(0.0, 0.0) is None
+
+
+def test_cookbook_main_exits_with_usage_when_given_no_paths() -> None:
+    with pytest.raises(SystemExit, match="Usage: python examples/cookbook/fights.py"):
+        fights.main([])
+
+
+def test_buybacks_tracks_reentry_dieback_pause_and_buildings() -> None:
+    # A 60 s pause sits between tick 30_300 and 32_100: it must not count toward
+    # dieback or building-loss windows.
+    clock = GameClock(game_start_tick=0, pauses=[GamePause(start_tick=30_300, end_tick=32_100)])
+    fight = Fight(
+        start_tick=29_500,
+        end_tick=30_500,
+        first_death_tick=29_900,
+        last_death_tick=30_200,
+        deaths=2,
+        radiant_kills=0,
+        dire_kills=2,
+        winner="dire",
+    )
+    match = ParsedMatch(
+        match_id=42,
+        game_clock=clock,
+        fights=[fight],
+        players=[
+            ParsedPlayer(
+                player_id=0,
+                team=2,
+                hero_name="npc_dota_hero_axe",
+                buybacks=[
+                    BuybackEvent(
+                        tick=30_000,
+                        player_slot=0,
+                        cost=1200,
+                        net_worth=13000,
+                        cost_exact=True,
+                        reliable_gold=400,
+                        unreliable_gold=800,
+                    )
+                ],
+            ),
+            ParsedPlayer(
+                player_id=5,
+                team=3,
+                hero_name="npc_dota_hero_lina",
+                buybacks=[
+                    BuybackEvent(
+                        tick=40_000,
+                        player_slot=5,
+                        cost=900,
+                        net_worth=9100,
+                        cost_exact=True,
+                        reliable_gold=900,
+                        unreliable_gold=0,
+                    )
+                ],
+            ),
+        ],
+        combat_log=[
+            # Axe re-enters the fight at 30_100 by damaging Lina, then dies 20 in-game
+            # seconds after buying back (tick 32_400 = 30_000 + 600 active + 1800 pause).
+            CombatLogEntry(
+                tick=30_100,
+                log_type=CombatLogType.DAMAGE,
+                attacker_name="npc_dota_hero_axe",
+                attacker_is_hero=True,
+                target_name="npc_dota_hero_lina",
+                target_is_hero=True,
+                value=250,
+            ),
+            CombatLogEntry(
+                tick=32_400,
+                log_type=CombatLogType.DEATH,
+                attacker_name="npc_dota_hero_lina",
+                target_name="npc_dota_hero_axe",
+                target_is_hero=True,
+            ),
+            # Lina's reincarnating death must not count as a dieback.
+            CombatLogEntry(
+                tick=40_300,
+                log_type=CombatLogType.DEATH,
+                attacker_name="npc_dota_hero_axe",
+                target_name="npc_dota_hero_lina",
+                target_is_hero=True,
+                will_reincarnate=True,
+            ),
+        ],
+        towers=[
+            # Radiant tower falls 30 in-game seconds after Axe's buyback (after the pause).
+            TowerKill(
+                tick=32_700,
+                team=2,
+                killer="npc_dota_hero_lina",
+                tower_name="npc_dota_goodguys_tower3_mid",
+            ),
+            # Dire tower falls too: must not count against Radiant.
+            TowerKill(
+                tick=32_750,
+                team=3,
+                killer="npc_dota_hero_axe",
+                tower_name="npc_dota_badguys_tower2_top",
+            ),
+        ],
+    )
+
+    table = buybacks.buyback_table(match)
+    assert list(table.columns) == buybacks.COLUMNS
+    assert len(table) == 2
+
+    axe_row, lina_row = table.iloc[0], table.iloc[1]
+    assert (axe_row["hero"], axe_row["cost"], axe_row["fight"], axe_row["fight_winner"]) == (
+        "axe",
+        1200,
+        1,
+        "dire",
+    )
+    assert bool(axe_row["reentered"]) is True
+    assert int(axe_row["next_death_s"]) == 20
+    assert bool(axe_row["dieback"]) is True
+    assert bool(axe_row["died_on_cd"]) is True
+    assert int(axe_row["buildings_lost"]) == 1
+
+    assert pd.isna(lina_row["fight"])
+    assert bool(lina_row["reentered"]) is False
+    assert pd.isna(lina_row["next_death_s"])
+    assert bool(lina_row["dieback"]) is False
+    assert int(lina_row["buildings_lost"]) == 0
+
+    summary = buybacks.buyback_summary(table)
+    assert summary == {
+        "buybacks": 2,
+        "total_gold": 2100,
+        "median_cost": 1050,
+        "in_fight": 1,
+        "reentered": 1,
+        "decided_fights": 1,
+        "won_fight": 0,
+        "diebacks": 1,
+        "died_on_cd": 1,
+        "lost_building": 1,
+    }
+
+
+def test_buybacks_main_exits_with_usage_when_given_no_paths() -> None:
+    with pytest.raises(SystemExit, match="Usage: python examples/cookbook/buybacks.py"):
+        buybacks.main([])
+
+
+def test_buybacks_reentry_ignores_summons_and_illusions() -> None:
+    clock = GameClock(game_start_tick=0)
+    fight = Fight(
+        start_tick=29_500,
+        end_tick=30_500,
+        first_death_tick=29_900,
+        last_death_tick=30_200,
+        deaths=1,
+        radiant_kills=0,
+        dire_kills=1,
+        winner="dire",
+    )
+    match = ParsedMatch(
+        match_id=43,
+        game_clock=clock,
+        fights=[fight],
+        players=[
+            ParsedPlayer(
+                player_id=0,
+                team=2,
+                hero_name="npc_dota_hero_warlock",
+                buybacks=[BuybackEvent(tick=30_000, player_slot=0, cost=800, net_worth=8000)],
+            ),
+        ],
+        combat_log=[
+            # Leftover summon damage credited to Warlock via damage_source_name
+            CombatLogEntry(
+                tick=30_100,
+                log_type=CombatLogType.DAMAGE,
+                attacker_name="npc_dota_warlock_golem_1",
+                damage_source_name="npc_dota_hero_warlock",
+                attacker_is_hero=False,
+                target_name="npc_dota_hero_lina",
+                target_is_hero=True,
+                value=120,
+            ),
+            # Illusion of Warlock attacking Lina
+            CombatLogEntry(
+                tick=30_150,
+                log_type=CombatLogType.DAMAGE,
+                attacker_name="npc_dota_hero_warlock",
+                attacker_is_hero=True,
+                attacker_is_illusion=True,
+                target_name="npc_dota_hero_lina",
+                target_is_hero=True,
+                value=40,
+            ),
+            # Illusion of Warlock taking damage
+            CombatLogEntry(
+                tick=30_200,
+                log_type=CombatLogType.DAMAGE,
+                attacker_name="npc_dota_hero_lina",
+                attacker_is_hero=True,
+                target_name="npc_dota_hero_warlock",
+                target_is_hero=True,
+                target_is_illusion=True,
+                value=200,
+            ),
+        ],
+    )
+
+    table = buybacks.buyback_table(match)
+    assert len(table) == 1
+    assert bool(table.iloc[0]["reentered"]) is False
+
+
+def test_draft_phases_cores_lane_diff_and_bans() -> None:
+    clock = GameClock(game_start_tick=0, pauses=[GamePause(start_tick=3_000, end_tick=3_900)])
+    tick_10m = clock.tick_at(600.0)
+    assert tick_10m == 18_900
+
+    def _player(
+        pid: int, team: int, hero: str, lane_role: int, nw: int, eff: int, dmg: int
+    ) -> ParsedPlayer:
+        return ParsedPlayer(
+            player_id=pid,
+            team=team,
+            hero_name=f"npc_dota_hero_{hero}",
+            lane_role=lane_role,
+            lane_efficiency_pct=eff,
+            hero_damage=dmg,
+            times=[0, tick_10m],
+            net_worth_t=[600, nw],
+        )
+
+    players = [
+        _player(0, 2, "bane", 1, 1_500, 35, 5_000),
+        _player(1, 2, "axe", 3, 4_200, 78, 22_000),
+        _player(2, 2, "lina", 2, 4_600, 88, 30_000),
+        _player(3, 2, "dazzle", 3, 1_700, 40, 6_000),
+        _player(4, 2, "razor", 1, 5_100, 94, 36_000),
+        _player(5, 3, "lion", 1, 1_400, 32, 4_500),
+        _player(6, 3, "mars", 3, 3_600, 66, 18_000),
+        _player(7, 3, "puck", 2, 4_100, 80, 24_000),
+        _player(8, 3, "oracle", 3, 1_600, 38, 5_500),
+        _player(9, 3, "sven", 1, 4_400, 82, 26_000),
+    ]
+    events = [
+        DraftEvent(10, 0, 1, "npc_dota_hero_antimage", False, 2),
+        DraftEvent(20, 7, 2, "npc_dota_hero_pudge", False, 3),
+        DraftEvent(30, 0, 3, "npc_dota_hero_bane", True, 2),
+        DraftEvent(40, 1, 4, "npc_dota_hero_axe", True, 2),
+        DraftEvent(50, 2, 5, "npc_dota_hero_lina", True, 2),
+        DraftEvent(60, 3, 6, "npc_dota_hero_dazzle", True, 2),
+        DraftEvent(70, 4, 7, "npc_dota_hero_razor", True, 2),
+        DraftEvent(80, 5, 8, "npc_dota_hero_lion", True, 3),
+        DraftEvent(90, 6, 9, "npc_dota_hero_mars", True, 3),
+        DraftEvent(100, 7, 10, "npc_dota_hero_puck", True, 3),
+        DraftEvent(110, 8, 11, "npc_dota_hero_oracle", True, 3),
+        DraftEvent(120, 9, 12, "npc_dota_hero_sven", True, 3),
+    ]
+    match = ParsedMatch(
+        match_id=99,
+        game_mode=2,
+        radiant_win=True,
+        game_start_tick=0,
+        game_clock=clock,
+        players=players,
+        draft=events,
+    )
+
+    picks = draft.draft_table(match)
+    bans = draft.ban_table(match)
+    assert list(picks.columns) == draft.PICK_COLUMNS
+    assert list(bans.columns) == draft.BAN_COLUMNS
+    assert len(picks) == 10
+    assert len(bans) == 2
+
+    razor = picks[picks["hero"] == "razor"].iloc[0]
+    assert int(razor["pick_num"]) == 5
+    assert razor["phase"] == "close"
+    assert bool(razor["core"]) is True
+    assert int(razor["nw_10m"]) == 5_100
+    # Bot lane: Radiant safe (bane 1500 + razor 5100 = 6600) vs Dire off (mars 3600 + oracle 1600 = 5200)
+    assert int(razor["lane_nw_diff"]) == 1_400
+    assert bool(razor["won"]) is True
+
+    bane = picks[picks["hero"] == "bane"].iloc[0]
+    assert bane["phase"] == "open"
+    assert bool(bane["core"]) is False
+
+    summary = draft.summarize_draft(picks, bans)
+    assert "won 1 of 1 matches" in summary
+    assert "Radiant bans (1): antimage." in summary
+    assert "Dire bans (1): pudge." in summary
+
+
+def test_draft_skips_non_captains_mode() -> None:
+    match = ParsedMatch(
+        match_id=100,
+        game_mode=22,
+        draft=[
+            DraftEvent(2, 0, 13, "npc_dota_hero_puck", False, 0),
+            DraftEvent(280, 0, 76, "npc_dota_hero_obsidian_destroyer", True, 2),
+        ],
+    )
+    assert draft.draft_table(match).empty
+    assert draft.ban_table(match).empty
+
+
+def test_draft_leaves_won_missing_when_winner_is_unknown() -> None:
+    match = ParsedMatch(
+        match_id=101,
+        game_mode=2,
+        radiant_win=None,
+        game_start_tick=0,
+        game_clock=GameClock(game_start_tick=0),
+        players=[
+            ParsedPlayer(player_id=0, team=2, hero_name="npc_dota_hero_axe", lane_role=3),
+            ParsedPlayer(player_id=5, team=3, hero_name="npc_dota_hero_lina", lane_role=2),
+        ],
+        draft=[
+            DraftEvent(10, 4, 2, "npc_dota_hero_axe", True, 2),
+            DraftEvent(20, 9, 25, "npc_dota_hero_lina", True, 3),
+        ],
+    )
+    picks = draft.draft_table(match)
+    assert picks["won"].isna().all()
+    assert "Closing-pick lead:" not in draft.summarize_draft(picks, draft.ban_table(match))
+
+
+def test_draft_main_exits_with_usage_when_given_no_paths() -> None:
+    with pytest.raises(SystemExit):
+        draft.main([])
+
+
+@pytest.mark.integration
+def test_draft_on_canonical_fixture(canonical_parsed_match: ParsedMatch) -> None:
+    picks = draft.draft_table(canonical_parsed_match)
+    bans = draft.ban_table(canonical_parsed_match)
+    assert len(picks) == 10
+    assert len(bans) == 14
+    assert sum(picks["phase"] == "close") == 2
+    assert set(bans["team"]) == {"radiant", "dire"}
+
+
+def test_power_spikes_tracks_fight_conversion_pause_dedup_and_neutrals() -> None:
+    # Pause of 30 s (900 ticks) between purchase and fight should not count toward the 180 s window.
+    clock = GameClock(game_start_tick=0, pauses=[GamePause(start_tick=31_000, end_tick=31_900)])
+    # Purchase at tick 30_000 (1000 s). Fight starts at tick 35_400: 180 s raw, 150 s in-game.
+    fight_real = Fight(
+        start_tick=35_400,
+        end_tick=36_000,
+        first_death_tick=35_600,
+        last_death_tick=35_800,
+        deaths=1,
+        radiant_kills=1,
+        dire_kills=0,
+        winner="radiant",
+    )
+    # Earlier fight at tick 32_500 where only Axe's illusion took damage — must be skipped.
+    fight_illusion = Fight(
+        start_tick=32_500,
+        end_tick=32_800,
+        first_death_tick=32_600,
+        last_death_tick=32_600,
+        deaths=1,
+        radiant_kills=0,
+        dire_kills=1,
+        winner="dire",
+    )
+    match = ParsedMatch(
+        match_id=77,
+        game_clock=clock,
+        fights=[fight_illusion, fight_real],
+        towers=[TowerKill(tick=36_300, team=3, killer="npc_dota_hero_axe", tower_name="bad_t1")],
+        players=[
+            ParsedPlayer(
+                player_id=0,
+                team=2,
+                hero_name="npc_dota_hero_axe",
+                purchase_log=[
+                    CombatLogEntry(
+                        tick=30_000, log_type=CombatLogType.PURCHASE, value_name="item_blink"
+                    ),
+                    # Duplicate purchase must be ignored
+                    CombatLogEntry(
+                        tick=30_300, log_type=CombatLogType.PURCHASE, value_name="item_blink"
+                    ),
+                    # Consumed Scepter (Blessing) maps to "scepter"
+                    CombatLogEntry(
+                        tick=30_600,
+                        log_type=CombatLogType.PURCHASE,
+                        value_name="item_ultimate_scepter_2",
+                    ),
+                ],
+            ),
+        ],
+        combat_log=[
+            # Illusion of Axe in fight_illusion must not count as Axe participating
+            CombatLogEntry(
+                tick=32_550,
+                log_type=CombatLogType.DAMAGE,
+                attacker_name="npc_dota_hero_lina",
+                attacker_is_hero=True,
+                target_name="npc_dota_hero_axe",
+                target_is_hero=True,
+                target_is_illusion=True,
+                value=200,
+            ),
+            # Real Axe dealing damage in fight_real
+            CombatLogEntry(
+                tick=35_500,
+                log_type=CombatLogType.DAMAGE,
+                attacker_name="npc_dota_hero_axe",
+                attacker_is_hero=True,
+                target_name="npc_dota_hero_lina",
+                target_is_hero=True,
+                value=300,
+            ),
+        ],
+        neutral_item_finds=[
+            NeutralItemFoundEvent(
+                tick=18_000,
+                player_id=0,
+                item_ability_id=1717,
+                item_key="ash_legion_shield",
+                item_tier=0,
+                enhancement_key="enhancement_mystical",
+            ),
+        ],
+    )
+
+    spikes = power_spikes.spike_table(match)
+    neutrals = power_spikes.neutral_table(match)
+    assert list(spikes.columns) == power_spikes.SPIKE_COLUMNS
+    assert list(neutrals.columns) == power_spikes.NEUTRAL_COLUMNS
+    assert len(spikes) == 2
+
+    blink = spikes[spikes["item"] == "blink"].iloc[0]
+    assert int(blink["fight"]) == 2
+    assert int(blink["fight_delay_s"]) == 150
+    assert blink["fight_winner"] == "radiant"
+    assert bool(blink["won_fight"]) is True
+    assert blink["objective"] == "tower"
+
+    scepter = spikes[spikes["item"] == "scepter"].iloc[0]
+    assert int(scepter["fight"]) == 2
+    assert int(scepter["fight_delay_s"]) == 130
+
+    assert len(neutrals) == 1
+    assert int(neutrals.iloc[0]["tier"]) == 1
+    assert neutrals.iloc[0]["item"] == "ash_legion_shield"
+    assert neutrals.iloc[0]["enhancement"] == "mystical"
+
+    summary = power_spikes.summarize_spikes(spikes, neutrals)
+    assert "2 power-spike completions" in summary
+    assert "within 180 s" in summary
+    assert "Tier 1:  1 crafts" in summary
+    custom = power_spikes.summarize_spikes(
+        power_spikes.spike_table(match, window_s=60), neutrals, window_s=60
+    )
+    assert "within 60 s" in custom
+
+
+def test_power_spikes_main_exits_with_usage_when_given_no_paths() -> None:
+    with pytest.raises(SystemExit):
+        power_spikes.main([])
+
+
+@pytest.mark.integration
+def test_power_spikes_on_canonical_fixture(canonical_parsed_match: ParsedMatch) -> None:
+    spikes = power_spikes.spike_table(canonical_parsed_match)
+    neutrals = power_spikes.neutral_table(canonical_parsed_match)
+    assert list(spikes.columns) == power_spikes.SPIKE_COLUMNS
+    assert list(neutrals.columns) == power_spikes.NEUTRAL_COLUMNS
+    assert len(spikes) > 0
+    assert len(neutrals) > 0
+    assert set(spikes["item"]) <= set(power_spikes.SPIKE_ORDER)

@@ -9,7 +9,8 @@ It covers two workflows:
 
 ## Quick examples
 
-```bash
+::: code-group
+```bash [CLI]
 # Print a match summary
 python -m gem my_replay.dem
 
@@ -25,6 +26,22 @@ python -m gem batch replays/ --format parquet --output ./out --workers 4
 # Add the optional post-parse analysis tables
 python -m gem batch replays/ --output ./out --include analysis
 ```
+
+```python [Python API]
+import gem
+
+match = gem.parse("my_replay.dem")
+
+json_str = gem.parse_to_json("my_replay.dem", indent=2)
+
+gem.parse_to_parquet("my_replay.dem", output_dir="./out")
+
+results = gem.parse_many("replays/", workers=4)
+
+gem.parse_many_to_parquet("replays/", output_dir="./out", workers=4)
+combat = gem.read_parquet_table("./out", "combat_log")
+```
+:::
 
 ## `parse` - single replay
 
@@ -43,7 +60,11 @@ The `parse` keyword is optional. `python -m gem match.dem` is identical to
 | `--format` | `summary`, `json`, `parquet` | `summary` | Output format |
 | `--output` | file or directory | stdout / cwd | Output destination. Required for `parquet`; optional for `json` |
 | `--include` | `analysis`, `gold_ledger`, `opendota` (repeatable) | none | Add optional Parquet table groups |
+| `--tables` | table name(s), repeatable or comma-separated | all core + `--include` | With `--format parquet`, export only specific tables (skips unselected core tables and analyses) |
 | `--analysis` | flag | off | With `--format json`, embed `gem.analyze()` results under an `analysis` key |
+| `--indent` | non-negative integer | compact | With `--format json`, pretty-print JSON with N-space indentation |
+| `--no-combat-log` | flag | off | With `--format json`, omit the raw top-level `combat_log` stream |
+| `--no-entity-visibility` | flag | off | With `--format json`, omit the raw top-level `entity_visibility_events` stream |
 | `--progress` | flag | off | Show a live phase-by-phase progress bar |
 | `--timings` | flag | off | Print a timing breakdown after parsing |
 | `--quiet`, `-q` | flag | off | Suppress banner and non-essential output |
@@ -62,12 +83,15 @@ python -m gem my_replay.dem --quiet
 
 ### JSON output
 
-With `--format json`, the full `ParsedMatch` structure is serialized to JSON. Omit
-`--output` to print JSON to stdout:
+With `--format json`, the full `ParsedMatch` structure is serialized as compact JSON by
+default. Pass `--indent N` to pretty-print, `--no-combat-log` / `--no-entity-visibility`
+to drop the large raw streams, and omit `--output` to print JSON to stdout:
 
 ```bash
 python -m gem my_replay.dem --format json
 python -m gem parse my_replay.dem --format json --output match.json
+python -m gem parse my_replay.dem --format json --indent 2 --output match.json
+python -m gem parse my_replay.dem --format json --no-combat-log --no-entity-visibility --output match_slim.json
 ```
 
 Timings go to stderr when JSON is written to stdout, so piping works cleanly:
@@ -82,6 +106,7 @@ python -m gem my_replay.dem --format json --timings > match.json
 
 ```bash
 python -m gem parse my_replay.dem --format parquet --output ./out
+python -m gem parse my_replay.dem --format parquet --output ./out --tables match,player_summary,wards
 
 # Example files:
 # out/player_summary.parquet
@@ -116,6 +141,7 @@ python -m gem batch <source> [options]
 | `--workers` | integer | `os.cpu_count()` | Number of parallel workers |
 | `--recursive` | flag | off | Scan source directories recursively |
 | `--include` | `analysis`, `gold_ledger`, `opendota` (repeatable) | none | Add optional Parquet table groups |
+| `--tables` | table name(s), repeatable or comma-separated | all core + `--include` | Export only specific Parquet tables (skips unselected core tables and analyses) |
 | `--progress` | flag | off | Show a Rich progress bar |
 | `--timings` | flag | off | Print timing breakdown after all replays |
 | `--quiet`, `-q` | flag | off | Suppress all non-essential output |
@@ -166,39 +192,19 @@ combat = gem.read_parquet_table("./out", "combat_log")
 summaries = gem.read_parquet_table("./out", "player_summary")
 ```
 
-::: info Removed in 0.10.0
-`batch --format dataframe` has been removed. It held every parsed match and every
-table in memory before writing. Use the default Parquet layout plus
-`gem.read_parquet_table()` instead.
-:::
-
 ::: warning Exit codes
 The `batch` command exits with code `0` even when some replays fail. It prints a summary
 table of failed replays to stderr, so check the output before treating the batch as
 complete.
 :::
 
-## `reports` (removed)
+::: details Removed CLI commands and options (v0.10–v0.14)
+- **`batch --format dataframe`** (removed in v0.10.0): held every parsed match and
+  every table in memory before writing. Use the default Parquet layout with
+  `gem.read_parquet_table()` instead.
+- **`python -m gem reports`** (removed in v0.14.0): removed with the HTML report. Its
+  views moved to [Recipes](../cookbook/questions.md); see
+  [Match Reports](../reports/index.md) for the mapping.
+:::
 
-`python -m gem reports` was removed in gem 0.14 with the HTML report, and now exits
-with a message pointing to the [Recipes](../cookbook/questions.md). See
-[Match Reports](../reports/index.md) for where each report view went.
-
-## Python API equivalents
-
-```python
-import gem
-
-match = gem.parse("my_replay.dem")
-
-json_str = gem.parse_to_json("my_replay.dem", indent=2)
-
-gem.parse_to_parquet("my_replay.dem", output_dir="./out")
-
-results = gem.parse_many("replays/", workers=4)
-
-gem.parse_many_to_parquet("replays/", output_dir="./out", workers=4)
-combat = gem.read_parquet_table("./out", "combat_log")
-```
-
-See the [API Reference](../reference/index.md) for full parameter documentation.
+See the [API Reference](../reference/index.md) for full Python parameter documentation.

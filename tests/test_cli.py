@@ -45,15 +45,35 @@ class TestCli:
     def test_json_format_prints_to_stdout_without_output(self, monkeypatch, capsys):
         import gem.cli as cli
 
+        called: dict[str, object] = {}
+
+        def _fake_parse_to_json(
+            path,
+            *,
+            analyze=False,
+            include_combat_log=True,
+            include_entity_visibility=True,
+            indent=None,
+        ):
+            called["analyze"] = analyze
+            called["include_combat_log"] = include_combat_log
+            called["include_entity_visibility"] = include_entity_visibility
+            called["indent"] = indent
+            return '{"match_id": 321}'
+
         monkeypatch.setattr("sys.argv", ["gem", "fake.dem", "--format", "json"])
-        monkeypatch.setattr(
-            cli, "parse_to_json", lambda path, analyze=False, indent=2: '{"match_id": 321}'
-        )
+        monkeypatch.setattr(cli, "parse_to_json", _fake_parse_to_json)
 
         main()
 
         out = capsys.readouterr().out
         assert '{"match_id": 321}' in out
+        assert called == {
+            "analyze": False,
+            "include_combat_log": True,
+            "include_entity_visibility": True,
+            "indent": None,
+        }
 
     def test_json_format_writes_to_file_when_output_given(self, monkeypatch, tmp_path):
         import gem.cli as cli
@@ -64,7 +84,9 @@ class TestCli:
             ["gem", "fake.dem", "--format", "json", "--output", str(out_file)],
         )
         monkeypatch.setattr(
-            cli, "parse_to_json", lambda path, analyze=False, indent=2: '{"match_id": 321}'
+            cli,
+            "parse_to_json",
+            lambda path, **kwargs: '{"match_id": 321}',
         )
 
         main()
@@ -72,13 +94,124 @@ class TestCli:
         assert out_file.exists()
         assert out_file.read_text(encoding="utf-8") == '{"match_id": 321}'
 
+    @pytest.mark.parametrize("indent", [0, 2])
+    def test_json_indent_flag_forwards_value(self, monkeypatch, capsys, indent):
+        import gem.cli as cli
+
+        called: dict[str, object] = {}
+
+        def _fake_parse_to_json(path, **kwargs):
+            called.update(kwargs)
+            return '{\n  "match_id": 321\n}'
+
+        monkeypatch.setattr(
+            "sys.argv", ["gem", "fake.dem", "--format", "json", "--indent", str(indent)]
+        )
+        monkeypatch.setattr(cli, "parse_to_json", _fake_parse_to_json)
+
+        main()
+
+        assert called["indent"] == indent
+        assert '"match_id": 321' in capsys.readouterr().out
+
+    def test_json_stream_exclusion_flags_forward_to_parse_to_json(self, monkeypatch, capsys):
+        import gem.cli as cli
+
+        called: dict[str, object] = {}
+
+        def _fake_parse_to_json(path, **kwargs):
+            called.update(kwargs)
+            return '{"match_id": 321}'
+
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "gem",
+                "fake.dem",
+                "--format",
+                "json",
+                "--no-combat-log",
+                "--no-entity-visibility",
+            ],
+        )
+        monkeypatch.setattr(cli, "parse_to_json", _fake_parse_to_json)
+
+        main()
+
+        assert called["include_combat_log"] is False
+        assert called["include_entity_visibility"] is False
+        assert '{"match_id": 321}' in capsys.readouterr().out
+
+    @pytest.mark.parametrize("flag", ["--no-combat-log", "--no-entity-visibility"])
+    def test_json_stream_flags_require_json_format(self, monkeypatch, capsys, flag):
+        monkeypatch.setattr("sys.argv", ["gem", "fake.dem", flag])
+
+        with pytest.raises(SystemExit) as exc:
+            main()
+
+        assert exc.value.code == 2
+        assert f"{flag} requires --format json" in capsys.readouterr().err
+
+    def test_indent_flag_requires_json_format(self, monkeypatch, capsys):
+        monkeypatch.setattr("sys.argv", ["gem", "fake.dem", "--indent", "2"])
+
+        with pytest.raises(SystemExit) as exc:
+            main()
+
+        assert exc.value.code == 2
+        assert "--indent requires --format json" in capsys.readouterr().err
+
+    def test_indent_flag_rejects_negative_value(self, monkeypatch, capsys):
+        monkeypatch.setattr("sys.argv", ["gem", "fake.dem", "--format", "json", "--indent", "-1"])
+
+        with pytest.raises(SystemExit) as exc:
+            main()
+
+        assert exc.value.code == 2
+        assert "--indent must be a non-negative integer" in capsys.readouterr().err
+
+    def test_invalid_flags_skip_banner_and_progress(self, monkeypatch, capsys, tmp_path):
+        import gem.cli as cli
+
+        started = False
+
+        def _fail_progress(*args, **kwargs):
+            nonlocal started
+            started = True
+            raise AssertionError("Progress should not start on invalid CLI flags")
+
+        monkeypatch.setattr(cli, "Progress", _fail_progress)
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "gem",
+                "fake.dem",
+                "--format",
+                "json",
+                "--output",
+                str(tmp_path / "out.json"),
+                "--indent",
+                "-1",
+                "--progress",
+            ],
+        )
+
+        with pytest.raises(SystemExit) as exc:
+            main()
+
+        assert exc.value.code == 2
+        captured = capsys.readouterr()
+        assert not started
+        assert "██████" not in captured.out
+        assert "--indent must be a non-negative integer" in captured.err
+
     def test_json_analysis_flag_reaches_parse_to_json(self, monkeypatch, capsys):
         import gem.cli as cli
 
         called: dict[str, object] = {}
 
-        def _fake_parse_to_json(path, *, analyze, indent):
-            called["analyze"] = analyze
+        def _fake_parse_to_json(path, **kwargs):
+            called.update(kwargs)
             return '{"match_id": 321, "analysis": {}}'
 
         monkeypatch.setattr("sys.argv", ["gem", "fake.dem", "--format", "json", "--analysis"])
@@ -86,7 +219,12 @@ class TestCli:
 
         main()
 
-        assert called["analyze"] is True
+        assert called == {
+            "analyze": True,
+            "include_combat_log": True,
+            "include_entity_visibility": True,
+            "indent": None,
+        }
         assert '"analysis"' in capsys.readouterr().out
 
     def test_analysis_flag_requires_json_format(self, monkeypatch, capsys):
@@ -112,12 +250,13 @@ class TestCli:
         import gem.cli as cli
 
         out_dir = tmp_path / "pq"
-        called: dict[str, Path | str] = {}
+        called: dict[str, object] = {}
 
-        def _fake_parse_to_parquet(path, output_dir, *, include):
+        def _fake_parse_to_parquet(path, output_dir, *, include, tables=None):
             called["path"] = path
             called["output_dir"] = output_dir
             called["include"] = include
+            called["tables"] = tables
             return [Path(output_dir) / "player_summary.parquet"]
 
         monkeypatch.setattr(
@@ -131,6 +270,10 @@ class TestCli:
                 str(out_dir),
                 "--include",
                 "analysis",
+                "--tables",
+                "player_summary,match",
+                "--tables",
+                "wards",
             ],
         )
         monkeypatch.setattr(cli, "parse_to_parquet", _fake_parse_to_parquet)
@@ -138,10 +281,40 @@ class TestCli:
         main()
 
         assert called["path"] == "fake.dem"
-        assert Path(called["output_dir"]) == out_dir
+        assert Path(str(called["output_dir"])) == out_dir
         assert called["include"] == ["analysis"]
+        assert called["tables"] == ["match", "player_summary", "wards"]
         out = capsys.readouterr().out
         assert "Wrote 1 parquet file(s)" in out
+
+    def test_tables_flag_requires_parquet_format(self, monkeypatch, capsys):
+        monkeypatch.setattr("sys.argv", ["gem", "fake.dem", "--tables", "match"])
+
+        with pytest.raises(SystemExit) as exc:
+            main()
+
+        assert exc.value.code == 2
+        assert "--tables requires --format parquet" in capsys.readouterr().err
+
+    @pytest.mark.parametrize(
+        "argv_tail",
+        [
+            ["fake.dem", "--format", "parquet", "--output", "out", "--tables", "no_such_table"],
+            ["fake.dem", "--format", "parquet", "--output", "out", "--tables", "match[/]"],
+            ["fake.dem", "--format", "parquet", "--output", "out", "--tables", "match,"],
+            ["batch", "replays", "--output", "out", "--tables", "no_such_table"],
+        ],
+    )
+    def test_tables_flag_rejects_invalid_names_before_banner(self, monkeypatch, capsys, argv_tail):
+        monkeypatch.setattr("sys.argv", ["gem", *argv_tail])
+
+        with pytest.raises(SystemExit) as exc:
+            main()
+
+        assert exc.value.code == 2
+        captured = capsys.readouterr()
+        assert "██████" not in captured.out
+        assert "Error:" in captured.err
 
     def test_batch_forwards_groups_and_workers(self, monkeypatch, tmp_path, capsys):
         import gem.replays.batch as batch
@@ -151,6 +324,7 @@ class TestCli:
         def _fake_parse_many_to_parquet(source, output_dir, **kwargs):
             called["source"] = source
             called["include"] = kwargs["include"]
+            called["tables"] = kwargs["tables"]
             called["workers"] = kwargs["workers"]
             return [Path(output_dir) / "a" / "combat_log.parquet"]
 
@@ -169,6 +343,8 @@ class TestCli:
                 "analysis",
                 "--include",
                 "opendota",
+                "--tables",
+                "match,player_summary",
             ],
         )
 
@@ -176,6 +352,7 @@ class TestCli:
 
         assert called["source"] == tmp_path
         assert called["include"] == ["analysis", "opendota"]
+        assert called["tables"] == ["match", "player_summary"]
         assert called["workers"] == 2
         assert "Wrote 1 parquet file(s)" in capsys.readouterr().out
 
@@ -260,9 +437,7 @@ class TestCli:
         import gem.cli as cli
 
         monkeypatch.setattr("sys.argv", ["gem", "fake.dem", "--format", "json", "--timings"])
-        monkeypatch.setattr(
-            cli, "parse_to_json", lambda path, analyze=False, indent=2: '{"match_id": 321}'
-        )
+        monkeypatch.setattr(cli, "parse_to_json", lambda path, **kwargs: '{"match_id": 321}')
 
         main()
 

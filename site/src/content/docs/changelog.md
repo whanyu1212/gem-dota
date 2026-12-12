@@ -8,6 +8,60 @@ This page is a curated narrative summary of the parser, validation, and site cha
 
 It is intentionally short-range. The full per-release SemVer history lives in the canonical [CHANGELOG.md](https://github.com/whanyu1212/gem-dota/blob/main/CHANGELOG.md).
 
+## December 2026 — Draft fixes, All Pick drafts, and docs & recipe polish (v0.18.1)
+
+A targeted correctness and documentation release (#407–#413) covering draft
+extraction, a public lane-lookup helper, new cookbook recipes, and a full
+editorial polish pass across the docs site:
+
+- **Captains Mode team attribution & All Pick draft support** (#410): fixes
+  `DraftEvent.team` in Captains Mode / Captains Draft across both Rust
+  (`DraftCollector`) and Python (`DraftExtractor`) by deriving team from
+  team-partitioned `CDOTAGamerulesProxy` slots rather than `m_iActiveTeam`,
+  adds All Pick / Ranked All Draft support (global bans with `team=0` and
+  revealed picks from `CDOTA_PlayerResource`), and returns `0` from
+  `resolve_pick_team()` for unattributed global bans.
+- **Public `lane_for_world()` helper** (#408): exposes
+  `gem.extractors.lane.lane_for_world(x, y)` so callers can map world
+  coordinates directly to OpenDota lane IDs without importing private
+  `gem.extractors._cells`.
+- **New cookbook recipes & docs site polish** (#407–#409, #411–#413): adds
+  [Buybacks and Diebacks](./cookbook/buybacks.md),
+  [Draft Order & Lane Conversion](./cookbook/draft.md), and
+  [Power-Spike Items & Neutrals](./cookbook/power-spikes.md); updates map
+  annotations to patch 7.42; and standardizes the Editorial hub layouts and
+  stale API/proto references across Home, Guide, Recipes, Reference, Internals,
+  and Experimental.
+
+See [Draft Reference](./reference/extractors/draft.md), [Recipes](./cookbook/questions.md),
+and [Lanes Reference](./reference/extractors/lane.md).
+
+## December 2026 — Selective export, faster JSON, and API cleanup (v0.18.0)
+
+Three focused export and serialization passes (#403–#405) trim DataFrame,
+Parquet, and JSON overhead and retire deprecated or redundant APIs:
+
+- **Selective DataFrame & Parquet export** (#404): pass `tables=` to
+  `build_dataframes()`, `parse_to_dataframe()`, `to_parquet()`,
+  `parse_to_parquet()`, or `parse_many_to_parquet()` (or `--tables` on the CLI)
+  to skip unselected raw streams (`combat_log`, `entity_visibility`) and
+  analysis builders before extraction, cutting Parquet export time by ~60–87%.
+- **Faster, smaller write-only JSON** (#403, #405): direct dict builders and
+  cached field specs speed up `to_dict()` (~10×) and `to_json()` (~4.8×);
+  `include_combat_log=False` and `include_entity_visibility=False` (CLI
+  `--no-combat-log` / `--no-entity-visibility`) cut JSON payloads by ~90–95%;
+  internal `ParsedPlayer._ability_snapshots` is no longer serialized; and
+  `python -m gem parse --format json` now defaults to compact JSON (`--indent N`
+  to pretty-print).
+- **Removed APIs** (#403, #405): `gem.parse_many_to_dataframe()` (deprecated
+  since v0.10.0) and `gem.load_json()` / `gem.from_dict()` have been removed.
+  Use `gem.parse_many_to_parquet()` + `gem.read_parquet_table()` for batch
+  tabular output and `gem.parse()` directly on `.dem` files for `ParsedMatch`
+  objects.
+
+See [JSON Output](./guides/10_json_output.md), [CLI Reference](./guides/09_cli.md),
+and [DataFrames Reference](./reference/dataframes.md).
+
 ## December 2026 — Core decode & FieldState optimizations (v0.17.1)
 
 Four `gem-core` Rust engine optimization passes (#396–#399) tighten the inner

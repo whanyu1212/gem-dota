@@ -9,13 +9,14 @@ gem exposes two fight views:
 - `match.opendota_teamfights` - OpenDota's teamfights exactly: temporal windows with
   OpenDota's 3+ death filter already applied.
 
-Use `match.fights` for exploratory analysis and report UI. Use
+Use `match.fights` for exploratory analysis and custom visualizations. Use
 `match.opendota_teamfights` when you want OpenDota-shaped output.
 
+::: details Renamed from teamfights (v0.11–v0.13)
 `match.fights` was called `match.teamfights` in gem 0.10 and earlier. gem 0.11
 renamed it and gem 0.13 removed the old names (`match.teamfights`, `Teamfight`,
-`teamfight_at_tick`, the `teamfights` DataFrame table, …). JSON files written
-with the old `teamfights` key still load.
+`teamfight_at_tick`, and the `teamfights` DataFrame table).
+:::
 
 ## Gem fights
 
@@ -26,18 +27,6 @@ Gem detects a fight by:
 3. Merging windows that share deaths or continuing combat.
 4. Splitting simultaneous skirmishes more than 3,000 world units apart when position
    data is available.
-
-No minimum is applied, so most fights have one or two deaths. Keep the ones you
-consider teamfights:
-
-```python
-teamfights = [
-    fight
-    for fight in match.fights
-    if fight.deaths >= 3
-    and sum(gem.is_active_fight_participant(p) for p in fight.players) >= 6
-]
-```
 
 ```python
 import gem
@@ -53,6 +42,18 @@ for fight in match.fights:
         f"winner: {fight.winner}, "
         f"kills {fight.radiant_kills}-{fight.dire_kills}"
     )
+```
+
+No minimum is applied, so most fights have one or two deaths. Filter to the ones you
+consider teamfights:
+
+```python
+teamfights = [
+    fight
+    for fight in match.fights
+    if fight.deaths >= 3
+    and sum(gem.is_active_fight_participant(p) for p in fight.players) >= 6
+]
 ```
 
 ### Fight fields
@@ -74,8 +75,8 @@ fight.players          # list[FightPlayer], one per slot
 ### Regrouping fights
 
 Filtering can only drop fights; it cannot merge two fights the default grouping split.
-`gem.find_fights` regroups a parsed (or `gem.load_json`-loaded) match with your own
-window and radius, without parsing the replay again:
+`gem.find_fights` regroups a parsed match with your own window and radius, without
+parsing the replay again:
 
 ```python
 # Group by time only, as OpenDota does: simultaneous fights anywhere become one.
@@ -143,7 +144,7 @@ distance from the fresh-position centroid. Opposing-team visibility is the
 authoritative canonical-hero state and is never replaced by a geometric guess.
 
 See [Fight Positioning](../experimental/fight-positioning.md) for the
-moment definitions, geometry formulas, smoke/reveal boundaries, and report UI.
+moment definitions, geometry formulas, and smoke/reveal boundaries.
 
 ## Linking smoke operations to fights
 

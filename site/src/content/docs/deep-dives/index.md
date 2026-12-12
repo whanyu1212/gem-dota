@@ -1,25 +1,88 @@
 # Parser Internals
 
-This page is a maintainer-oriented map of how gem turns Source 2 replay bytes into
-`ParsedMatch`. It avoids private-method inventories; use the API reference and source links
-when you need exact function signatures.
+A maintainer-oriented map of how gem turns Source 2 `.dem` bytes into
+`ParsedMatch`, covering entity decoding, protobuf wire formats, replay edge
+cases, and performance benchmarks.
 
-If you are new to the binary format, start with
-[Bits & Bytes Primer](../cookbook/bits-and-bytes-primer.md) and
-[How Proto Parsing Works](../cookbook/proto-parsing-pipeline.md).
+## How entities are decoded
 
-For benchmark methodology, completed optimization work, and remaining hot paths,
-see [Parser Performance](parser-performance.md). The
-[Rust Kernel Plan](rust-kernel-plan.md) records the native engine's design
-and how the original proposal evolved.
+Follow one entity update from raw bits to typed values, plus the string tables
+they depend on:
 
-To follow an entity update from raw bits to Python values, read the
-"How Entities Are Decoded" series, starting with
-[Part 1: The Schema](entity-schema.md), then [Part 2: Field Paths](entity-field-paths.md),
-[Part 3: Field Decoders](entity-field-decoders.md),
-[Part 4: Field State](entity-field-state.md), and
-[Part 5: Entity Lifecycle](entity-lifecycle.md). [String Tables](string-tables.md)
-covers the name tables and entity baselines those parts rely on.
+<div class="guide-grid">
+  <a class="guide-card" href="/deep-dives/entity-schema">
+    <span class="guide-card-kicker">Part 1</span>
+    <span class="guide-card-title">The Schema</span>
+    <span class="guide-card-desc">How <code>DEM_SendTables</code> builds the serializer and field tree for every networked class.</span>
+  </a>
+  <a class="guide-card" href="/deep-dives/entity-field-paths">
+    <span class="guide-card-kicker">Part 2</span>
+    <span class="guide-card-title">Field Paths</span>
+    <span class="guide-card-desc">Huffman-coded path operations that name which fields changed in a delta update.</span>
+  </a>
+  <a class="guide-card" href="/deep-dives/entity-field-decoders">
+    <span class="guide-card-kicker">Part 3</span>
+    <span class="guide-card-title">Field Decoders</span>
+    <span class="guide-card-desc">Type-dispatched decoders for varints, quantized floats, coordinates, and handles.</span>
+  </a>
+  <a class="guide-card" href="/deep-dives/entity-field-state">
+    <span class="guide-card-kicker">Part 4</span>
+    <span class="guide-card-title">Field State</span>
+    <span class="guide-card-desc">How <code>read_fields()</code> writes decoded values into the nested <code>FieldState</code> tree.</span>
+  </a>
+  <a class="guide-card" href="/deep-dives/entity-lifecycle">
+    <span class="guide-card-kicker">Part 5</span>
+    <span class="guide-card-title">Entity Lifecycle</span>
+    <span class="guide-card-desc">Create, update, PVS enter/leave, and delete transitions in <code>EntityManager</code>.</span>
+  </a>
+  <a class="guide-card" href="/deep-dives/string-tables">
+    <span class="guide-card-kicker">Shared state</span>
+    <span class="guide-card-title">String Tables</span>
+    <span class="guide-card-desc">Key-history compression, <code>instancebaseline</code> defaults, and <code>CombatLogNames</code>.</span>
+  </a>
+</div>
+
+## Protobuf & wire format
+
+<div class="guide-grid">
+  <a class="guide-card" href="/cookbook/bits-and-bytes-primer">
+    <span class="guide-card-title">Bits &amp; Bytes Primer</span>
+    <span class="guide-card-desc">LSB-first bits, varints, masks, and quantized floats explained from real replay bytes.</span>
+  </a>
+  <a class="guide-card" href="/cookbook/proto-parsing-pipeline">
+    <span class="guide-card-title">How Proto Parsing Works</span>
+    <span class="guide-card-desc">Outer <code>CDemo*</code> envelopes, inner packet framing, and where entity bitstreams begin.</span>
+  </a>
+  <a class="guide-card" href="/cookbook/proto-files">
+    <span class="guide-card-title">The Proto Files gem Uses</span>
+    <span class="guide-card-desc">All 84 Valve <code>.proto</code> files mapped, with details on the 9 files gem decodes.</span>
+  </a>
+  <a class="guide-card" href="/cookbook/proto-fields/">
+    <span class="guide-card-title">Proto Field Atlas</span>
+    <span class="guide-card-desc">Generated field-by-field reference of every message and enum in Valve's snapshot.</span>
+  </a>
+</div>
+
+## Edge cases, performance & Rust engine
+
+<div class="guide-grid">
+  <a class="guide-card" href="/deep-dives/replay-edge-cases">
+    <span class="guide-card-title">Replay Edge Cases</span>
+    <span class="guide-card-desc">Duplicate hero entities, truncation, build drift, and inference limits.</span>
+  </a>
+  <a class="guide-card" href="/deep-dives/parser-performance">
+    <span class="guide-card-title">Parser Performance</span>
+    <span class="guide-card-desc">Cross-parser GCE corpus benchmarks, throughput progression, and memory measurements.</span>
+  </a>
+  <a class="guide-card" href="/benchmarks/2026-12-06-rust-cutover/">
+    <span class="guide-card-title">Rust Cutover Benchmark</span>
+    <span class="guide-card-desc">Before-and-after measurements from moving decoding and assembly into <code>gem-core</code>.</span>
+  </a>
+  <a class="guide-card" href="/deep-dives/rust-kernel-plan">
+    <span class="guide-card-title">Rust Kernel Plan</span>
+    <span class="guide-card-desc">Design record of the native engine architecture and how the original proposal evolved.</span>
+  </a>
+</div>
 
 ## Pipeline
 
@@ -72,27 +135,6 @@ Important parser state includes:
   and `on_game_end`
 
 For custom callback usage, see [Writing Custom Extractors](../guides/07_custom_extractors.md).
-
-## Extractor Flow
-
-The high-level `gem.parse()` helper delegates ingestion and post-parse assembly
-to `gem-core` and materializes `ParsedMatch` via PyO3, matching the Python
-`ReplayParser` + `build_parsed_match(...)` reference pipeline.
-
-Built-in extraction covers:
-
-- player snapshots, inventories, abilities, positions, and scoreboard values
-- OpenDota-aligned interval data for gold and XP advantage curves
-- towers, barracks, Roshan, Tormentor, Shrine of Wisdom, Aegis, and courier deaths
-- ward placement, expiry, and kill attribution
-- courier state snapshots
-- draft picks and bans
-- smoke events, evidence-preserving vision modifier lifecycles, neutral item finds, and chat
-- native fight windows plus OpenDota-compatible teamfight windows
-
-The public output shape is documented in [Full Match Data](../guides/04_match_data.md),
-[Time-Series and DataFrames](../guides/05_timeseries.md), and the
-[Models reference](../reference/models.md).
 
 ## Stability Notes
 

@@ -3,8 +3,7 @@
 This page records the reproducible validation behind the Roshan records. The
 corpus asserts attribution, Aegis lifecycle, window boundaries, fight
 association and missing-data state, and never declares a Roshan strategically
-“good” or “bad.” gem 0.12's tags and territory windows, and their observations
-on this page, were removed in 0.13.
+“good” or “bad.”
 
 ## Reproduce the corpus
 

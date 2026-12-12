@@ -99,6 +99,10 @@ def roshan_next_fight(match: gem.ParsedMatch) -> pd.DataFrame:
 
 def main(paths: list[str]) -> None:
     """Print the table for each replay, then the rate across all of them."""
+    if not paths:
+        raise SystemExit(
+            "Usage: python examples/cookbook/roshan_next_fight.py replay.dem [more.dem ...]"
+        )
     if len(paths) == 1:
         matches = [gem.parse(paths[0])]
     else:

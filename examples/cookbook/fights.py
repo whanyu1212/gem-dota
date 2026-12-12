@@ -133,6 +133,8 @@ def next_objective_summary(table: pd.DataFrame) -> dict[str, int]:
 
 def main(paths: list[str]) -> None:
     """Print each replay's fights, then how often the side with more kills got what fell next."""
+    if not paths:
+        raise SystemExit("Usage: python examples/cookbook/fights.py replay.dem [more.dem ...]")
     if len(paths) == 1:
         matches = [gem.parse(paths[0])]
     else:

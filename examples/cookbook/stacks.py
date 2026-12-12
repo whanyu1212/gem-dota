@@ -264,6 +264,8 @@ def player_table(
 
 def main(paths: list[str]) -> None:
     """Print each replay's stacks, who cleared them and each player's numbers, then the totals."""
+    if not paths:
+        raise SystemExit("Usage: python examples/cookbook/stacks.py replay.dem [more.dem ...]")
     if len(paths) == 1:
         matches = [gem.parse(paths[0])]
     else:

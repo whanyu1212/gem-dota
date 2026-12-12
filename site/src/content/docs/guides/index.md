@@ -1,39 +1,89 @@
 # Guides
 
-Practical guides for using gem's public Python API, CLI, and lower-level parser hooks.
-Each guide assumes gem is installed and you have a decompressed Dota 2 `.dem` replay.
+Practical guides for parsing Dota 2 Source 2 `.dem` replays with gem's Python API, CLI,
+and lower-level parser hooks.
 
-You can download replays from [OpenDota](https://www.opendota.com) or from the Dota 2
-client under **Watch -> Recent Games**.
+If you do not have a replay file yet, fetch one by match ID with
+`gem.fetch_replay(match_id, "replays/")`, download one from
+[OpenDota](https://www.opendota.com), or use replays saved by the Dota 2 client under
+**Watch → Recent Games**.
 
-## Start here
+## Getting started
 
-| Guide | Use it when you want to |
-|---|---|
-| [Quickstart](01_quickstart.md) | Install gem, parse one replay, and export data |
-| [Full Match Data](04_match_data.md) | Understand the `ParsedMatch` and `ParsedPlayer` fields |
-| [Time-Series & DataFrames](05_timeseries.md) | Work with pandas tables, positions, and advantage curves |
+<div class="guide-grid">
+  <a class="guide-card" href="/guides/01_quickstart">
+    <span class="guide-card-title">Quickstart</span>
+    <span class="guide-card-desc">Install gem, fetch and parse a replay, and export to DataFrames, JSON, or Parquet.</span>
+  </a>
+  <a class="guide-card" href="/guides/04_match_data">
+    <span class="guide-card-title">Full Match Data</span>
+    <span class="guide-card-desc">Walk through <code>ParsedMatch</code>, <code>ParsedPlayer</code>, objectives, wards, runes, and visibility.</span>
+  </a>
+  <a class="guide-card" href="/guides/05_timeseries">
+    <span class="guide-card-title">Time Series and DataFrames</span>
+    <span class="guide-card-desc">Work with flat pandas tables, advantage curves, hero vitals, and multi-replay Parquet.</span>
+  </a>
+</div>
 
-## Analyze replay events
+## Analyzing matches
 
-| Guide | Use it when you want to |
-|---|---|
-| [Combat Log](03_combat_log.md) | Filter damage, healing, kills, item uses, and modifiers |
-| [Fight Detection](06_fights.md) | Use Gem and OpenDota-compatible fight windows |
-| [Laning Analysis](08_laning.md) | Read lane roles, lane efficiency, and 10-minute advantages |
-| [Entity State](02_entity_state.md) | Subscribe to raw entity lifecycle and field updates |
+<div class="guide-grid">
+  <a class="guide-card" href="/guides/03_combat_log">
+    <span class="guide-card-title">Combat Log</span>
+    <span class="guide-card-desc">Filter damage, kills, summon attribution, healing, abilities, wards, and buybacks.</span>
+  </a>
+  <a class="guide-card" href="/guides/06_fights">
+    <span class="guide-card-title">Fight Detection</span>
+    <span class="guide-card-desc">Use gem's spatial fight windows, regroup with <code>find_fights()</code>, or read OpenDota teamfights.</span>
+  </a>
+  <a class="guide-card" href="/guides/08_laning">
+    <span class="guide-card-title">Laning Analysis</span>
+    <span class="guide-card-desc">Read lane assignments, roaming flags, 10-minute efficiency, and lane gold/XP advantages.</span>
+  </a>
+  <a class="guide-card" href="/experimental/map-annotations">
+    <span class="guide-card-title">Map Regions and Camps</span>
+    <span class="guide-card-desc">Map coordinates to regions with <code>gem.region_of()</code> and inspect the neutral camp catalog.</span>
+  </a>
+</div>
 
-## Export and extend
+## CLI and export
 
-| Guide | Use it when you want to |
-|---|---|
-| [CLI Reference](09_cli.md) | Run `parse` and `batch` commands for summaries, JSON, and Parquet |
-| [JSON Output Shape](10_json_output.md) | Understand the nested JSON structure returned by `to_json()` |
-| [Custom Extractors](07_custom_extractors.md) | Register parser callbacks and collect custom outputs |
+<div class="guide-grid">
+  <a class="guide-card" href="/guides/09_cli">
+    <span class="guide-card-title">CLI Reference</span>
+    <span class="guide-card-desc">Run <code>parse</code> and parallel <code>batch</code> commands for summaries, JSON, and Parquet.</span>
+  </a>
+  <a class="guide-card" href="/guides/10_json_output">
+    <span class="guide-card-title">JSON Output Shape</span>
+    <span class="guide-card-desc">Inspect the versioned write-only JSON layout, slim stream flags, and embedded analysis.</span>
+  </a>
+</div>
 
-## Internals
+## Extending the parser
 
-Parser internals live in dedicated pages:
+<div class="guide-grid">
+  <a class="guide-card" href="/architecture">
+    <span class="guide-card-title">Architecture</span>
+    <span class="guide-card-desc">See how the Rust decoding core, PyO3 bridge, and Python export layers fit together.</span>
+  </a>
+  <a class="guide-card" href="/guides/02_entity_state">
+    <span class="guide-card-title">Entity State</span>
+    <span class="guide-card-desc">Subscribe to raw entity lifecycle events and read typed schema fields via <code>ReplayParser</code>.</span>
+  </a>
+  <a class="guide-card" href="/guides/07_custom_extractors">
+    <span class="guide-card-title">Custom Extractors</span>
+    <span class="guide-card-desc">Attach custom Python callbacks when you need entity fields or events beyond <code>ParsedMatch</code>.</span>
+  </a>
+</div>
 
-1. [Bits & Bytes Primer](../cookbook/bits-and-bytes-primer.md)
-2. [Parser Internals](../deep-dives/index.md)
+## Experimental analyses
+
+Post-parse analyses that join multiple replay facts — farming routes, Roshan
+conversions, smoke operations, fight positioning and timelines, and vision evidence —
+live in [Experimental Features](../experimental/index.md).
+
+## Going further
+
+- **Interactive examples:** [Recipes](../cookbook/questions.md) answer concrete match questions with interactive figures and tested pandas scripts.
+- **API signatures:** [Reference](../reference/index.md) documents every public function, dataclass, and module.
+- **How decoding works:** [Parser Internals](../deep-dives/index.md) and the [Bits & Bytes Primer](../cookbook/bits-and-bytes-primer.md) cover Source 2 binary formats and protobufs.

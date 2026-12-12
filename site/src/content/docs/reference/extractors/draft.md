@@ -20,9 +20,9 @@ Source: [src/gem/extractors/draft.py](https://github.com/whanyu1212/gem-dota/blo
 def resolve_pick_team(event: DraftEvent, players: list[ParsedPlayer]) -> int
 ```
 
-Resolve the team (2=Radiant, 3=Dire) for a draft event.
+Resolve the team (2=Radiant, 3=Dire, or 0=unattributed) for a draft event.
 
-Source: [src/gem/extractors/draft.py:100](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/extractors/draft.py#L100)
+Source: [src/gem/extractors/draft.py:125](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/extractors/draft.py#L125)
 
 ### Top-level classes
 
@@ -34,7 +34,7 @@ class DraftEvent
 
 A single hero ban or pick in the draft.
 
-Source: [src/gem/extractors/draft.py:80](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/extractors/draft.py#L80)
+Source: [src/gem/extractors/draft.py:103](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/extractors/draft.py#L103)
 
 #### Dataclass fields
 
@@ -53,9 +53,9 @@ Source: [src/gem/extractors/draft.py:80](https://github.com/whanyu1212/gem-dota/
 class DraftExtractor
 ```
 
-Detects hero picks and bans by polling ``CDOTAGamerulesProxy``.
+Detects hero picks and bans from ``CDOTAGamerulesProxy`` and ``CDOTA_PlayerResource``.
 
-Source: [src/gem/extractors/draft.py:142](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/extractors/draft.py#L142)
+Source: [src/gem/extractors/draft.py:164](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/extractors/draft.py#L164)
 
 #### Methods
 
@@ -65,7 +65,7 @@ Signature: `def DraftExtractor.attach(self, parser: ReplayParser) -> None`
 
 Register callbacks with the parser.
 
-Source: [src/gem/extractors/draft.py:180](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/extractors/draft.py#L180)
+Source: [src/gem/extractors/draft.py:208](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/extractors/draft.py#L208)
 
 ##### `finalize`
 
@@ -73,4 +73,4 @@ Signature: `def DraftExtractor.finalize(self) -> None`
 
 Re-resolve all hero names using the fully-populated live map.
 
-Source: [src/gem/extractors/draft.py:293](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/extractors/draft.py#L293)
+Source: [src/gem/extractors/draft.py:390](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/extractors/draft.py#L390)

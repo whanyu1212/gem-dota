@@ -111,15 +111,33 @@ def test_parquet_matches_single_export(native_batch, tmp_path):
         pd.testing.assert_frame_equal(pd.read_parquet(actual), pd.read_parquet(reference))
 
 
-def test_dataframe_skips_failed_replays(native_batch, tmp_path):
-    replay = tmp_path / "partial.dem"
-    replay.write_bytes(b"bad replay")
-    with pytest.warns(DeprecationWarning, match="parse_many_to_parquet"):
-        tables = gem.parse_many_to_dataframe(
-            [replay, tmp_path / "missing.dem"], workers=2, progress=False
-        )
+def test_parquet_subprocess_workers_respect_tables(native_batch, tmp_path):
+    pytest.importorskip("pyarrow")
+    selected = ["match", "player_summary", "player_gold_ledger"]
+    first = tmp_path / "one.dem"
+    second = tmp_path / "two.dem"
+    raw = _TRUNCATED.read_bytes()
+    first.write_bytes(raw)
+    second.write_bytes(raw)
 
-    assert tables["match"]["match_path"].tolist() == [str(replay)]
+    expected = gem.to_parquet(gem.parse(_TRUNCATED), tmp_path / "expected", tables=selected)
+    written = gem.parse_many_to_parquet(
+        [first, second],
+        tmp_path / "batch",
+        workers=2,
+        progress=False,
+        tables=selected,
+    )
+
+    assert len(written) == 2 * len(selected)
+    for stem in ("one", "two"):
+        files = sorted((tmp_path / "batch" / stem).glob("*.parquet"))
+        assert sorted(p.stem for p in files) == sorted(selected)
+        for ref in expected:
+            pd.testing.assert_frame_equal(
+                pd.read_parquet(tmp_path / "batch" / stem / ref.name),
+                pd.read_parquet(ref),
+            )
 
 
 @pytest.mark.parametrize("mode", ["stdin", "script"])

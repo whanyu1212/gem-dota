@@ -21,6 +21,7 @@ use crate::collectors::{
 };
 use crate::replay::{ChatMessage, NeutralItemFound, Replay};
 use crate::state::combat_log::CombatLogEntry;
+use crate::world::{StateConfig, StateIndex, StateInputs};
 
 pub use assembly::{
     AssembledBuybackEvent, AssembledCampStack, AssembledGoldLedger, AssembledGoldLedgerSnapshot,
@@ -209,6 +210,7 @@ pub struct AssembledMatch {
     pub entity_visibility_events: Vec<EntityVisibilityEvent>,
     pub fights: Vec<AssembledFight>,
     pub opendota_teamfights: Vec<AssembledOpenDotaTeamfight>,
+    pub state_index: Option<StateIndex>,
 }
 
 /// Execute the full post-parse pipeline in safe Rust, consuming `records` and
@@ -218,6 +220,18 @@ pub fn assemble_match(
     records: MatchCollectorRecords,
     camp_centres: &[(i64, f64, f64)],
     ancients: &HashSet<String>,
+) -> AssembledMatch {
+    assemble_match_with_state(replay, records, camp_centres, ancients, None)
+}
+
+/// Execute the full post-parse pipeline, optionally building a [`StateIndex`]
+/// for point-in-time `match.at()` queries.
+pub fn assemble_match_with_state(
+    replay: &mut Replay,
+    records: MatchCollectorRecords,
+    camp_centres: &[(i64, f64, f64)],
+    ancients: &HashSet<String>,
+    state_config: Option<StateConfig>,
 ) -> AssembledMatch {
     let raw_combat_log = std::mem::take(&mut replay.messages.combat_log);
     let smoke_game_times = std::mem::take(&mut replay.messages.smoke_game_times);
@@ -242,6 +256,22 @@ pub fn assemble_match(
         visibility,
         players: player_records,
     } = records;
+
+    // 0. Build opt-in world-state index before consuming dense/minute snapshots.
+    let state_index = state_config.map(|config| {
+        StateIndex::build(
+            config,
+            replay.clock.clock.clone(),
+            StateInputs {
+                snapshots: &player_records.snapshots,
+                minute_snapshots: &player_records.minute_snapshots,
+                hero_visibility: &visibility.hero_events,
+                wards: &ward_events,
+                runes: &runes,
+                couriers: &courier,
+            },
+        )
+    });
 
     // 1. Build NPC snapshot index for smoke/vision before consuming dense snapshots.
     let npc_index = NpcSnapshotIndex::build(&player_records.snapshots);
@@ -788,5 +818,6 @@ pub fn assemble_match(
         entity_visibility_events: visibility.entity_events,
         fights,
         opendota_teamfights,
+        state_index,
     }
 }

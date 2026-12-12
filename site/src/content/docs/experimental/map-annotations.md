@@ -3,10 +3,10 @@
 gem labels positions with a **region** (`gem.region_of`) and farmed camps with a
 **camp** from its catalog. Farming routes use the camp catalog, and the Roshan
 records use the regions to count forward wards.
-This page shows both on the 7.41 map, and how each was checked against the
+This page shows both on the 7.42 map, and how each was checked against the
 replays.
 
-![gem's map regions and neutral camps on the 7.41 map](/map-annotations.jpg)
+![gem's map regions and neutral camps on the 7.42 map](/map-annotations.jpg)
 
 Every point is placed with the same projection as the recipe figures
 (`gem.catalog.map`), which was fitted to replay landmarks (fountains, ancients, lotus pools, wisdom shrines
@@ -92,9 +92,9 @@ under Radiant.
 ## Regenerating
 
 ```bash
-# The picture on this page (--patch 7.42 draws 7.42's camps on the 7.42 map)
-uv run python scripts/render_camp_zones_overlay.py --regions --width 1800 \
-    --margin 40 --legend-panel 420 --output docs/public/map-annotations.jpg
+# The picture on this page (--patch 7.41 draws 7.41's camps on the 7.41 map)
+uv run python scripts/render_camp_zones_overlay.py --patch 7.42 --regions --width 1800 \
+    --margin 40 --legend-panel 420 --output site/public/map-annotations.jpg
 
 # Re-trace the river from the map image (needs OpenCV)
 uv run --with opencv-python-headless python scripts/trace_river_region.py --check

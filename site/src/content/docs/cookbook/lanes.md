@@ -15,8 +15,8 @@ the laning stage: the deaths, teleports and visits up to 10:00.
 
 - `ParsedPlayer.position_log`: each hero's position once a second, read with
   `gem.position_at_tick`.
-- `lane_for_cell` (`gem.extractors.lane`): OpenDota's grid of which lane a map
-  cell is on.
+- `lane_for_world` (`gem.extractors.lane`): OpenDota's grid of which lane a
+  world position falls in.
 - `ParsedPlayer.net_worth_t_min`, `total_earned_xp_t_min`, `lh_t_min` and
   `dn_t_min`: net worth, XP, last hits and denies at every minute.
 - `ParsedPlayer.gold_ledger`: earned gold by source at every minute, as in
@@ -100,15 +100,16 @@ Over the 27 lanes of the 9 fixture replays:
 
 ## The recipe
 
+::: details Full script — examples/cookbook/lanes.py (286 lines)
 <<< @/examples/cookbook/lanes.py{python}
+:::
 
 ## What this does not say
 
 - **Who won the lane.** The numbers are each side's, at two readings; which of
   them matters is the reader's call.
-- **How the waves were handled.** Pulls, stacks and the lane's equilibrium
-  aren't here: no fixture has a stack in its combat log (HY-150 looks for
-  where the replay records them).
+- **How the waves were handled.** Pulls and lane equilibrium aren't here; camp
+  stacks have their own [Camp Stacks recipe](./stacks).
 - **Where a hero was between seconds.** Positions are once a second, so a
   teleport's landing is placed within a second of it.
 

@@ -10,7 +10,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from gem.results.state import GameState
 
 from gem.combat.log import CombatLogEntry, CombatLogSource
 from gem.extractors.courier import CourierSnapshot
@@ -1041,7 +1044,10 @@ class ParsedPlayer:
     observer_uses: int = 0
     sentry_uses: int = 0
     observers_placed: int = 0
-    _ability_snapshots: list[tuple[int, dict[str, int]]] = field(default_factory=list)
+    _ability_snapshots: list[tuple[int, dict[str, int]]] = field(
+        default_factory=list,
+        metadata={"serialize": False},
+    )
     # Append-only: ParsedPlayer is a public dataclass and supports positional
     # construction, so new fields go last to avoid shifting existing callers.
     game_times_min: list[int] = field(default_factory=list)
@@ -1271,6 +1277,52 @@ class ParsedMatch:
         compare=False,
         metadata={"serialize": False},
     )
+    # Optional Rust-owned world-state index backing match.at(); enabled via
+    # gem.parse(path, state=True | StateConfig(...)).
+    _state_index: Any = field(
+        default=None,
+        init=False,
+        repr=False,
+        compare=False,
+        metadata={"serialize": False},
+    )
+
+    @property
+    def state_layers(self) -> frozenset[str]:
+        """World-state layers indexed for :meth:`at`, or an empty set when disabled."""
+        from gem.results.state import state_index_layers
+
+        return state_index_layers(self._state_index)
+
+    def at(
+        self,
+        timestamp: str | int | float | None = None,
+        *,
+        tick: int | None = None,
+    ) -> GameState:
+        """Reconstruct causal world state at a timestamp, game time, or replay tick.
+
+        Requires parsing with ``state=True`` or ``state=StateConfig(...)``.
+
+        Args:
+            timestamp: Signed ``MM:SS`` / ``MM:SS.frac`` clock string (e.g.
+                ``"24:35"``, ``"-00:30"``) or game seconds relative to the horn.
+                Mutually exclusive with ``tick``.
+            tick: Explicit replay tick (``>= 0``). Mutually exclusive with
+                ``timestamp``.
+
+        Returns:
+            An immutable :class:`~gem.GameState` snapshot containing only
+            observations recorded at or before the resolved tick.
+
+        Raises:
+            RuntimeError: When this match was parsed without ``state`` enabled.
+            ValueError: When arguments are invalid or the clock cannot resolve
+                the requested game time.
+        """
+        from gem.results.state import query_state_index
+
+        return query_state_index(self._state_index, timestamp, tick=tick)
 
     @property
     def duration_seconds(self) -> float:

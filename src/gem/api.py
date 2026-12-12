@@ -17,9 +17,6 @@ Public API
 ``read_parquet_table(output_dir, table)``
     Load one table across every replay written by ``parse_many_to_parquet``.
 
-``parse_many_to_dataframe(source)``
-    Deprecated. Parse multiple replays and concatenate into per-table DataFrames.
-
 ``fetch_replay(match_id, out_dir)``
     Download and decompress a replay from OpenDota in one call.
 
@@ -63,8 +60,8 @@ Public API
 ``analyze(match)``
     Run every default post-parse analysis and return a ``MatchAnalysis``.
 
-``to_json(match, analysis=...)`` / ``load_json(path)`` / ``from_dict(data)``
-    Write versioned JSON (optionally with analysis) and load it back.
+``to_json(match, analysis=...)`` / ``to_dict(match)``
+    Serialize a parsed match (optionally with analysis) to versioned JSON or plain dicts.
 
 ``resolve_pick_team(event, players)``
     Resolve the team (Radiant/Dire) for a draft pick/ban event.
@@ -153,7 +150,6 @@ from gem.extractors.fights import (
 from gem.replays.batch import (
     ParseResult,
     parse_many,
-    parse_many_to_dataframe,
     parse_many_to_parquet,
     read_parquet_table,
 )
@@ -193,12 +189,20 @@ from gem.results.models import (
 )
 from gem.results.serialization import (
     SCHEMA_VERSION,
-    from_dict,
-    load_json,
     to_dict,
     to_json,
 )
-from gem.state.game_clock import GameClock, GamePause
+from gem.results.state import (
+    DEFAULT_STATE_LAYERS,
+    VALID_STATE_LAYERS,
+    CourierState,
+    GameState,
+    HeroState,
+    RuneState,
+    StateConfig,
+    WardState,
+)
+from gem.state.game_clock import GameClock, GamePause, parse_timestamp
 
 try:
     __version__ = _pkg_version("gem-dota")
@@ -209,11 +213,16 @@ if TYPE_CHECKING:
     import pandas as pd
 
 
-def parse(path: str | Path) -> ParsedMatch:
+def parse(path: str | Path, *, state: bool | StateConfig = False) -> ParsedMatch:
     """Parse a Dota 2 replay in Rust and assemble structured match data.
 
     Args:
         path: Path to the ``.dem`` replay file.
+        state: Opt-in point-in-time world-state reconstruction backing
+            :meth:`ParsedMatch.at`. Pass ``True`` for the default layers
+            (``heroes``, ``wards``, ``runes``, ``couriers``) or a
+            :class:`StateConfig` to pick specific layers. Defaults to
+            ``False`` (zero extra memory or parse overhead).
 
     Returns:
         A :class:`ParsedMatch` with all extracted data populated. Partial
@@ -221,7 +230,7 @@ def parse(path: str | Path) -> ParsedMatch:
     """
     from gem.results._native_parse import parse_native
 
-    return parse_native(path)
+    return parse_native(path, state=state)
 
 
 def find_player(match: ParsedMatch, hero: str) -> ParsedPlayer | None:
@@ -248,6 +257,8 @@ def parse_to_json(
     path: str | Path,
     *,
     analyze: bool = False,
+    include_combat_log: bool = True,
+    include_entity_visibility: bool = True,
     indent: int | None = None,
     sort_keys: bool = False,
 ) -> str:
@@ -257,6 +268,11 @@ def parse_to_json(
         path: Path to the ``.dem`` replay file.
         analyze: Also run :func:`gem.analyze` and embed its results under the
             top-level ``analysis`` key.
+        include_combat_log: Whether to include the top-level ``combat_log``
+            stream (default ``True``). When ``False``, the key is omitted.
+        include_entity_visibility: Whether to include the top-level
+            ``entity_visibility_events`` stream (default ``True``). When
+            ``False``, the key is omitted.
         indent: Indentation passed to :func:`json.dumps`.
         sort_keys: Whether to sort object keys.
 
@@ -265,10 +281,22 @@ def parse_to_json(
     """
     match = parse(path)
     analysis = _bundle.analyze(match) if analyze else None
-    return to_json(match, analysis=analysis, indent=indent, sort_keys=sort_keys)
+    return to_json(
+        match,
+        analysis=analysis,
+        include_combat_log=include_combat_log,
+        include_entity_visibility=include_entity_visibility,
+        indent=indent,
+        sort_keys=sort_keys,
+    )
 
 
-def parse_to_dataframe(path: str | Path, *, include: Iterable[str] = ()) -> dict[str, pd.DataFrame]:
+def parse_to_dataframe(
+    path: str | Path,
+    *,
+    include: Iterable[str] = (),
+    tables: Iterable[str] | None = None,
+) -> dict[str, pd.DataFrame]:
     """Parse a replay and return flat tabular projections as pandas DataFrames.
 
     Convenience wrapper around :func:`parse` and
@@ -280,10 +308,16 @@ def parse_to_dataframe(path: str | Path, *, include: Iterable[str] = ()) -> dict
             Roshan and fight-positioning tables), ``"gold_ledger"``
             (per-player earned/spent gold breakdown), and/or ``"opendota"``
             (OpenDota-shaped objective/teamfight views).
+        tables: Optional explicit table names to build (from
+            :data:`gem.results.dataframes.ALL_TABLES`). When provided, replaces
+            :data:`~gem.results.dataframes.CORE_TABLES` as the base selection
+            (skipping unselected tables such as ``"combat_log"``); any groups
+            in ``include`` are added on top, and optional tables named here do
+            not require ``include``.
 
     Returns:
-        Dictionary of DataFrames, each led by a ``match_id`` column. The core
-        tables are always present:
+        Dictionary of DataFrames, each led by a ``match_id`` column. When
+        ``tables`` is ``None``, all core tables are present:
 
         - ``"match"``, ``"player_summary"`` (one row per player),
           ``"player_timeseries"`` (player x sample tick), ``"players_minute"``,
@@ -297,11 +331,13 @@ def parse_to_dataframe(path: str | Path, *, include: Iterable[str] = ()) -> dict
         - per-player event logs (kills/assists/purchases/runes/buybacks)
 
     Raises:
-        ValueError: If ``include`` names an unknown group.
+        ValueError: If ``include`` names an unknown group or ``tables`` names
+            an unknown table.
     """
-    from gem.results.dataframes import build_dataframes
+    from gem.results.dataframes import _resolve_tables, build_dataframes
 
-    return build_dataframes(parse(path), include=include)
+    resolved_tables = _resolve_tables(include=include, tables=tables)
+    return build_dataframes(parse(path), tables=resolved_tables)
 
 
 def to_parquet(
@@ -309,6 +345,7 @@ def to_parquet(
     output_dir: str | Path,
     *,
     include: Iterable[str] = (),
+    tables: Iterable[str] | None = None,
     index: bool = False,
 ) -> list[Path]:
     """Export DataFrame projections for a parsed match to parquet files.
@@ -319,6 +356,8 @@ def to_parquet(
         match: Parsed replay output.
         output_dir: Directory to write parquet files into.
         include: Optional table groups to add (see :func:`parse_to_dataframe`).
+        tables: Optional explicit table names to export (see
+            :func:`parse_to_dataframe`).
         index: Whether to include the DataFrame index in parquet output.
 
     Returns:
@@ -326,20 +365,21 @@ def to_parquet(
 
     Raises:
         ImportError: If no parquet engine (``pyarrow``/``fastparquet``) is installed.
-        ValueError: If ``include`` names an unknown group.
+        ValueError: If ``include`` names an unknown group or ``tables`` names
+            an unknown table.
     """
     from gem.results.dataframes import (
         _iter_table_columns,
-        _resolve_include,
+        _resolve_tables,
         _write_parquet_table,
     )
 
-    resolved_include = tuple(sorted(_resolve_include(include)))
+    resolved_tables = _resolve_tables(include=include, tables=tables)
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
 
     written: list[Path] = []
-    for key, cols, schema in _iter_table_columns(match, include=resolved_include):
+    for key, cols, schema in _iter_table_columns(match, tables=resolved_tables):
         file_path = out / f"{key}.parquet"
         _write_parquet_table(cols, schema, file_path, index=index)
         written.append(file_path)
@@ -351,10 +391,19 @@ def parse_to_parquet(
     output_dir: str | Path,
     *,
     include: Iterable[str] = (),
+    tables: Iterable[str] | None = None,
     index: bool = False,
 ) -> list[Path]:
     """Parse a replay and export DataFrame projections to parquet files."""
-    return to_parquet(parse(path), output_dir, include=include, index=index)
+    from gem.results.dataframes import _resolve_tables
+
+    resolved_tables = _resolve_tables(include=include, tables=tables)
+    return to_parquet(
+        parse(path),
+        output_dir,
+        tables=resolved_tables,
+        index=index,
+    )
 
 
 # Re-export for convenience
@@ -363,8 +412,6 @@ __all__ = [
     "parse",
     "to_dict",
     "to_json",
-    "from_dict",
-    "load_json",
     "SCHEMA_VERSION",
     "parse_to_json",
     "parse_to_dataframe",
@@ -374,7 +421,6 @@ __all__ = [
     "ReplayDataError",
     "TruncatedReplayError",
     "parse_many",
-    "parse_many_to_dataframe",
     "parse_many_to_parquet",
     "read_parquet_table",
     "ParsedMatch",
@@ -393,6 +439,15 @@ __all__ = [
     "CampStack",
     "GameClock",
     "GamePause",
+    "parse_timestamp",
+    "StateConfig",
+    "DEFAULT_STATE_LAYERS",
+    "VALID_STATE_LAYERS",
+    "GameState",
+    "HeroState",
+    "WardState",
+    "RuneState",
+    "CourierState",
     "SmokeEvent",
     "SmokeParticipant",
     "find_player",
