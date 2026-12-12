@@ -8,6 +8,28 @@ This page is a curated narrative summary of the parser, validation, and site cha
 
 It is intentionally short-range. The full per-release SemVer history lives in the canonical [CHANGELOG.md](https://github.com/whanyu1212/gem-dota/blob/main/CHANGELOG.md).
 
+## December 2026 — Patch 7.42a hero support (Bex), updated protos, and `match.at()` foundation (v0.18.2)
+
+A non-breaking additive release (#402, #416–#417) adding Patch 7.42a hero
+support, refreshed Dota 2 protobufs, and the opt-in foundation for
+point-in-time world-state reconstruction:
+
+- **Patch 7.42a hero & ability constants** (#417): adds **Bex**
+  (`npc_dota_hero_bex`, hero ID `150`, 128 heroes total) and Bex's abilities
+  and 7.42a talent updates to the bundled catalogs so hero lookups,
+  `ParsedPlayer.hero_id`, draft extraction, and `match.at().hero("Bex")` work
+  out of the box.
+- **Opt-in `StateIndex` & `match.at()` foundation** (#416): passing
+  `state=True` or `StateConfig(...)` to `gem.parse()` builds a compact
+  Rust-owned index supporting strictly causal (`<= tick`) queries via
+  `ParsedMatch.at("24:35")` / `ParsedMatch.at(seconds)` / `ParsedMatch.at(tick=...)`
+  across `heroes`, `wards`, `runes`, and `couriers`, plus signed `MM:SS`
+  parsing via `gem.parse_timestamp()` and `GameClock.tick_at_timestamp()`.
+  Default `gem.parse()` (`state=False`) keeps zero extra overhead.
+- **Dota 2 protobufs refresh** (#402): updates generated Python/Rust protobuf
+  bindings and proto field reference docs to `SteamTracking/Protobufs`
+  `3fd287819317` (Bex MVP accolades and Dark Carnival rewards).
+
 ## December 2026 — Draft fixes, All Pick drafts, and docs & recipe polish (v0.18.1)
 
 A targeted correctness and documentation release (#407–#413) covering draft

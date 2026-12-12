@@ -37,7 +37,7 @@ class VisibilityState(str, Enum)
 
 A team's authoritative visibility state for one hero entity.
 
-Source: [src/gem/results/models.py:35](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L35)
+Source: [src/gem/results/models.py:38](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L38)
 
 ### `HeroVisibilityEvent`
 
@@ -47,7 +47,7 @@ class HeroVisibilityEvent
 
 A visibility-state transition for one canonical player hero identity.
 
-Source: [src/gem/results/models.py:52](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L52)
+Source: [src/gem/results/models.py:55](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L55)
 
 #### Dataclass fields
 
@@ -69,7 +69,7 @@ class EntityVisibilityEvent
 
 Packet-boundary visibility evidence for one networked Dota NPC entity.
 
-Source: [src/gem/results/models.py:75](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L75)
+Source: [src/gem/results/models.py:78](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L78)
 
 #### Dataclass fields
 
@@ -93,7 +93,7 @@ class VisionModifierSemantic(str, Enum)
 
 How a tracked modifier contributes vision evidence.
 
-Source: [src/gem/results/models.py:106](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L106)
+Source: [src/gem/results/models.py:109](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L109)
 
 ### `VisionModifierLifecycleStatus`
 
@@ -103,7 +103,7 @@ class VisionModifierLifecycleStatus(str, Enum)
 
 Best-supported lifecycle state for a modifier application.
 
-Source: [src/gem/results/models.py:117](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L117)
+Source: [src/gem/results/models.py:120](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L120)
 
 ### `VisionModifierCloseEvidence`
 
@@ -113,7 +113,7 @@ class VisionModifierCloseEvidence(str, Enum)
 
 Evidence supporting the lifecycle close classification.
 
-Source: [src/gem/results/models.py:128](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L128)
+Source: [src/gem/results/models.py:131](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L131)
 
 ### `VisionModifierPairingStatus`
 
@@ -123,7 +123,7 @@ class VisionModifierPairingStatus(str, Enum)
 
 Confidence with which a removal was paired to an application.
 
-Source: [src/gem/results/models.py:139](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L139)
+Source: [src/gem/results/models.py:142](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L142)
 
 ### `VisionModifierTeamSource`
 
@@ -133,7 +133,7 @@ class VisionModifierTeamSource(str, Enum)
 
 Evidence source used to attribute a modifier participant's team.
 
-Source: [src/gem/results/models.py:150](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L150)
+Source: [src/gem/results/models.py:153](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L153)
 
 ### `VisionModifierEvent`
 
@@ -143,7 +143,7 @@ class VisionModifierEvent
 
 One tracked vision-relevant modifier application and its evidence.
 
-Source: [src/gem/results/models.py:161](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L161)
+Source: [src/gem/results/models.py:164](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L164)
 
 #### Dataclass fields
 
@@ -201,7 +201,7 @@ class VisionModifierPairingIssue
 
 Removal evidence that could not be paired to one application safely.
 
-Source: [src/gem/results/models.py:261](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L261)
+Source: [src/gem/results/models.py:264](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L264)
 
 #### Dataclass fields
 
@@ -235,7 +235,7 @@ class SmokeParticipant
 
 One hero's observed Smoke of Deceit modifier lifecycle.
 
-Source: [src/gem/results/models.py:305](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L305)
+Source: [src/gem/results/models.py:308](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L308)
 
 #### Dataclass fields
 
@@ -262,7 +262,7 @@ class SmokeEvent
 
 One Smoke of Deceit activation.
 
-Source: [src/gem/results/models.py:344](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L344)
+Source: [src/gem/results/models.py:347](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L347)
 
 #### Dataclass fields
 
@@ -287,7 +287,7 @@ class BuybackEvent
 
 One buyback and its gold cost.
 
-Source: [src/gem/results/models.py:379](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L379)
+Source: [src/gem/results/models.py:382](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L382)
 
 #### Dataclass fields
 
@@ -309,7 +309,7 @@ class AssistLogEntry
 
 One scoreboard-credited assist paired with its same-tick hero death.
 
-Source: [src/gem/results/models.py:424](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L424)
+Source: [src/gem/results/models.py:427](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L427)
 
 #### Dataclass fields
 
@@ -328,7 +328,7 @@ class GoldLedgerSnapshot
 
 One reading of a player's gold ledger from the team data entity.
 
-Source: [src/gem/results/models.py:452](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L452)
+Source: [src/gem/results/models.py:455](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L455)
 
 #### Dataclass fields
 
@@ -368,7 +368,7 @@ class GoldLedger
 
 A player's gold ledger at game end and at every game minute.
 
-Source: [src/gem/results/models.py:534](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L534)
+Source: [src/gem/results/models.py:537](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L537)
 
 #### Dataclass fields
 
@@ -385,7 +385,7 @@ class ChatEntry
 
 A single chat message from the match.
 
-Source: [src/gem/results/models.py:550](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L550)
+Source: [src/gem/results/models.py:553](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L553)
 
 #### Dataclass fields
 
@@ -404,7 +404,7 @@ class NeutralItemFoundEvent
 
 A neutral item found event emitted by DOTA_UM_FoundNeutralItem.
 
-Source: [src/gem/results/models.py:569](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L569)
+Source: [src/gem/results/models.py:572](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L572)
 
 #### Dataclass fields
 
@@ -429,7 +429,7 @@ class ParsedPlayer
 
 Aggregated statistics for one player over a full match.
 
-Source: [src/gem/results/models.py:603](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L603)
+Source: [src/gem/results/models.py:606](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L606)
 
 #### Dataclass fields
 
@@ -574,7 +574,7 @@ class ParsedMatch
 
 Top-level parsed output for a single Dota 2 replay.
 
-Source: [src/gem/results/models.py:1092](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1092)
+Source: [src/gem/results/models.py:1095](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1095)
 
 #### Dataclass fields
 
@@ -637,13 +637,21 @@ Source: [src/gem/results/models.py:1092](https://github.com/whanyu1212/gem-dota/
 
 #### Properties
 
+##### `state_layers`
+
+Signature: `def ParsedMatch.state_layers(self) -> frozenset[str]`
+
+World-state layers indexed for :meth:`at`, or an empty set when disabled.
+
+Source: [src/gem/results/models.py:1291](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1291)
+
 ##### `duration_seconds`
 
 Signature: `def ParsedMatch.duration_seconds(self) -> float`
 
 Game duration in seconds, derived from ``game_start_tick`` and ``game_end_tick``.
 
-Source: [src/gem/results/models.py:1279](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1279)
+Source: [src/gem/results/models.py:1328](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1328)
 
 ##### `duration_minutes`
 
@@ -651,7 +659,204 @@ Signature: `def ParsedMatch.duration_minutes(self) -> float`
 
 Game duration in minutes, derived from ``game_start_tick`` and ``game_end_tick``.
 
-Source: [src/gem/results/models.py:1285](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1285)
+Source: [src/gem/results/models.py:1334](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1334)
+
+#### Methods
+
+##### `at`
+
+Signature: `def ParsedMatch.at(self, timestamp: str | int | float | None = None, *, tick: int | None = None) -> GameState`
+
+Reconstruct causal world state at a timestamp, game time, or replay tick.
+
+Source: [src/gem/results/models.py:1297](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1297)
+
+## `gem.results.state.StateConfig`
+
+### `StateConfig`
+
+```python
+class StateConfig
+```
+
+Configuration for opt-in point-in-time world-state reconstruction.
+
+Source: [src/gem/results/state.py:28](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L28)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `layers` | `frozenset[str]` | `DEFAULT_STATE_LAYERS` |
+
+#### Methods
+
+##### `default`
+
+Signature: `def StateConfig.default(cls) -> StateConfig`
+
+Return the default configuration with all supported layers enabled.
+
+Source: [src/gem/results/state.py:52](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L52)
+
+##### `from_layers`
+
+Signature: `def StateConfig.from_layers(cls, *layers: str) -> StateConfig`
+
+Build a :class:`StateConfig` from explicit layer names.
+
+Source: [src/gem/results/state.py:57](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L57)
+
+## `gem.results.state.GameState`
+
+### `GameState`
+
+```python
+class GameState
+```
+
+Immutable point-in-time match snapshot returned by :meth:`gem.ParsedMatch.at`.
+
+Source: [src/gem/results/state.py:169](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L169)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `tick` | `int` | `-` |
+| `game_time_s` | `float \| None` | `-` |
+| `game_time_str` | `str` | `-` |
+| `layers` | `frozenset[str]` | `-` |
+| `heroes` | `tuple[HeroState, ...]` | `-` |
+| `wards` | `tuple[WardState, ...]` | `-` |
+| `runes` | `tuple[RuneState, ...]` | `-` |
+| `couriers` | `tuple[CourierState, ...]` | `-` |
+
+#### Methods
+
+##### `hero`
+
+Signature: `def GameState.hero(self, hero: str) -> HeroState | None`
+
+Look up a hero snapshot by display name, NPC name, or bare suffix.
+
+Source: [src/gem/results/state.py:196](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L196)
+
+##### `player`
+
+Signature: `def GameState.player(self, player_id: int) -> HeroState | None`
+
+Look up a hero snapshot by player slot (``0``-``9``).
+
+Source: [src/gem/results/state.py:213](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L213)
+
+## `gem.results.state.HeroState`
+
+### `HeroState`
+
+```python
+class HeroState
+```
+
+Causal snapshot of one canonical player hero at a queried tick.
+
+Source: [src/gem/results/state.py:73](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L73)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `player_id` | `int` | `-` |
+| `hero_name` | `str` | `-` |
+| `team` | `int` | `-` |
+| `level` | `int` | `-` |
+| `xp` | `int` | `-` |
+| `gold` | `int` | `-` |
+| `net_worth` | `int` | `-` |
+| `total_earned_gold` | `int` | `-` |
+| `total_earned_xp` | `int` | `-` |
+| `last_hits` | `int` | `-` |
+| `denies` | `int` | `-` |
+| `hp` | `int` | `-` |
+| `max_hp` | `int` | `-` |
+| `mana` | `float` | `-` |
+| `max_mana` | `float` | `-` |
+| `position` | `tuple[float, float] \| None` | `-` |
+| `life_state` | `int` | `-` |
+| `alive` | `bool` | `-` |
+| `radiant_visibility` | `VisibilityState` | `-` |
+| `dire_visibility` | `VisibilityState` | `-` |
+| `ability_levels` | `dict[str, int]` | `-` |
+| `sample_tick` | `int` | `-` |
+| `sample_age_ticks` | `int` | `-` |
+
+## `gem.results.state.WardState`
+
+### `WardState`
+
+```python
+class WardState
+```
+
+Causal snapshot of one active ward at a queried tick.
+
+Source: [src/gem/results/state.py:128](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L128)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `placed_tick` | `int` | `-` |
+| `ward_type` | `str` | `-` |
+| `team` | `int` | `-` |
+| `player_id` | `int` | `-` |
+| `placer` | `str` | `-` |
+| `position` | `tuple[float, float] \| None` | `-` |
+| `age_ticks` | `int` | `-` |
+
+## `gem.results.state.RuneState`
+
+### `RuneState`
+
+```python
+class RuneState
+```
+
+Snapshot of one active map rune at a queried tick (half-open lifetime).
+
+Source: [src/gem/results/state.py:147](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L147)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `spawn_tick` | `int` | `-` |
+| `rune_type` | `int` | `-` |
+| `position` | `tuple[float, float] \| None` | `-` |
+| `age_ticks` | `int` | `-` |
+
+## `gem.results.state.CourierState`
+
+### `CourierState`
+
+```python
+class CourierState
+```
+
+Causal snapshot of one team courier at a queried tick.
+
+Source: [src/gem/results/state.py:157](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L157)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `team` | `int` | `-` |
+| `state` | `int` | `-` |
+| `flying` | `bool` | `-` |
+| `position` | `tuple[float, float] \| None` | `-` |
+| `sample_tick` | `int` | `-` |
+| `sample_age_ticks` | `int` | `-` |
 
 ## Module `gem.state.game_clock`
 
@@ -661,6 +866,16 @@ Source: [src/gem/state/game_clock.py](https://github.com/whanyu1212/gem-dota/blo
 
 ### Top-level functions
 
+### `parse_timestamp`
+
+```python
+def parse_timestamp(timestamp: str) -> float
+```
+
+Parse a signed ``MM:SS`` (or ``MM:SS.frac``) in-game clock string into seconds.
+
+Source: [src/gem/state/game_clock.py:43](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L43)
+
 ### `game_clock_for`
 
 ```python
@@ -669,7 +884,7 @@ def game_clock_for(match: object) -> GameClock
 
 Return a match's game clock, or a tick-only fallback for older matches.
 
-Source: [src/gem/state/game_clock.py:186](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L186)
+Source: [src/gem/state/game_clock.py:241](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L241)
 
 ### Top-level classes
 
@@ -681,7 +896,7 @@ class GamePause
 
 One interval during which the in-game clock was stopped.
 
-Source: [src/gem/state/game_clock.py:40](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L40)
+Source: [src/gem/state/game_clock.py:80](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L80)
 
 #### Dataclass fields
 
@@ -698,7 +913,7 @@ Signature: `def GamePause.duration_ticks(self) -> int | None`
 
 Paused length in ticks, or ``None`` for a pause that never ended.
 
-Source: [src/gem/state/game_clock.py:53](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L53)
+Source: [src/gem/state/game_clock.py:93](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L93)
 
 ### `GameClock`
 
@@ -708,7 +923,7 @@ class GameClock
 
 Maps replay ticks to pause-aware in-game time and back.
 
-Source: [src/gem/state/game_clock.py:61](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L61)
+Source: [src/gem/state/game_clock.py:101](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L101)
 
 #### Dataclass fields
 
@@ -727,7 +942,7 @@ Signature: `def GameClock.paused_ticks_before(self, tick: int) -> int`
 
 Return how many ticks of pause elapsed before ``tick``.
 
-Source: [src/gem/state/game_clock.py:84](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L84)
+Source: [src/gem/state/game_clock.py:124](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L124)
 
 ##### `game_time_at`
 
@@ -735,7 +950,7 @@ Signature: `def GameClock.game_time_at(self, tick: int) -> float | None`
 
 Return the exact in-game clock reading at a replay tick.
 
-Source: [src/gem/state/game_clock.py:109](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L109)
+Source: [src/gem/state/game_clock.py:149](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L149)
 
 ##### `game_seconds_at`
 
@@ -743,7 +958,7 @@ Signature: `def GameClock.game_seconds_at(self, tick: int) -> int | None`
 
 Return whole in-game seconds at a replay tick, as OpenDota reports them.
 
-Source: [src/gem/state/game_clock.py:124](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L124)
+Source: [src/gem/state/game_clock.py:164](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L164)
 
 ##### `tick_at`
 
@@ -751,7 +966,15 @@ Signature: `def GameClock.tick_at(self, game_time_s: float) -> int | None`
 
 Return the first replay tick at which the in-game clock reads a time.
 
-Source: [src/gem/state/game_clock.py:146](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L146)
+Source: [src/gem/state/game_clock.py:186](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L186)
+
+##### `tick_at_timestamp`
+
+Signature: `def GameClock.tick_at_timestamp(self, timestamp: str) -> int | None`
+
+Return the first replay tick at which the in-game clock reads ``timestamp``.
+
+Source: [src/gem/state/game_clock.py:209](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L209)
 
 ##### `format_tick`
 
@@ -759,7 +982,7 @@ Signature: `def GameClock.format_tick(self, tick: int) -> str`
 
 Format a replay tick as the in-game clock (``MM:SS``, ``-MM:SS`` pre-horn).
 
-Source: [src/gem/state/game_clock.py:169](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L169)
+Source: [src/gem/state/game_clock.py:224](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L224)
 
 ### `GameClockTracker`
 
@@ -769,7 +992,7 @@ class GameClockTracker
 
 Builds the in-game clock while a replay is parsed.
 
-Source: [src/gem/state/game_clock.py:239](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L239)
+Source: [src/gem/state/game_clock.py:294](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L294)
 
 #### Properties
 
@@ -779,7 +1002,7 @@ Signature: `def GameClockTracker.combat_log_start_s(self) -> int | None`
 
 Rounded combat-log ``GAME_IN_PROGRESS`` anchor timestamp, if observed.
 
-Source: [src/gem/state/game_clock.py:466](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L466)
+Source: [src/gem/state/game_clock.py:521](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L521)
 
 #### Methods
 
@@ -789,7 +1012,7 @@ Signature: `def GameClockTracker.on_net_tick(self, net_tick: int) -> None`
 
 Record a ``CNETMsg_Tick``.
 
-Source: [src/gem/state/game_clock.py:290](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L290)
+Source: [src/gem/state/game_clock.py:345](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L345)
 
 ##### `net_tick_offset`
 
@@ -797,7 +1020,7 @@ Signature: `def GameClockTracker.net_tick_offset(self, tick: int) -> int`
 
 Return ``net_tick - tick``, or 0 before any network tick.
 
-Source: [src/gem/state/game_clock.py:295](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L295)
+Source: [src/gem/state/game_clock.py:350](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L350)
 
 ##### `update`
 
@@ -805,7 +1028,7 @@ Signature: `def GameClockTracker.update(self, entity: Entity, tick: int) -> None
 
 Refresh the clock from the ``CDOTAGamerulesProxy`` entity.
 
-Source: [src/gem/state/game_clock.py:299](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L299)
+Source: [src/gem/state/game_clock.py:354](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L354)
 
 ##### `snapshot_tick_start`
 
@@ -813,7 +1036,7 @@ Signature: `def GameClockTracker.snapshot_tick_start(self, entity: Entity | None
 
 Record OpenDota's running clock at the start of an outer replay tick.
 
-Source: [src/gem/state/game_clock.py:330](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L330)
+Source: [src/gem/state/game_clock.py:385](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L385)
 
 ##### `observe_game_start`
 
@@ -821,7 +1044,7 @@ Signature: `def GameClockTracker.observe_game_start(self, entity: Entity, tick: 
 
 Refresh the clock, and report whether the game has just started.
 
-Source: [src/gem/state/game_clock.py:354](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L354)
+Source: [src/gem/state/game_clock.py:409](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L409)
 
 ##### `track_pause`
 
@@ -829,7 +1052,7 @@ Signature: `def GameClockTracker.track_pause(self, paused: bool, pause_start_net
 
 Record pause intervals from ``m_bGamePaused`` transitions.
 
-Source: [src/gem/state/game_clock.py:379](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L379)
+Source: [src/gem/state/game_clock.py:434](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L434)
 
 ##### `combat_log_time`
 
@@ -837,7 +1060,7 @@ Signature: `def GameClockTracker.combat_log_time(self, timestamp: float | None, 
 
 Return OpenDota-style game-relative time for a combat-log entry.
 
-Source: [src/gem/state/game_clock.py:435](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L435)
+Source: [src/gem/state/game_clock.py:490](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L490)
 
 ##### `finish`
 
@@ -845,7 +1068,7 @@ Signature: `def GameClockTracker.finish(self) -> None`
 
 Close a pause still open when the replay ends.
 
-Source: [src/gem/state/game_clock.py:470](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L470)
+Source: [src/gem/state/game_clock.py:525](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/state/game_clock.py#L525)
 
 ## Module `gem.results.serialization`
 
