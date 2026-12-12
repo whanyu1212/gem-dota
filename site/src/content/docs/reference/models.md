@@ -671,6 +671,193 @@ Reconstruct causal world state at a timestamp, game time, or replay tick.
 
 Source: [src/gem/results/models.py:1297](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1297)
 
+## `gem.results.state.StateConfig`
+
+### `StateConfig`
+
+```python
+class StateConfig
+```
+
+Configuration for opt-in point-in-time world-state reconstruction.
+
+Source: [src/gem/results/state.py:28](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L28)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `layers` | `frozenset[str]` | `DEFAULT_STATE_LAYERS` |
+
+#### Methods
+
+##### `default`
+
+Signature: `def StateConfig.default(cls) -> StateConfig`
+
+Return the default configuration with all supported layers enabled.
+
+Source: [src/gem/results/state.py:52](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L52)
+
+##### `from_layers`
+
+Signature: `def StateConfig.from_layers(cls, *layers: str) -> StateConfig`
+
+Build a :class:`StateConfig` from explicit layer names.
+
+Source: [src/gem/results/state.py:57](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L57)
+
+## `gem.results.state.GameState`
+
+### `GameState`
+
+```python
+class GameState
+```
+
+Immutable point-in-time match snapshot returned by :meth:`gem.ParsedMatch.at`.
+
+Source: [src/gem/results/state.py:169](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L169)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `tick` | `int` | `-` |
+| `game_time_s` | `float \| None` | `-` |
+| `game_time_str` | `str` | `-` |
+| `layers` | `frozenset[str]` | `-` |
+| `heroes` | `tuple[HeroState, ...]` | `-` |
+| `wards` | `tuple[WardState, ...]` | `-` |
+| `runes` | `tuple[RuneState, ...]` | `-` |
+| `couriers` | `tuple[CourierState, ...]` | `-` |
+
+#### Methods
+
+##### `hero`
+
+Signature: `def GameState.hero(self, hero: str) -> HeroState | None`
+
+Look up a hero snapshot by display name, NPC name, or bare suffix.
+
+Source: [src/gem/results/state.py:196](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L196)
+
+##### `player`
+
+Signature: `def GameState.player(self, player_id: int) -> HeroState | None`
+
+Look up a hero snapshot by player slot (``0``-``9``).
+
+Source: [src/gem/results/state.py:213](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L213)
+
+## `gem.results.state.HeroState`
+
+### `HeroState`
+
+```python
+class HeroState
+```
+
+Causal snapshot of one canonical player hero at a queried tick.
+
+Source: [src/gem/results/state.py:73](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L73)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `player_id` | `int` | `-` |
+| `hero_name` | `str` | `-` |
+| `team` | `int` | `-` |
+| `level` | `int` | `-` |
+| `xp` | `int` | `-` |
+| `gold` | `int` | `-` |
+| `net_worth` | `int` | `-` |
+| `total_earned_gold` | `int` | `-` |
+| `total_earned_xp` | `int` | `-` |
+| `last_hits` | `int` | `-` |
+| `denies` | `int` | `-` |
+| `hp` | `int` | `-` |
+| `max_hp` | `int` | `-` |
+| `mana` | `float` | `-` |
+| `max_mana` | `float` | `-` |
+| `position` | `tuple[float, float] \| None` | `-` |
+| `life_state` | `int` | `-` |
+| `alive` | `bool` | `-` |
+| `radiant_visibility` | `VisibilityState` | `-` |
+| `dire_visibility` | `VisibilityState` | `-` |
+| `ability_levels` | `dict[str, int]` | `-` |
+| `sample_tick` | `int` | `-` |
+| `sample_age_ticks` | `int` | `-` |
+
+## `gem.results.state.WardState`
+
+### `WardState`
+
+```python
+class WardState
+```
+
+Causal snapshot of one active ward at a queried tick.
+
+Source: [src/gem/results/state.py:128](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L128)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `placed_tick` | `int` | `-` |
+| `ward_type` | `str` | `-` |
+| `team` | `int` | `-` |
+| `player_id` | `int` | `-` |
+| `placer` | `str` | `-` |
+| `position` | `tuple[float, float] \| None` | `-` |
+| `age_ticks` | `int` | `-` |
+
+## `gem.results.state.RuneState`
+
+### `RuneState`
+
+```python
+class RuneState
+```
+
+Snapshot of one active map rune at a queried tick (half-open lifetime).
+
+Source: [src/gem/results/state.py:147](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L147)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `spawn_tick` | `int` | `-` |
+| `rune_type` | `int` | `-` |
+| `position` | `tuple[float, float] \| None` | `-` |
+| `age_ticks` | `int` | `-` |
+
+## `gem.results.state.CourierState`
+
+### `CourierState`
+
+```python
+class CourierState
+```
+
+Causal snapshot of one team courier at a queried tick.
+
+Source: [src/gem/results/state.py:157](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L157)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `team` | `int` | `-` |
+| `state` | `int` | `-` |
+| `flying` | `bool` | `-` |
+| `position` | `tuple[float, float] \| None` | `-` |
+| `sample_tick` | `int` | `-` |
+| `sample_age_ticks` | `int` | `-` |
+
 ## Module `gem.state.game_clock`
 
 Pause-aware conversion between replay ticks and the in-game clock.
