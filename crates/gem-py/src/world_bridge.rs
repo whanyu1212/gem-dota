@@ -1,0 +1,177 @@
+//! PyO3 bridge exposing `gem_core::world::StateIndex` for lazy `match.at()` queries.
+
+use gem_core::world::{HeroState, StateIndex, StateQueryError, WorldState};
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+use pyo3::types::{PyList, PyTuple};
+
+use crate::match_bridge::validate_enum_tuple;
+
+fn query_error_to_py(err: StateQueryError) -> PyErr {
+    PyValueError::new_err(err.to_string())
+}
+
+fn hero_state_to_py<'py>(
+    py: Python<'py>,
+    h: HeroState,
+    vis_arr: &[&Bound<'py, PyAny>; 3],
+) -> PyResult<Bound<'py, PyTuple>> {
+    let abilities = PyList::empty(py);
+    for (name, level) in h.ability_levels {
+        abilities.append((name.as_ref(), level))?;
+    }
+    PyTuple::new(
+        py,
+        [
+            h.player_id.into_pyobject(py)?.into_any(),
+            h.hero_name.as_ref().into_pyobject(py)?.into_any(),
+            h.team.into_pyobject(py)?.into_any(),
+            h.level.into_pyobject(py)?.into_any(),
+            h.xp.into_pyobject(py)?.into_any(),
+            h.gold.into_pyobject(py)?.into_any(),
+            h.net_worth.into_pyobject(py)?.into_any(),
+            h.total_earned_gold.into_pyobject(py)?.into_any(),
+            h.total_earned_xp.into_pyobject(py)?.into_any(),
+            h.last_hits.into_pyobject(py)?.into_any(),
+            h.denies.into_pyobject(py)?.into_any(),
+            h.hp.into_pyobject(py)?.into_any(),
+            h.max_hp.into_pyobject(py)?.into_any(),
+            h.mana.into_pyobject(py)?.into_any(),
+            h.max_mana.into_pyobject(py)?.into_any(),
+            h.position.into_pyobject(py)?.into_any(),
+            h.life_state.into_pyobject(py)?.into_any(),
+            h.alive.into_pyobject(py)?.to_owned().into_any(),
+            vis_arr[h.radiant_visibility.as_index()].clone(),
+            vis_arr[h.dire_visibility.as_index()].clone(),
+            abilities.into_any(),
+            h.sample_tick.into_pyobject(py)?.into_any(),
+            h.sample_age_ticks.into_pyobject(py)?.into_any(),
+        ],
+    )
+}
+
+fn world_state_to_py<'py>(
+    py: Python<'py>,
+    state: WorldState,
+    vis_states: &Bound<'py, PyTuple>,
+) -> PyResult<Bound<'py, PyTuple>> {
+    validate_enum_tuple(vis_states, 3, "VisibilityState")?;
+    let vis_unknown = vis_states.get_item(0)?;
+    let vis_hidden = vis_states.get_item(1)?;
+    let vis_visible = vis_states.get_item(2)?;
+    let vis_arr = [&vis_unknown, &vis_hidden, &vis_visible];
+
+    let heroes = PyList::empty(py);
+    for h in state.heroes {
+        heroes.append(hero_state_to_py(py, h, &vis_arr)?)?;
+    }
+
+    let wards = PyList::empty(py);
+    for w in state.wards {
+        let item = (
+            w.placed_tick,
+            w.ward_type.as_str(),
+            w.team,
+            w.player_id,
+            w.placer.as_ref(),
+            w.position,
+            w.age_ticks,
+        );
+        wards.append(item)?;
+    }
+
+    let runes = PyList::empty(py);
+    for r in state.runes {
+        let item = (r.spawn_tick, r.rune_type, r.position, r.age_ticks);
+        runes.append(item)?;
+    }
+
+    let couriers = PyList::empty(py);
+    for c in state.couriers {
+        let item = (
+            c.team,
+            c.state,
+            c.flying,
+            c.position,
+            c.sample_tick,
+            c.sample_age_ticks,
+        );
+        couriers.append(item)?;
+    }
+
+    let layers = state.layers.names();
+    PyTuple::new(
+        py,
+        [
+            state.tick.into_pyobject(py)?.into_any(),
+            state.game_time_s.into_pyobject(py)?.into_any(),
+            state.game_time_str.into_pyobject(py)?.into_any(),
+            layers.into_pyobject(py)?.into_any(),
+            heroes.into_any(),
+            wards.into_any(),
+            runes.into_any(),
+            couriers.into_any(),
+        ],
+    )
+}
+
+/// Rust-owned point-in-time world-state index backing `ParsedMatch.at()`.
+#[pyclass(frozen, name = "StateIndex")]
+pub(crate) struct NativeStateIndex {
+    inner: StateIndex,
+}
+
+impl NativeStateIndex {
+    pub(crate) const fn new(inner: StateIndex) -> Self {
+        Self { inner }
+    }
+}
+
+#[pymethods]
+impl NativeStateIndex {
+    #[getter]
+    fn layers(&self) -> Vec<&'static str> {
+        self.inner.layers().names()
+    }
+
+    fn at_tick<'py>(
+        &self,
+        py: Python<'py>,
+        tick: u32,
+        vis_states: &Bound<'py, PyTuple>,
+    ) -> PyResult<Bound<'py, PyTuple>> {
+        let state = self.inner.at_tick(tick);
+        world_state_to_py(py, state, vis_states)
+    }
+
+    fn at_seconds<'py>(
+        &self,
+        py: Python<'py>,
+        game_time_s: f64,
+        vis_states: &Bound<'py, PyTuple>,
+    ) -> PyResult<Bound<'py, PyTuple>> {
+        let state = self
+            .inner
+            .at_seconds(game_time_s)
+            .map_err(query_error_to_py)?;
+        world_state_to_py(py, state, vis_states)
+    }
+
+    fn at_timestamp<'py>(
+        &self,
+        py: Python<'py>,
+        timestamp: &str,
+        vis_states: &Bound<'py, PyTuple>,
+    ) -> PyResult<Bound<'py, PyTuple>> {
+        let state = self
+            .inner
+            .at_timestamp(timestamp)
+            .map_err(query_error_to_py)?;
+        world_state_to_py(py, state, vis_states)
+    }
+}
+
+pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_class::<NativeStateIndex>()?;
+    Ok(())
+}

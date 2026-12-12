@@ -64,8 +64,148 @@ pub struct GamePause {
     pub end_tick: Option<i64>,
 }
 
+/// Failure parsing a signed `MM:SS` (or `MM:SS.frac`) in-game timestamp.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParseTimestampError {
+    Empty,
+    InvalidFormat,
+    InvalidMinutes,
+    InvalidSeconds,
+    SecondsOutOfRange,
+    Overflow,
+}
+
+impl fmt::Display for ParseTimestampError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Empty => "timestamp cannot be empty",
+            Self::InvalidFormat => "timestamp must use signed MM:SS or MM:SS.frac format",
+            Self::InvalidMinutes => "timestamp minutes must be ASCII digits",
+            Self::InvalidSeconds => {
+                "timestamp seconds must be two ASCII digits (with optional fractional digits)"
+            }
+            Self::SecondsOutOfRange => "timestamp seconds must be in 00..60",
+            Self::Overflow => "timestamp outside representable range",
+        })
+    }
+}
+
+impl std::error::Error for ParseTimestampError {}
+
+/// Failure resolving a timestamp string to a replay tick on a [`GameClock`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimestampTickError {
+    Parse(ParseTimestampError),
+    Clock(ClockError),
+}
+
+impl fmt::Display for TimestampTickError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Parse(err) => err.fmt(f),
+            Self::Clock(err) => err.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for TimestampTickError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Parse(err) => Some(err),
+            Self::Clock(err) => Some(err),
+        }
+    }
+}
+
+impl From<ParseTimestampError> for TimestampTickError {
+    fn from(err: ParseTimestampError) -> Self {
+        Self::Parse(err)
+    }
+}
+
+impl From<ClockError> for TimestampTickError {
+    fn from(err: ClockError) -> Self {
+        Self::Clock(err)
+    }
+}
+
+/// Parses a signed `MM:SS` or `MM:SS.frac` in-game timestamp into seconds relative to the horn.
+///
+/// Accepts leading `-` for pre-horn timestamps (e.g. `"-00:30"` -> `-30.0`), arbitrary
+/// non-negative minute lengths (e.g. `"105:12"` -> `6312.0`), and optional fractional
+/// seconds (e.g. `"24:35.5"` -> `1475.5`).
+///
+/// # Errors
+/// Returns [`ParseTimestampError`] if the input is empty, malformed, or has seconds `>= 60`.
+pub fn parse_timestamp(text: &str) -> Result<f64, ParseTimestampError> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Err(ParseTimestampError::Empty);
+    }
+    let (negative, rest) = match trimmed.strip_prefix('-') {
+        Some(stripped) => (true, stripped),
+        None => (false, trimmed),
+    };
+    let (min_part, sec_part) = rest
+        .split_once(':')
+        .ok_or(ParseTimestampError::InvalidFormat)?;
+    if sec_part.contains(':') {
+        return Err(ParseTimestampError::InvalidFormat);
+    }
+    if min_part.is_empty() || !min_part.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(ParseTimestampError::InvalidMinutes);
+    }
+    let minutes: u64 = min_part
+        .parse()
+        .map_err(|_| ParseTimestampError::Overflow)?;
+
+    let (whole_sec_part, frac_part) = match sec_part.split_once('.') {
+        Some((whole, frac)) => (whole, Some(frac)),
+        None => (sec_part, None),
+    };
+    if whole_sec_part.len() != 2 || !whole_sec_part.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(ParseTimestampError::InvalidSeconds);
+    }
+    let whole_seconds: u64 = whole_sec_part
+        .parse()
+        .map_err(|_| ParseTimestampError::InvalidSeconds)?;
+    if whole_seconds >= 60 {
+        return Err(ParseTimestampError::SecondsOutOfRange);
+    }
+
+    let frac_seconds = match frac_part {
+        Some(frac) => {
+            if frac.is_empty() || !frac.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(ParseTimestampError::InvalidSeconds);
+            }
+            let parsed: f64 = format!("0.{frac}")
+                .parse()
+                .map_err(|_| ParseTimestampError::InvalidSeconds)?;
+            if !parsed.is_finite() {
+                return Err(ParseTimestampError::Overflow);
+            }
+            parsed
+        }
+        None => 0.0,
+    };
+
+    let base_seconds = minutes
+        .checked_mul(60)
+        .and_then(|s| s.checked_add(whole_seconds))
+        .ok_or(ParseTimestampError::Overflow)?;
+    let total = base_seconds as f64 + frac_seconds;
+    if !total.is_finite() {
+        return Err(ParseTimestampError::Overflow);
+    }
+    if negative && total != 0.0 {
+        Ok(-total)
+    } else {
+        Ok(total)
+    }
+}
+
 /// Converts between replay ticks and the in-game clock once the horn is observed.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct GameClock {
     pub game_start_tick: Option<u32>,
     pub pauses: Vec<GamePause>,
@@ -148,6 +288,16 @@ impl GameClock {
                 .map_err(|_| ClockError::Overflow)?;
         }
         Ok(Some(tick))
+    }
+
+    /// Resolves a signed `MM:SS` or `MM:SS.frac` timestamp to the earliest replay tick
+    /// whose clock reading is at least that time.
+    ///
+    /// # Errors
+    /// Returns [`TimestampTickError`] if the timestamp is malformed or outside tick range.
+    pub fn tick_at_timestamp(&self, text: &str) -> Result<Option<i64>, TimestampTickError> {
+        let seconds = parse_timestamp(text)?;
+        Ok(self.tick_at(seconds)?)
     }
 
     /// Formats a tick in signed MM:SS, or "--:--" before the horn is known.
@@ -393,6 +543,57 @@ mod tests {
         assert_eq!(clock.tick_at(11.0), Ok(Some(1630)));
         assert_eq!(clock.game_time_at(2000), Some(20.0));
         assert_eq!(clock.tick_at(21.0), Ok(None));
+        assert_eq!(clock.tick_at_timestamp("00:10"), Ok(Some(1300)));
+        assert_eq!(clock.tick_at_timestamp("00:11"), Ok(Some(1630)));
+        assert_eq!(clock.tick_at_timestamp("-00:01"), Ok(Some(970)));
+        assert_eq!(clock.tick_at_timestamp("00:21"), Ok(None));
+    }
+
+    #[test]
+    fn parses_valid_and_rejects_invalid_timestamps() {
+        assert_eq!(parse_timestamp("00:00"), Ok(0.0));
+        assert_eq!(parse_timestamp("-00:00"), Ok(0.0));
+        assert_eq!(parse_timestamp("24:35"), Ok(1475.0));
+        assert_eq!(parse_timestamp("  5:03  "), Ok(303.0));
+        assert_eq!(parse_timestamp("105:12"), Ok(6312.0));
+        assert_eq!(parse_timestamp("-00:30"), Ok(-30.0));
+        assert_eq!(parse_timestamp("-1:15.5"), Ok(-75.5));
+        assert_eq!(parse_timestamp("24:35.25"), Ok(1475.25));
+
+        assert_eq!(parse_timestamp(""), Err(ParseTimestampError::Empty));
+        assert_eq!(parse_timestamp("   "), Err(ParseTimestampError::Empty));
+        assert_eq!(
+            parse_timestamp("1475"),
+            Err(ParseTimestampError::InvalidFormat)
+        );
+        assert_eq!(
+            parse_timestamp("1:02:03"),
+            Err(ParseTimestampError::InvalidFormat)
+        );
+        assert_eq!(
+            parse_timestamp("--:--"),
+            Err(ParseTimestampError::InvalidMinutes)
+        );
+        assert_eq!(
+            parse_timestamp("+01:00"),
+            Err(ParseTimestampError::InvalidMinutes)
+        );
+        assert_eq!(
+            parse_timestamp(":30"),
+            Err(ParseTimestampError::InvalidMinutes)
+        );
+        assert_eq!(
+            parse_timestamp("1:5"),
+            Err(ParseTimestampError::InvalidSeconds)
+        );
+        assert_eq!(
+            parse_timestamp("1:05."),
+            Err(ParseTimestampError::InvalidSeconds)
+        );
+        assert_eq!(
+            parse_timestamp("1:60"),
+            Err(ParseTimestampError::SecondsOutOfRange)
+        );
     }
 
     #[test]

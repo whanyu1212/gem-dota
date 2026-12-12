@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Opt-in point-in-time world-state reconstruction (`HY-636`, foundation):
+  `gem.parse(path, state=True | StateConfig(...))` builds a Rust-owned
+  `StateIndex` backing `ParsedMatch.at(timestamp | seconds, *, tick=...)` with
+  strictly causal (`<= tick`) queries returning immutable `GameState`,
+  `HeroState`, `WardState`, `RuneState`, and `CourierState` snapshots
+  (`ParsedMatch.state_layers` reports enabled layers; default `state=False`
+  keeps zero overhead and `_state_index` is excluded from JSON serialization).
+- Signed `MM:SS` / `MM:SS.frac` timestamp parsing via `gem.parse_timestamp()`
+  and `GameClock.tick_at_timestamp()` (in both Rust `gem-core` and Python).
+
 ## [0.18.1] - 2026-12-12
 
 Draft attribution fix, All Pick draft support, and documentation & cookbook

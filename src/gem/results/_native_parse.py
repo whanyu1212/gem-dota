@@ -68,6 +68,7 @@ from gem.results.models import (
     VisionModifierSemantic,
     VisionModifierTeamSource,
 )
+from gem.results.state import StateConfig, resolve_state_layers
 from gem.state.game_clock import GameClock, GamePause
 
 if TYPE_CHECKING:
@@ -537,20 +538,37 @@ def build_parsed_match(
     return match
 
 
-def parse_native(path: str | Path) -> ParsedMatch:
+def parse_native(path: str | Path, *, state: bool | StateConfig = False) -> ParsedMatch:
     """Parse and assemble a replay in Rust, then materialize Python result models."""
+    state_layers = resolve_state_layers(state)
     parse_assembled_match = _require_native_parser()
 
     try:
-        native = parse_assembled_match(path, _HERO_CATALOG_ITEMS, _camp_centres(), _ANCIENT_NAMES)
+        if state_layers is None:
+            native = parse_assembled_match(
+                path, _HERO_CATALOG_ITEMS, _camp_centres(), _ANCIENT_NAMES
+            )
+        else:
+            native = parse_assembled_match(
+                path,
+                _HERO_CATALOG_ITEMS,
+                _camp_centres(),
+                _ANCIENT_NAMES,
+                state_layers,
+            )
     except FileNotFoundError as error:
         raise FileNotFoundError(ENOENT, os.strerror(ENOENT), str(Path(path))) from error
     header = native.take_header()
     if header is None:
         raise RuntimeError("native replay header already drained")
-    state, roster = _replay_state(header, path)
-    if state.parse_error is not None:
-        logger.warning("Replay stream ended early at tick %d: %r", state.tick, state.parse_error)
+    state_index = native.take_state_index() if state_layers is not None else None
+    replay_state, roster = _replay_state(header, path)
+    if replay_state.parse_error is not None:
+        logger.warning(
+            "Replay stream ended early at tick %d: %r",
+            replay_state.tick,
+            replay_state.parse_error,
+        )
 
     combat_log, player_combat_logs = native.take_combat_log(
         CombatLogEntry, _COMBAT_LOG_TYPES, _COMBAT_LOG_SOURCES
@@ -568,8 +586,8 @@ def parse_native(path: str | Path) -> ParsedMatch:
     )
     del native
 
-    return build_parsed_match(
-        state=state,
+    match = build_parsed_match(
+        state=replay_state,
         roster=roster,
         combat_log=combat_log,
         player_combat_logs=player_combat_logs,
@@ -577,3 +595,5 @@ def parse_native(path: str | Path) -> ParsedMatch:
         entity_visibility_events=entity_vis,
         body=body,
     )
+    match._state_index = state_index
+    return match
