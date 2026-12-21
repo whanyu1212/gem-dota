@@ -1,11 +1,14 @@
-//! Packet-end inventory and cooldown observations. See pinned Manta entity.go and Clarity
+//! Packet-end hero observations. See pinned Manta entity.go and Clarity
 //! Entities.java for handle identity, and OpenDota Parse.java (getHeroItem)
 //! for the empty sentinel, EntityNames and the two independent charge fields.
 
 mod cooldowns;
 mod dirty;
+mod status;
 pub use cooldowns::{Cooldown, CooldownKind};
 use cooldowns::{CooldownHistory, CooldownReader};
+use status::StatusHistory;
+pub use status::{HeroFacing, HeroTimer};
 
 use std::sync::Arc;
 
@@ -19,6 +22,24 @@ use crate::replay::EntityReplayState;
 use crate::schema::{FieldPath, SendTableSchema};
 use crate::state::entities::{Entity, EntityOp};
 use crate::state::string_table::StringTable;
+
+type Changes<T> = Vec<(u32, Option<T>)>;
+
+// Packet ticks are monotone at the tracker boundary. Collapse same-tick
+// overwrites, including a change followed by a return to the previous value.
+fn record<T: PartialEq>(log: &mut Changes<T>, tick: u32, value: Option<T>) {
+    if log.last().is_some_and(|(t, _)| *t == tick) {
+        log.pop();
+    }
+    if log.last().and_then(|(_, v)| v.as_ref()) != value.as_ref() {
+        log.push((tick, value));
+    }
+}
+
+fn latest<T: Clone>(log: &Changes<T>, tick: u32) -> (u32, Option<T>) {
+    let end = log.partition_point(|(t, _)| *t <= tick);
+    log[..end].last().cloned().unwrap_or_default()
+}
 
 const CHARGE_FIELDS: [&str; 2] = ["m_iCurrentCharges", "m_iSecondaryCharges"];
 
@@ -46,6 +67,7 @@ pub struct HeroInventory {
 pub struct InventoryHistory {
     inventories: Vec<(u32, Option<HeroInventory>)>,
     pub(crate) cooldowns: CooldownHistory,
+    pub(crate) status: StatusHistory,
 }
 
 impl InventoryHistory {
@@ -113,7 +135,8 @@ impl InventoryTracker {
         let names = state.string_tables.by_name(ENTITY_NAMES);
         let pending = self
             .dirty
-            .take_pending(canonical.generation(), state, names);
+            .take_pending(canonical.generation(), state, names, identity);
+        let mut changed = std::mem::take(&mut self.dirty.status) & !pending;
         // A regressing packet must not backdate even a cooldown-only change.
         if state.tick < self.last_tick {
             self.dirty.cooldowns.clear();
@@ -131,6 +154,13 @@ impl InventoryTracker {
                     .update(state, slot, &mut self.cooldowns);
             }
         }
+        // Rotation updates are frequent. Resolve just the changed bindings, without
+        // selecting heroes again or refreshing their items and learned abilities.
+        while changed != 0 {
+            let pid = changed.trailing_zeros() as usize;
+            changed &= changed - 1;
+            histories[pid].status.update(state, &self.dirty);
+        }
         if pending == 0 {
             return;
         }
@@ -147,6 +177,11 @@ impl InventoryTracker {
                 });
                 let hero_name =
                     hero.map(|h| snapshots.snapshot_name(state.manager.schema(), names, h));
+                let team = hero.and_then(|h| snapshots.team(state.manager.schema(), h));
+                let row = identity.live_team_row(state.manager, canonical, pid, team);
+                history
+                    .status
+                    .bind(state, &self.dirty, hero.zip(hero_name.clone()), row);
                 history.cooldowns.refresh(
                     state,
                     &mut self.cooldowns,
@@ -155,7 +190,8 @@ impl InventoryTracker {
                     inventory,
                     &abilities,
                 );
-                self.dirty.rebind(pid, hero, inventory, &abilities);
+                self.dirty
+                    .rebind(pid, hero, row.map(|(data, _)| data), inventory, &abilities);
             } else {
                 self.dirty.defer(pid);
             }

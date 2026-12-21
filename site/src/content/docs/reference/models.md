@@ -80,6 +80,43 @@ give no evidence. A missing or invalid reading is `None`. Zero means the
 replay reported zero cooldown. Charges, mana, slot restrictions and other
 conditions can still prevent use.
 
+## Facing, respawn and buyback
+
+With `gem.parse(path, state=True)`, each hero has three independent packet
+histories. Query them at a replay tick or an in-game timestamp.
+
+```python
+for hero in match.at("24:35").heroes:
+    if hero.facing is not None:
+        print(hero.hero_name, hero.facing.yaw_degrees, hero.facing.observed_tick)
+    for timer in (hero.respawn, hero.buyback_cooldown):
+        if timer is not None:
+            print(timer.deadline_s, timer.remaining_s, timer.age_ticks)
+```
+
+`facing.yaw_degrees` is the second component of
+`CBodyComponent.m_angRotation`. Zero points along +X and 90° along +Y.
+The 7.41 and 7.42 fixtures encode yaw in 1.40625° steps. A hero can turn
+without moving. Position and `alive` still come from the older hero sample.
+
+`deadline_s` preserves the observed engine timestamp in seconds. The hero
+supplies `m_flRespawnTime` and the player's team row supplies
+`m_vecDataTeam.NNNN.m_flBuybackCooldownTime`. Both start at zero on these
+replays. Respawn commonly resets to −1 on revival. For a positive deadline,
+`remaining_s` subtracts the pause-aware engine time at the query and clamps
+the result at zero. A missing timer is `None`. Remaining time can also be
+`None`, for example when a positive deadline needs a clock anchor that has
+yet to be observed. Expiry alone establishes neither revival nor buyback
+eligibility.
+
+At tick 56576 in replay 8974053011, player 3 bought back. The raw respawn
+deadline stayed at 1919.73 engine seconds, but packet-level life state
+returned to alive, so `respawn.remaining_s` became zero immediately.
+The buyback cooldown had about 480 seconds left. Each `observed_tick`
+tracks the last change to the value or its binding, including the alive
+transition for respawn. During a pause, `age_ticks` grows while the
+countdown stays frozen.
+
 ---
 
 ## Generated API
@@ -780,7 +817,7 @@ class GameState
 
 Immutable point-in-time match snapshot returned by :meth:`gem.ParsedMatch.at`.
 
-Source: [src/gem/results/state.py:259](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L259)
+Source: [src/gem/results/state.py:301](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L301)
 
 #### Dataclass fields
 
@@ -803,7 +840,7 @@ Signature: `def GameState.hero(self, hero: str) -> HeroState | None`
 
 Look up a hero snapshot by display name, NPC name, or bare suffix.
 
-Source: [src/gem/results/state.py:286](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L286)
+Source: [src/gem/results/state.py:328](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L328)
 
 ##### `player`
 
@@ -811,7 +848,7 @@ Signature: `def GameState.player(self, player_id: int) -> HeroState | None`
 
 Look up a hero snapshot by player slot (``0``-``9``).
 
-Source: [src/gem/results/state.py:303](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L303)
+Source: [src/gem/results/state.py:345](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L345)
 
 ## `gem.results.state.HeroState`
 
@@ -823,7 +860,7 @@ class HeroState
 
 Causal snapshot of one canonical player hero at a queried tick.
 
-Source: [src/gem/results/state.py:157](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L157)
+Source: [src/gem/results/state.py:193](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L193)
 
 #### Dataclass fields
 
@@ -854,6 +891,50 @@ Source: [src/gem/results/state.py:157](https://github.com/whanyu1212/gem-dota/bl
 | `sample_age_ticks` | `int` | `-` |
 | `inventory` | `HeroInventory \| None` | `None` |
 | `cooldowns` | `tuple[Cooldown, ...]` | `()` |
+| `facing` | `HeroFacing \| None` | `None` |
+| `respawn` | `HeroTimer \| None` | `None` |
+| `buyback_cooldown` | `HeroTimer \| None` | `None` |
+
+## `gem.results.state.HeroFacing`
+
+### `HeroFacing`
+
+```python
+class HeroFacing
+```
+
+Last packet observation of hero yaw.
+
+Source: [src/gem/results/state.py:157](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L157)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `yaw_degrees` | `float` | `-` |
+| `observed_tick` | `int` | `-` |
+| `age_ticks` | `int` | `-` |
+
+## `gem.results.state.HeroTimer`
+
+### `HeroTimer`
+
+```python
+class HeroTimer
+```
+
+Observed hero timer and its derived countdown at the query tick.
+
+Source: [src/gem/results/state.py:172](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L172)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `deadline_s` | `float` | `-` |
+| `remaining_s` | `float \| None` | `-` |
+| `observed_tick` | `int` | `-` |
+| `age_ticks` | `int` | `-` |
 
 ## `gem.results.state.Cooldown`
 
@@ -943,7 +1024,7 @@ class WardState
 
 Causal snapshot of one active ward at a queried tick.
 
-Source: [src/gem/results/state.py:218](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L218)
+Source: [src/gem/results/state.py:260](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L260)
 
 #### Dataclass fields
 
@@ -967,7 +1048,7 @@ class RuneState
 
 Snapshot of one active map rune at a queried tick (half-open lifetime).
 
-Source: [src/gem/results/state.py:237](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L237)
+Source: [src/gem/results/state.py:279](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L279)
 
 #### Dataclass fields
 
@@ -988,7 +1069,7 @@ class CourierState
 
 Causal snapshot of one team courier at a queried tick.
 
-Source: [src/gem/results/state.py:247](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L247)
+Source: [src/gem/results/state.py:289](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L289)
 
 #### Dataclass fields
 

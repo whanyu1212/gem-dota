@@ -61,21 +61,28 @@ impl Fixture {
             "m_flCooldownLength",
             "m_iLevel",
             "m_hAbilities",
+            "m_flRespawnTime",
+            "m_lifeState",
             "float32",
             "uint32[32]",
         ];
         let schema = CsvcMsgFlattenedSerializer {
             symbols: symbols.map(String::from).to_vec(),
-            serializers: [vec![0, 1, 10], vec![2, 3, 4, 7, 8, 9], vec![1, 5], vec![6]]
-                .into_iter()
-                .enumerate()
-                .map(|(i, fields_index)| ProtoFlattenedSerializerT {
-                    serializer_name_sym: Some(i as i32),
-                    fields_index,
-                    ..Default::default()
-                })
-                .collect(),
-            fields: [5, 4, 4, 4, 6, 4, 4, 18, 18, 4, 19]
+            serializers: [
+                vec![0, 1, 10, 11, 12],
+                vec![2, 3, 4, 7, 8, 9],
+                vec![1, 5],
+                vec![6],
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(i, fields_index)| ProtoFlattenedSerializerT {
+                serializer_name_sym: Some(i as i32),
+                fields_index,
+                ..Default::default()
+            })
+            .collect(),
+            fields: [5, 4, 4, 4, 6, 4, 4, 20, 20, 4, 21, 20, 4]
                 .into_iter()
                 .enumerate()
                 .map(|(i, ty)| ProtoFlattenedSerializerFieldT {
@@ -224,6 +231,25 @@ impl Fixture {
                 },
             )
             .unwrap();
+    }
+
+    fn respawn(&mut self, deadline: f32, life: u32) {
+        // PlusFour then PlusOne for m_flRespawnTime and m_lifeState.
+        self.write_delta(HERO, None, 251, 9, |bits| {
+            bits.put(deadline.to_bits(), 32);
+            bits.put(life, 8);
+        });
+    }
+
+    fn status(&self) -> &StatusHistory {
+        &self
+            .collectors
+            .players
+            .records
+            .inventories
+            .as_ref()
+            .unwrap()[0]
+            .status
     }
 
     fn cooldown(&mut self, index: u32, remaining: f32, length: f32) {
@@ -551,4 +577,51 @@ fn length_only_updates_preserve_the_countdown_and_reset_its_observation_age() {
     assert_eq!(cd.length_s, Some(12.0));
     assert_eq!(cd.remaining_s, Some(5.0));
     assert_eq!(cd.observed_tick, 1);
+}
+
+#[test]
+fn respawn_history_rejects_recycled_heroes_and_wrong_names() {
+    let mut f = Fixture::new();
+    f.end();
+    f.respawn(60., 2);
+    f.end();
+    f.delta(HERO, Some((0, 1)), 7, 4, &[0]);
+    f.respawn(90., 2);
+    f.end();
+    f.delta(CONTROLLER, None, 7, 4, &[(1 << 14) | HERO]);
+    f.end();
+    let read = |t| f.status().at_tick(t, "npc_dota_hero_axe", Some(50.)).1;
+    assert_eq!(read(0), None);
+    assert_eq!(read(1).unwrap().remaining_s, Some(10.));
+    assert_eq!(read(2), None);
+    assert_eq!(read(3).unwrap().remaining_s, Some(40.));
+    assert_eq!(f.status().at_tick(3, "other", Some(50.)).1, None);
+}
+
+#[test]
+fn respawn_overwrites_at_same_tick_and_unknown_inputs() {
+    let mut f = Fixture::new();
+    f.respawn(120., 1);
+    f.end();
+    f.respawn(90., 2);
+    f.end();
+    f.replay.tick = 1;
+    f.respawn(120., 2);
+    f.end();
+    f.respawn(0., 2);
+    f.end();
+    f.respawn(f32::NAN, 0);
+    f.end();
+    let read = |t, now| f.status().at_tick(t, "npc_dota_hero_axe", now).1;
+    assert_eq!(read(1, None).unwrap().remaining_s, None);
+    assert_eq!(
+        read(1, Some(119.)).unwrap(),
+        HeroTimer {
+            deadline_s: 120.,
+            remaining_s: Some(1.),
+            observed_tick: 0
+        }
+    );
+    assert_eq!(read(2, Some(121.)).unwrap().remaining_s, None);
+    assert_eq!(read(3, Some(121.)), None);
 }

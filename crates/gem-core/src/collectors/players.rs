@@ -12,7 +12,9 @@ use std::collections::{BTreeMap, HashMap};
 
 pub use cells::od_cell_index;
 use inventory::InventoryTracker;
-pub use inventory::{Cooldown, CooldownKind, HeroInventory, InventoryHistory, InventoryItem};
+pub use inventory::{
+    Cooldown, CooldownKind, HeroFacing, HeroInventory, HeroTimer, InventoryHistory, InventoryItem,
+};
 pub use scoreboard::{CounterRise, ScoreboardRow};
 pub use snapshot::PlayerSnapshot;
 pub use tick_start::{IntervalSample, LaneSample, StartingItem};

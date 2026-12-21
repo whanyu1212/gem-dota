@@ -4,8 +4,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::collectors::{
-    Cooldown, CourierSnapshot, HeroInventory, HeroVisibilityEvent, InventoryHistory,
-    PlayerSnapshot, Rune, VisibilityState, WardEvent, WardType,
+    Cooldown, CourierSnapshot, HeroFacing, HeroInventory, HeroTimer, HeroVisibilityEvent,
+    InventoryHistory, PlayerSnapshot, Rune, VisibilityState, WardEvent, WardType,
 };
 use crate::state::game_clock::{ClockError, GameClock, ParseTimestampError, parse_timestamp};
 
@@ -87,6 +87,9 @@ pub struct HeroState {
     pub inventory: Option<(u32, HeroInventory)>,
     /// Latest packet-level cooldown readings for learned abilities and held items.
     pub cooldowns: Vec<Cooldown>,
+    pub facing: Option<HeroFacing>,
+    pub respawn: Option<HeroTimer>,
+    pub buyback_cooldown: Option<HeroTimer>,
     pub sample_tick: u32,
     pub sample_age_ticks: u32,
 }
@@ -303,7 +306,7 @@ impl HeroTimeline {
             .push((ev.tick, ev.radiant_state, ev.dire_state));
     }
 
-    fn at_tick(&self, tick: u32) -> Option<HeroState> {
+    fn at_tick(&self, tick: u32, engine_s: Option<f64>) -> Option<HeroState> {
         let idx = self.ticks.partition_point(|&t| t <= tick);
         if idx == 0 {
             return None;
@@ -327,7 +330,14 @@ impl HeroTimeline {
         };
 
         let life_state = self.life_state[i];
+        let (facing, respawn, buyback_cooldown) =
+            self.inventory
+                .status
+                .at_tick(tick, &self.hero_name[i], engine_s);
         Some(HeroState {
+            facing,
+            respawn,
+            buyback_cooldown,
             player_id: self.player_id,
             hero_name: Arc::clone(&self.hero_name[i]),
             team: self.team[i],
@@ -399,6 +409,7 @@ pub struct StateInputs<'a> {
 pub struct StateIndex {
     config: StateConfig,
     clock: GameClock,
+    timer_anchor_tick: Option<u32>,
     heroes: Vec<HeroTimeline>,
     wards: Vec<WardRecord>,
     runes: Vec<RuneRecord>,
@@ -513,12 +524,18 @@ impl StateIndex {
         Self {
             config,
             clock,
+            timer_anchor_tick: None,
             heroes,
             wards,
             runes,
             courier_frames,
             courier_entries,
         }
+    }
+
+    pub(crate) fn with_timer_anchor(mut self, tick: Option<u32>) -> Self {
+        self.timer_anchor_tick = tick;
+        self
     }
 
     /// Move the optional packet histories into their corresponding hero timelines.
@@ -560,10 +577,18 @@ impl StateIndex {
             .format_tick(tick_i64)
             .unwrap_or_else(|_| "--:--".to_owned());
 
+        // The network offset becomes known at the horn. Never use a future
+        // anchor to count down a deadline earlier in the recording.
+        let engine_s = self
+            .timer_anchor_tick
+            .filter(|&start| start <= tick)
+            .and_then(|_| self.clock.game_start_time_s.zip(game_time_s))
+            .map(|(start, time)| start + time)
+            .filter(|t| t.is_finite());
         let heroes = self
             .heroes
             .iter()
-            .filter_map(|timeline| timeline.at_tick(tick))
+            .filter_map(|timeline| timeline.at_tick(tick, engine_s))
             .collect();
 
         let ward_upper = self.wards.partition_point(|w| w.placed_tick <= tick);

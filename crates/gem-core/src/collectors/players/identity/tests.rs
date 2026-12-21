@@ -287,8 +287,10 @@ fn retains_displaced_data_entities() {
         // Two data entities: the extractor observes and holds the second.
         packet(&mut manager, &mut canonical, &mut players, 0x280);
         packet(&mut manager, &mut canonical, &mut players, 0x281);
+        assert!(players.team_sources().iter().any(Option::is_some));
         spawn(&mut manager, &mut players, &canonical, 0, 4, 0);
         spawn(&mut manager, &mut players, &canonical, 1, 5, 0);
+        assert_eq!(players.team_sources(), [None; 3]);
         let retained = if team.is_some() {
             players.team_data(&manager, team)
         } else {

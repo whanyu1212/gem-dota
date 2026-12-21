@@ -356,6 +356,9 @@ pub struct GameClockTracker {
     pub combat_log_start_s: Option<i64>,
     pub combat_log_time_s: Option<i64>,
     pub duration_s: Option<i64>,
+    // The legacy clock defaults a missing network offset to zero. Deadline
+    // arithmetic needs evidence that the offset was actually observed.
+    pub(crate) timer_anchor_tick: Option<u32>,
     rounded_start_s: Option<i64>,
     open_pause: Option<(i64, i64)>,
     unpaused_state: Option<(i64, i64)>,
@@ -409,6 +412,7 @@ impl GameClockTracker {
         }
         self.clock.game_start_tick = Some(tick);
         self.clock.net_tick_offset = self.net_tick_offset(tick);
+        self.timer_anchor_tick = self.net_tick.map(|_| tick);
         Ok(true)
     }
 
@@ -515,6 +519,25 @@ impl GameClockTracker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn timer_anchor_requires_an_observed_network_offset() {
+        for net_tick in [None, Some(300)] {
+            let mut tracker = GameClockTracker {
+                net_tick,
+                ..Default::default()
+            };
+            let rules = GameRules {
+                game_start_time: Some(10.),
+                ..Default::default()
+            };
+            tracker.observe_game_start(rules, 300).unwrap();
+            tracker.on_net_tick(301);
+            tracker.observe_game_start(rules, 301).unwrap();
+            assert_eq!(tracker.clock.net_tick_offset, 0);
+            assert_eq!(tracker.timer_anchor_tick, net_tick);
+        }
+    }
 
     #[test]
     fn tick_only_clock_inverts_pauses() {

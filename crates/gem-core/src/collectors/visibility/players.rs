@@ -74,6 +74,8 @@ pub(in crate::collectors) struct CanonicalHeroes {
     resource_handles: [Option<u32>; RESOURCE_ROWS],
     resource_indices: Option<[usize; PLAYERS]>,
     team_slots: [Option<usize>; PLAYERS],
+    // Only a complete, current scan can establish team ownership for timers.
+    current_teams: [u8; PLAYERS],
     rows: [ResourceRow; RESOURCE_ROWS],
     generation: u64,
 }
@@ -88,6 +90,7 @@ impl Default for CanonicalHeroes {
             resource_handles: [None; RESOURCE_ROWS],
             resource_indices: None,
             team_slots: [None; PLAYERS],
+            current_teams: [0; PLAYERS],
             rows: std::array::from_fn(|_| ResourceRow::default()),
             generation: 0,
         }
@@ -111,22 +114,29 @@ impl CanonicalHeroes {
         let controller = schema.serializer_id("CDOTAPlayerController");
         self.controller_paths = ControllerPaths::resolve(schema, controller);
         self.controller_slots.clear();
+        self.current_teams.fill(0);
         self.generation = self.generation.wrapping_add(1);
     }
 
     pub fn observe_resource(&mut self, entity: &Entity, op: EntityOp) {
         if op.has(EntityOp::DELETED) {
             self.resource_handles.fill(None);
+            self.current_teams.fill(0);
             self.generation = self.generation.wrapping_add(1);
             return;
         }
         let valid = self.rows.iter().enumerate().filter_map(|(index, row)| {
             let team_slot = usize::try_from(read_integer(entity, &row.team_slot)?).ok()?;
-            matches!(read_integer(entity, &row.team), Some(2 | 3)).then_some((index, team_slot))
+            let team @ (2 | 3) = read_integer(entity, &row.team)? else {
+                return None;
+            };
+            Some((index, team_slot, team as u8))
         });
         let mut indices = [RESOURCE_ROWS; PLAYERS];
         let mut changed = false;
-        for (pid, (index, slot)) in valid.take(PLAYERS).enumerate() {
+        let mut teams = [0; PLAYERS];
+        for (pid, (index, slot, team)) in valid.take(PLAYERS).enumerate() {
+            teams[pid] = team;
             indices[pid] = index;
             if self.team_slots[pid] != Some(slot) {
                 self.team_slots[pid] = Some(slot);
@@ -134,8 +144,14 @@ impl CanonicalHeroes {
             }
         }
         // Partial scans refresh team slots but retain the last complete resource remap.
-        if indices[PLAYERS - 1] != RESOURCE_ROWS && self.resource_indices != Some(indices) {
+        if indices[PLAYERS - 1] == RESOURCE_ROWS {
+            teams.fill(0);
+        } else if self.resource_indices != Some(indices) {
             self.resource_indices = Some(indices);
+            changed = true;
+        }
+        if self.current_teams != teams {
+            self.current_teams = teams;
             changed = true;
         }
         let next_handles: [Option<u32>; RESOURCE_ROWS] = std::array::from_fn(|index| {
@@ -314,6 +330,15 @@ impl CanonicalHeroes {
             .and_then(|rows| rows.get(pid))
             .copied()
             .unwrap_or(pid)
+    }
+
+    /// Require an observed resource mapping for timers. The economy sampler's
+    /// pid % 5 fallback could otherwise expose a different player's deadline.
+    pub(in crate::collectors) fn observed_team_slot(&self, pid: usize, team: i64) -> Option<usize> {
+        if !matches!(team, 2 | 3) || i64::from(*self.current_teams.get(pid)?) != team {
+            return None;
+        }
+        self.team_slots[pid].filter(|&slot| slot < 5)
     }
 
     pub fn team_slot(&self, pid: usize) -> usize {

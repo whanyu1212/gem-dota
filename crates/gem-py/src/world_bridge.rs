@@ -1,6 +1,6 @@
 //! PyO3 bridge exposing `gem_core::world::StateIndex` for lazy `match.at()` queries.
 
-use gem_core::collectors::CooldownKind;
+use gem_core::collectors::{CooldownKind, HeroTimer};
 use gem_core::world::{HeroState, StateIndex, StateQueryError, WorldState};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -17,6 +17,7 @@ fn hero_state_to_py<'py>(
     h: HeroState,
     vis_arr: &[&Bound<'py, PyAny>; 3],
 ) -> PyResult<Bound<'py, PyTuple>> {
+    let timer = |t: HeroTimer| (t.deadline_s, t.remaining_s, t.observed_tick);
     let abilities = PyList::empty(py);
     for (name, level) in h.ability_levels {
         abilities.append((name.as_ref(), level))?;
@@ -80,6 +81,12 @@ fn hero_state_to_py<'py>(
             h.sample_age_ticks.into_pyobject(py)?.into_any(),
             inventory.into_pyobject(py)?.into_any(),
             cooldowns.into_any(),
+            h.facing
+                .map(|f| (f.yaw_degrees, f.observed_tick))
+                .into_pyobject(py)?
+                .into_any(),
+            h.respawn.map(timer).into_pyobject(py)?.into_any(),
+            h.buyback_cooldown.map(timer).into_pyobject(py)?.into_any(),
         ],
     )
 }

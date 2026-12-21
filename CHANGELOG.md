@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Historical hero facing, respawn and buyback cooldowns in `match.at()`
+  (HY-636). The opt-in heroes layer exposes yaw, observed engine timestamps
+  and pause-aware remaining seconds with independent observation ticks.
+  Default parsing and serialized match data are unchanged.
+
 - Historical ability and item cooldowns in `match.at()` (HY-636). With the
   heroes layer enabled, `HeroState.cooldowns` reports each learned ability's
   or held item's last observed remaining seconds, length, slot, handle and
