@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Historical ability and item cooldowns in `match.at()` (HY-636). With the
+  heroes layer enabled, `HeroState.cooldowns` reports each learned ability's
+  or held item's last observed remaining seconds, length, slot, handle and
+  observation tick. Missing readings stay distinct from zero.
+
 - Historical hero inventory in `match.at()` (HY-636). With the heroes layer
   enabled, `HeroState.inventory` reports occupied main, backpack, stash, TP and
   neutral slots, item handles, names, both charge counts and the tick of the last

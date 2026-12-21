@@ -16,7 +16,7 @@ use crate::state::entities::{Entity, EntityManager};
 use crate::state::string_table::StringTable;
 
 pub(super) const ITEM_SLOTS: usize = 17;
-const ABILITY_SLOTS: usize = 32;
+pub(super) const ABILITY_SLOTS: usize = 32;
 const TEAM_SLOTS: usize = 5;
 const RESOURCE_ROWS: usize = 30;
 pub(super) const NULL_HANDLE: u32 = 0xff_ffff;
@@ -29,6 +29,7 @@ fn serializer_slot(id: Option<SerializerId>) -> usize {
 }
 
 enum AbilitySlotPath {
+    Missing,
     One(FieldPath),
     Both(FieldPath, FieldPath),
 }
@@ -99,6 +100,18 @@ impl Default for PlayerSnapshot {
     }
 }
 
+impl AbilitySlotPath {
+    fn handle(&self, hero: &Entity) -> Option<u32> {
+        match self {
+            Self::Missing => None,
+            Self::One(path) => entity_u32(hero, path),
+            Self::Both(modern, legacy) => {
+                entity_u32(hero, modern).or_else(|| entity_u32(hero, legacy))
+            }
+        }
+    }
+}
+
 struct HeroPaths {
     team: Path,
     level: Path,
@@ -124,13 +137,13 @@ impl HeroPaths {
             (Arc::clone(&entity.class_name), Arc::from(fallback))
         });
         let abilities = (0..ABILITY_SLOTS)
-            .filter_map(|slot| {
+            .map(|slot| {
                 let modern = field(&format!("m_hAbilities.{slot:04}"));
                 let legacy = field(&format!("m_vecAbilities.{slot:04}"));
                 match (modern, legacy) {
-                    (Some(m), Some(l)) => Some(AbilitySlotPath::Both(m, l)),
-                    (Some(m), None) | (None, Some(m)) => Some(AbilitySlotPath::One(m)),
-                    (None, None) => None,
+                    (Some(m), Some(l)) => AbilitySlotPath::Both(m, l),
+                    (Some(m), None) | (None, Some(m)) => AbilitySlotPath::One(m),
+                    (None, None) => AbilitySlotPath::Missing,
                 }
             })
             .collect();
@@ -226,12 +239,7 @@ impl NamedEntities {
     ) -> Vec<(Arc<str>, i64)> {
         let mut learned: Vec<(Arc<str>, i64)> = Vec::with_capacity(8);
         for slot in slots {
-            let handle = match slot {
-                AbilitySlotPath::One(path) => entity_u32(hero, path),
-                AbilitySlotPath::Both(modern, legacy) => {
-                    entity_u32(hero, modern).or_else(|| entity_u32(hero, legacy))
-                }
-            };
+            let handle = slot.handle(hero);
             let Some(ability) = resolve_handle(manager, handle) else {
                 continue;
             };
@@ -330,6 +338,15 @@ impl SnapshotReader {
         self.entity_name(schema, names, hero).unwrap_or_else(|| {
             self.fallback_hero_name(&hero.class_name, serializer_slot(hero.serializer))
         })
+    }
+
+    pub(super) fn ability_handles(
+        &mut self,
+        schema: &SendTableSchema,
+        hero: &Entity,
+    ) -> [Option<u32>; ABILITY_SLOTS] {
+        let paths = &self.hero_paths(schema, hero).abilities;
+        std::array::from_fn(|i| paths[i].handle(hero).filter(|&h| h != NULL_HANDLE))
     }
 
     pub(super) fn item_handles(

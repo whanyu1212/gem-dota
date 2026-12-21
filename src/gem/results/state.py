@@ -126,6 +126,34 @@ class HeroInventory:
 
 
 @dataclass(frozen=True, slots=True)
+class Cooldown:
+    """Last packet observation of a learned ability or occupied item slot.
+
+    Attributes:
+        kind: Slot namespace, either ``"ability"`` or ``"item"``.
+        slot: Raw ability slot (0–31) or inventory slot (0–16).
+        handle: Entity handle including the serial, also used by `InventoryItem`.
+        name: EntityNames key or ``None`` if unresolved.
+        remaining_s: Observed ``m_fCooldown`` in seconds. No time is subtracted
+            between observations. Zero does not imply the hero can cast or use it.
+        length_s: Independently observed, quantized ``m_flCooldownLength`` in seconds.
+            Either field can be ``None`` when missing or invalid.
+        observed_tick: Last packet tick when this slot's identity or either
+            cooldown value changed. Independent of hero samples and charges.
+        age_ticks: Replay ticks since that change, including pauses.
+    """
+
+    kind: Literal["ability", "item"]
+    slot: int
+    handle: int
+    name: str | None
+    remaining_s: float | None
+    length_s: float | None
+    observed_tick: int
+    age_ticks: int
+
+
+@dataclass(frozen=True, slots=True)
 class HeroState:
     """Causal snapshot of one canonical player hero at a queried tick.
 
@@ -153,6 +181,8 @@ class HeroState:
         ability_levels: Learned ability levels as of the query tick.
         inventory: Packet-level inventory, or ``None`` without a usable observation
             for this hero. Independent of purchase events and dense samples.
+        cooldowns: Packet observations for abilities with positive level and
+            occupied hero item slots. Absence of an entry gives no cooldown evidence.
         sample_tick: Replay tick of the underlying hero sample (``<= state.tick``).
         sample_age_ticks: Elapsed replay ticks since ``sample_tick``.
     """
@@ -181,6 +211,7 @@ class HeroState:
     sample_tick: int
     sample_age_ticks: int
     inventory: HeroInventory | None = None
+    cooldowns: tuple[Cooldown, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -340,6 +371,10 @@ def _materialize_game_state(raw: tuple[Any, ...]) -> GameState:
             sample_tick=h[21],
             sample_age_ticks=h[22],
             inventory=_materialize_inventory(h[23], tick),
+            cooldowns=tuple(
+                Cooldown(kind, slot, handle, name, remaining, length, observed, tick - observed)
+                for kind, slot, handle, name, remaining, length, observed in h[24]
+            ),
         )
         for h in raw_heroes
     )

@@ -57,10 +57,16 @@ impl Fixture {
             "m_pEntity",
             "m_hAssignedHero",
             "m_nameStringTableIndex",
+            "m_fCooldown",
+            "m_flCooldownLength",
+            "m_iLevel",
+            "m_hAbilities",
+            "float32",
+            "uint32[32]",
         ];
         let schema = CsvcMsgFlattenedSerializer {
             symbols: symbols.map(String::from).to_vec(),
-            serializers: [vec![0, 1], vec![2, 3, 4], vec![1, 5], vec![6]]
+            serializers: [vec![0, 1, 10], vec![2, 3, 4, 7, 8, 9], vec![1, 5], vec![6]]
                 .into_iter()
                 .enumerate()
                 .map(|(i, fields_index)| ProtoFlattenedSerializerT {
@@ -69,7 +75,7 @@ impl Fixture {
                     ..Default::default()
                 })
                 .collect(),
-            fields: [5, 4, 4, 4, 6, 4, 4]
+            fields: [5, 4, 4, 4, 6, 4, 4, 18, 18, 4, 19]
                 .into_iter()
                 .enumerate()
                 .map(|(i, ty)| ProtoFlattenedSerializerFieldT {
@@ -147,6 +153,26 @@ impl Fixture {
         width: usize,
         values: &[u32],
     ) {
+        self.write_delta(index, create, paths, width, |bits| {
+            for &value in values {
+                let mut v = value;
+                while v >= 128 {
+                    bits.put(v | 128, 8);
+                    v >>= 7;
+                }
+                bits.put(v, 8);
+            }
+        });
+    }
+
+    fn write_delta(
+        &mut self,
+        index: u32,
+        create: Option<(u32, u32)>,
+        paths: u32,
+        width: usize,
+        write_values: impl FnOnce(&mut Bits),
+    ) {
         let mut bits = Bits::default();
         bits.put(index, 6);
         if let Some((class, serial)) = create {
@@ -159,14 +185,7 @@ impl Fixture {
         }
         bits.put(paths, width);
         bits.put(1, 2); // Finish
-        for &value in values {
-            let mut v = value;
-            while v >= 128 {
-                bits.put(v | 128, 8);
-                v >>= 7;
-            }
-            bits.put(v, 8);
-        }
+        write_values(&mut bits);
         let replay = &mut self.replay;
         replay
             .entity_manager
@@ -205,6 +224,25 @@ impl Fixture {
                 },
             )
             .unwrap();
+    }
+
+    fn cooldown(&mut self, index: u32, remaining: f32, length: f32) {
+        // PlusFour then PlusOne for the two unquantized test floats.
+        self.write_delta(index, None, 251, 9, |bits| {
+            bits.put(remaining.to_bits(), 32);
+            bits.put(length.to_bits(), 32);
+        });
+    }
+
+    fn cooldowns(&self, tick: u32) -> Vec<Cooldown> {
+        self.collectors
+            .players
+            .records
+            .inventories
+            .as_ref()
+            .unwrap()[0]
+            .cooldowns
+            .at_tick(tick, "npc_dota_hero_axe")
     }
 
     fn slots(&mut self, hero: u32, first: u32, second: u32) {
@@ -393,4 +431,124 @@ fn forwarded_entity_updates_also_invalidate_held_items() {
     f.delta(ITEM, None, 0, 1, &[2]);
     f.end();
     assert_eq!(f.at(1).unwrap().1.items[0].charges, Some(2));
+}
+
+#[test]
+fn cooldowns_follow_packet_changes_independently_of_charges_and_inventory() {
+    let mut f = Fixture::new();
+    f.end();
+    f.cooldown(ITEM, 12.0, 15.0);
+    f.end();
+    f.delta(ITEM, None, 0, 1, &[0]);
+    f.end();
+    f.cooldown(ITEM, 4.5, 15.0);
+    f.end();
+    f.cooldown(ITEM, 0.0, 15.0);
+    f.end();
+    f.replay.tick = 4;
+    f.cooldown(ITEM, 4.5, 15.0);
+    f.end();
+    f.cooldown(ITEM, 0.0, 15.0);
+    f.end();
+    assert_eq!(f.cooldowns(0)[0].remaining_s, None);
+    assert_eq!(f.at(1).unwrap().0, 0);
+    assert_eq!(f.at(2).unwrap().1.items[0].charges, Some(0));
+    for (tick, observed, remaining) in [
+        (1, 1, 12.0),
+        (2, 1, 12.0),
+        (3, 3, 4.5),
+        (4, 3, 4.5),
+        (5, 5, 0.0),
+    ] {
+        let cd = &f.cooldowns(tick)[0];
+        assert_eq!(cd.observed_tick, observed);
+        assert_eq!(cd.remaining_s, Some(remaining));
+        assert_eq!(cd.length_s, Some(15.0));
+    }
+}
+
+#[test]
+fn cooldowns_check_serial_and_do_not_fall_back_to_length() {
+    let mut f = Fixture::new();
+    f.cooldown(ITEM, 2.0, 5.0);
+    f.end();
+    f.slots(HERO, NULL_HANDLE, ITEM);
+    f.cooldown(ITEM, 1.0, 5.0);
+    f.end();
+    f.item(1, 7);
+    f.cooldown(ITEM, 9.0, 10.0);
+    f.end();
+    f.slots(HERO, (1 << 14) | ITEM, NULL_HANDLE);
+    f.end();
+    f.cooldown(ITEM, f32::NAN, 10.0);
+    f.end();
+    f.cooldown(ITEM, 0.0, -1.0);
+    f.end();
+    assert_eq!(f.cooldowns(0)[0].slot, 0);
+    assert_eq!(f.cooldowns(1).len(), 1);
+    assert_eq!(f.cooldowns(1)[0].slot, 1);
+    assert_eq!(f.cooldowns(1)[0].remaining_s, Some(1.0));
+    assert_eq!(f.cooldowns(2)[0].remaining_s, None);
+    assert_eq!(f.cooldowns(3)[0].remaining_s, Some(9.0));
+    assert_eq!(f.cooldowns(4)[0].remaining_s, None);
+    assert_eq!(f.cooldowns(4)[0].length_s, Some(10.0));
+    assert_eq!(f.cooldowns(5)[0].length_s, None);
+}
+
+#[test]
+fn ability_learning_and_removal_between_samples() {
+    let mut f = Fixture::new();
+    f.slots(HERO, NULL_HANDLE, NULL_HANDLE);
+    // PushOneLeftDeltaNRightZero with delta 3 for m_hAbilities.0000.
+    f.delta(HERO, None, 59 | (7 << 8), 11, &[ITEM]);
+    f.delta(ITEM, None, 11 | (3 << 5), 8, &[0]); // Unlearned
+    f.cooldown(ITEM, 8.0, 8.0);
+    f.end();
+    f.delta(ITEM, None, 11 | (3 << 5), 8, &[1]); // PlusN(6): m_iLevel
+    f.end();
+    f.cooldown(ITEM, 7.9, 8.0);
+    f.end();
+    f.delta(HERO, None, 59 | (7 << 8), 11, &[NULL_HANDLE]);
+    f.end();
+    assert!(f.cooldowns(0).is_empty());
+    let cd = &f.cooldowns(1)[0];
+    assert_eq!(cd.kind, CooldownKind::Ability);
+    assert_eq!(cd.slot, 0);
+    assert_eq!(cd.remaining_s, Some(8.0));
+    assert_eq!(f.cooldowns(2)[0].remaining_s, Some(7.9));
+    assert!(f.cooldowns(3).is_empty());
+}
+
+#[test]
+fn repeated_schema_cannot_backdate_a_cooldown_only_change() {
+    let mut f = Fixture::new();
+    f.cooldown(ITEM, 7.0, 10.0);
+    f.end();
+    f.replay.tick = 10;
+    f.cooldown(ITEM, 6.0, 10.0);
+    f.end();
+    f.collectors
+        .on_schema(f.replay.entity_manager.as_ref().unwrap().schema());
+    f.replay.tick = 9;
+    f.cooldown(ITEM, 0.0, 10.0);
+    f.end();
+    assert_eq!(f.cooldowns(9)[0].remaining_s, Some(7.0));
+    assert_eq!(f.cooldowns(10)[0].remaining_s, Some(6.0));
+}
+
+#[test]
+fn length_only_updates_preserve_the_countdown_and_reset_its_observation_age() {
+    let mut f = Fixture::new();
+    f.cooldown(ITEM, 5.0, 0.0);
+    f.end();
+    // PlusN(5): m_flCooldownLength in isolation.
+    f.write_delta(ITEM, None, 11 | (1 << 5), 8, |bits| {
+        bits.put(12f32.to_bits(), 32)
+    });
+    f.end();
+    assert_eq!(f.cooldowns(0)[0].length_s, Some(0.0));
+    let cd = &f.cooldowns(1)[0];
+    assert_eq!(cd.length_s, Some(12.0));
+    assert_eq!(cd.remaining_s, Some(5.0));
+    assert_eq!(cd.observed_tick, 1);
 }
