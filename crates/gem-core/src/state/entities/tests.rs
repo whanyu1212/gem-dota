@@ -1,29 +1,14 @@
 use prost::Message;
 
 use super::*;
+use crate::binary::test_bits::Bits;
 use crate::proto::{
     CDemoSendTables, CsvcMsgCreateStringTable, CsvcMsgFlattenedSerializer,
     ProtoFlattenedSerializerFieldT, ProtoFlattenedSerializerT, c_demo_class_info::ClassT,
 };
 use crate::schema::parse_send_tables;
 
-#[derive(Default)]
-struct Bits {
-    bytes: Vec<u8>,
-    pos: usize,
-}
-
 impl Bits {
-    fn put(&mut self, value: u32, width: usize) {
-        for bit in 0..width {
-            if self.pos % 8 == 0 {
-                self.bytes.push(0);
-            }
-            self.bytes[self.pos / 8] |= (((value >> bit) & 1) as u8) << (self.pos % 8);
-            self.pos += 1;
-        }
-    }
-
     fn command(&mut self, offset: u32, kind: u32) {
         if offset < 16 {
             self.put(offset, 6);

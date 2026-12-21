@@ -36,10 +36,11 @@ for fight in match.fights:
                 print(hero.hero_name, item.location, item.slot, inventory.observed_tick)
 ```
 
-The index compares canonical hero slots and item entities at the end of every
-decoded packet. It keeps the final change at each tick, including changes to
-charges alone. Changes between packets are invisible. `observed_tick` is the
-last inventory change at or before the query and can differ from the hero's
+The index tracks changes to hero slots and held item entities. At packet end it
+rereads affected heroes, so a move and a charge update in the same packet appear
+together. It keeps the final change at each tick, including changes to charges
+alone. Changes between packets are invisible. `observed_tick` is the last
+inventory change at or before the query and can differ from the hero's
 `sample_tick`. Track the same `handle` across moves.
 
 Slots 0–5 are main, 6–8 backpack, 9–14 stash, 15 TP and 16 neutral on the

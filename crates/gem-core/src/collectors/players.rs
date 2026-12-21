@@ -11,7 +11,7 @@ mod tick_start;
 use std::collections::{BTreeMap, HashMap};
 
 pub use cells::od_cell_index;
-use inventory::InventoryReader;
+use inventory::InventoryTracker;
 pub use inventory::{HeroInventory, InventoryHistory, InventoryItem};
 pub use scoreboard::{CounterRise, ScoreboardRow};
 pub use snapshot::PlayerSnapshot;
@@ -83,7 +83,7 @@ struct CombatTotals {
 pub(super) struct PlayerCollector {
     identity: PlayerIdentity,
     reader: SnapshotReader,
-    inventory: Option<Box<InventoryReader>>,
+    inventory: Option<Box<InventoryTracker>>,
     scoreboard: Scoreboard,
     sampling: Sampling,
     tick_start: TickStart,
@@ -116,27 +116,33 @@ impl PlayerCollector {
         self.records.inventories = Some(Box::default());
     }
 
+    #[inline]
+    pub(super) fn inventory_change(&mut self, entity: &Entity, op: EntityOp, hero: bool) {
+        if let Some(tracker) = self.inventory.as_mut() {
+            tracker.on_entity(entity, op, hero);
+        }
+    }
+
     pub(super) fn observe_inventory(&mut self, replay: &Replay, canonical: &CanonicalHeroes) {
-        let (Some(reader), Some(histories)) = (&mut self.inventory, &mut self.records.inventories)
-        else {
-            return;
-        };
-        let Some(state) = replay.entity_state() else {
-            return;
-        };
-        let names = state.string_tables.by_name(ENTITY_NAMES);
-        let heroes = self.identity.canonical_selection(state.manager, canonical);
-        for (hero, history) in heroes.slots.into_iter().zip(histories.iter_mut()) {
-            let inventory = hero.and_then(|hero| reader.read(&mut self.reader, state, names, hero));
-            history.observe(state.tick, inventory);
+        if let (Some(tracker), Some(histories)) =
+            (&mut self.inventory, &mut self.records.inventories)
+            && let Some(state) = replay.entity_state()
+        {
+            tracker.on_packet_end(
+                state,
+                canonical,
+                &self.identity,
+                &mut self.reader,
+                histories,
+            );
         }
     }
 
     pub(super) fn on_schema(&mut self, schema: &SendTableSchema) {
         self.identity.on_schema(schema);
         self.reader = SnapshotReader::default();
-        if let Some(reader) = self.inventory.as_deref_mut() {
-            *reader = InventoryReader::default();
+        if let Some(tracker) = self.inventory.as_deref_mut() {
+            *tracker = InventoryTracker::new(schema);
         }
         self.scoreboard.on_schema(schema);
     }

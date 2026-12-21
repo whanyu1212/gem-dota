@@ -230,7 +230,7 @@ fn drops_non_finite_position_and_mana() {
 
 #[test]
 fn inventory_distinguishes_missing_slots_empty_slots_and_unresolved_handles() {
-    use crate::collectors::players::InventoryReader;
+    use crate::collectors::players::inventory::InventoryReader;
     use crate::replay::EntityReplayState;
     let manager = EntityManager::new(schema());
     let mut hero = entity(manager.schema(), HERO);
