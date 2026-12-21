@@ -50,6 +50,36 @@ observation. An empty `items` tuple with no `unknown_slots` means all tracked
 slots were empty. An occupied slot can have an unresolved name or missing charge
 counts. A missing count is `None`, while zero is an observed value.
 
+## Cooldowns at a fight
+
+With the same heroes layer enabled, read the last observed cooldown for each
+copy of Black King Bar or a learned ability at the opening tick.
+
+```python
+for fight in match.fights:
+    for hero in match.at(tick=fight.start_tick).heroes:
+        for cd in hero.cooldowns:
+            if cd.name in {"item_black_king_bar", "axe_berserkers_call"}:
+                seconds = "unknown" if cd.remaining_s is None else f"{cd.remaining_s:.1f}s"
+                print(hero.hero_name, cd.name, cd.slot, seconds, cd.observed_tick)
+```
+
+`remaining_s` is the replay's last `m_fCooldown` reading in seconds. For
+example, in replay 8974053011 player 6's BKB changed to 95 seconds at tick
+75352. At 75355 the answer is still 95, with `age_ticks == 3`. The next
+reading, about 94.9, first appears at 75356. The index never counts down
+between packets or during a pause. A reset or reduction appears when observed.
+`length_s` reports the separate, quantized `m_flCooldownLength` field. It
+can stay positive after expiry or be zero during a countdown.
+
+Each entry identifies its `kind` and raw slot. Match items to `inventory.items`
+by `handle`, including across moves. Ability slots 0–31 require a positive
+`m_iLevel` at the packet boundary, which can differ from the sampled
+`ability_levels`. This includes learned passives and talents. Missing slots
+give no evidence. A missing or invalid reading is `None`. Zero means the
+replay reported zero cooldown. Charges, mana, slot restrictions and other
+conditions can still prevent use.
+
 ---
 
 ## Generated API
@@ -750,7 +780,7 @@ class GameState
 
 Immutable point-in-time match snapshot returned by :meth:`gem.ParsedMatch.at`.
 
-Source: [src/gem/results/state.py:228](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L228)
+Source: [src/gem/results/state.py:259](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L259)
 
 #### Dataclass fields
 
@@ -773,7 +803,7 @@ Signature: `def GameState.hero(self, hero: str) -> HeroState | None`
 
 Look up a hero snapshot by display name, NPC name, or bare suffix.
 
-Source: [src/gem/results/state.py:255](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L255)
+Source: [src/gem/results/state.py:286](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L286)
 
 ##### `player`
 
@@ -781,7 +811,7 @@ Signature: `def GameState.player(self, player_id: int) -> HeroState | None`
 
 Look up a hero snapshot by player slot (``0``-``9``).
 
-Source: [src/gem/results/state.py:272](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L272)
+Source: [src/gem/results/state.py:303](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L303)
 
 ## `gem.results.state.HeroState`
 
@@ -793,7 +823,7 @@ class HeroState
 
 Causal snapshot of one canonical player hero at a queried tick.
 
-Source: [src/gem/results/state.py:129](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L129)
+Source: [src/gem/results/state.py:157](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L157)
 
 #### Dataclass fields
 
@@ -823,6 +853,32 @@ Source: [src/gem/results/state.py:129](https://github.com/whanyu1212/gem-dota/bl
 | `sample_tick` | `int` | `-` |
 | `sample_age_ticks` | `int` | `-` |
 | `inventory` | `HeroInventory \| None` | `None` |
+| `cooldowns` | `tuple[Cooldown, ...]` | `()` |
+
+## `gem.results.state.Cooldown`
+
+### `Cooldown`
+
+```python
+class Cooldown
+```
+
+Last packet observation of a learned ability or occupied item slot.
+
+Source: [src/gem/results/state.py:129](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L129)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `kind` | `Literal['ability', 'item']` | `-` |
+| `slot` | `int` | `-` |
+| `handle` | `int` | `-` |
+| `name` | `str \| None` | `-` |
+| `remaining_s` | `float \| None` | `-` |
+| `length_s` | `float \| None` | `-` |
+| `observed_tick` | `int` | `-` |
+| `age_ticks` | `int` | `-` |
 
 ## `gem.results.state.HeroInventory`
 
@@ -887,7 +943,7 @@ class WardState
 
 Causal snapshot of one active ward at a queried tick.
 
-Source: [src/gem/results/state.py:187](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L187)
+Source: [src/gem/results/state.py:218](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L218)
 
 #### Dataclass fields
 
@@ -911,7 +967,7 @@ class RuneState
 
 Snapshot of one active map rune at a queried tick (half-open lifetime).
 
-Source: [src/gem/results/state.py:206](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L206)
+Source: [src/gem/results/state.py:237](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L237)
 
 #### Dataclass fields
 
@@ -932,7 +988,7 @@ class CourierState
 
 Causal snapshot of one team courier at a queried tick.
 
-Source: [src/gem/results/state.py:216](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L216)
+Source: [src/gem/results/state.py:247](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L247)
 
 #### Dataclass fields
 

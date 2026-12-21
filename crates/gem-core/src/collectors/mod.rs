@@ -39,9 +39,9 @@ pub use objectives::{
 };
 use players::PlayerCollector;
 pub use players::{
-    CombatNameUpdate, CounterRise, HeroInventory, IntervalSample, InventoryHistory, InventoryItem,
-    LaneSample, PlayerRecords, PlayerSnapshot, ScoreboardRow, StartingItem, TerminalHero,
-    od_cell_index,
+    CombatNameUpdate, Cooldown, CooldownKind, CounterRise, HeroInventory, IntervalSample,
+    InventoryHistory, InventoryItem, LaneSample, PlayerRecords, PlayerSnapshot, ScoreboardRow,
+    StartingItem, TerminalHero, od_cell_index,
 };
 pub use postgame::{BuildingStatus, PermanentBuffFlags, PostgameRecords};
 pub use runes::{Rune, RuneCollector, RuneOutcome};
@@ -146,7 +146,7 @@ impl EntityCollectors {
         }
     }
 
-    /// Collects historical hero inventory at packet boundaries for the heroes layer.
+    /// Collects historical hero inventory and cooldowns at packet boundaries.
     #[must_use]
     pub fn with_hero_inventory(mut self) -> Self {
         self.players.enable_inventory();
@@ -239,7 +239,7 @@ impl EntityCollectors {
                 mask: MASK_ALL,
                 update_sig: u64::MAX,
             });
-        // Held items can have no other subscribers and be skipped by the dispatcher.
+        // Items and abilities can have no other subscribers and be skipped by the dispatcher.
         self.players
             .inventory_change(entity, op, entry.mask & MASK_HERO != 0);
         entry

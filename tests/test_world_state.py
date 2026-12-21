@@ -174,12 +174,19 @@ class TestWorldStateAPI:
             couriers=(),
         )
         assert axe.inventory is None
+        assert axe.cooldowns == ()
         assert state.hero("Axe") is axe
         assert state.hero("axe") is axe
         assert state.hero("npc_dota_hero_axe") is axe
         assert state.hero("Anti-Mage") is None
         assert state.player(2) is axe
         assert state.player(0) is None
+
+
+def _cooldown(match: gem.ParsedMatch, tick: int, pid: int, name: str) -> gem.Cooldown:
+    hero = match.at(tick=tick).player(pid)
+    assert hero
+    return next(cd for cd in hero.cooldowns if cd.name == name)
 
 
 @pytest.mark.integration
@@ -239,6 +246,21 @@ def test_world_state_matches_full_replay_timelines() -> None:
         ]
         assert len(state.runes) == len(expected_active_runes)
 
+    # A 1,076-tick pause does not consume the observed TP cooldown.
+    tp = _cooldown(match, 20715, 0, "item_tpscroll")
+    paused = _cooldown(match, 21790, 0, "item_tpscroll")
+    assert paused.remaining_s == tp.remaining_s == pytest.approx(70.50045)
+    assert paused.observed_tick == tp.observed_tick == 20714
+    assert paused.age_ticks == 1076
+    assert _cooldown(match, 21792, 0, "item_tpscroll").remaining_s == pytest.approx(70.40045)
+
+    bkb = "item_black_king_bar"
+    assert _cooldown(match, 75351, 6, bkb).remaining_s == 0
+    used = _cooldown(match, 75355, 6, bkb)
+    assert used == gem.Cooldown("item", 1, 9570567, bkb, 95, pytest.approx(95.0029), 75352, 3)
+    assert _cooldown(match, 75356, 6, bkb).remaining_s == pytest.approx(94.9)
+    assert _cooldown(match, 78205, 6, bkb).remaining_s == 0
+
     # The same Ghost Scepter moves from stash to main between two dense samples.
     before, at, after = [match.at(tick=t).player(1) for t in (67627, 67628, 67629)]
     assert before and at and after
@@ -283,9 +305,22 @@ def test_inventory_changes_between_samples_on_742(short_replay_path: Path) -> No
         assert hero and hero.inventory
         return {item.slot: item for item in hero.inventory.items}
 
+    # The first pre-horn cast starts and expires on packet boundaries.
+    wolves = "lycan_summon_wolves"
+    assert not any(cd.name == wolves for h in match.at(tick=24093).heroes for cd in h.cooldowns)
+    assert _cooldown(match, 24113, 5, wolves).remaining_s == 0
+    cast = _cooldown(match, 24115, 5, wolves)
+    assert (cast.kind, cast.slot, cast.remaining_s) == ("ability", 0, 30)
+    assert (cast.observed_tick, cast.age_ticks) == (24114, 1)
+    assert _cooldown(match, 24116, 5, wolves).remaining_s == pytest.approx(29.9)
+    assert _cooldown(match, 25013, 5, wolves).remaining_s > 0
+    assert _cooldown(match, 25014, 5, wolves).remaining_s == 0
+
     smoke = items(59733)[5]
     assert smoke.name == "item_smoke_of_deceit"
     assert items(59734)[8].handle == smoke.handle
+    moved = _cooldown(match, 59734, 0, "item_smoke_of_deceit")
+    assert (moved.slot, moved.handle, moved.observed_tick) == (8, smoke.handle, 59734)
     assert items(70775)[8].handle == smoke.handle
     assert smoke.handle not in {item.handle for item in items(70776).values()}
 

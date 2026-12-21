@@ -195,6 +195,7 @@ from gem.results.serialization import (
 from gem.results.state import (
     DEFAULT_STATE_LAYERS,
     VALID_STATE_LAYERS,
+    Cooldown,
     CourierState,
     GameState,
     HeroInventory,
@@ -447,6 +448,7 @@ __all__ = [
     "VALID_STATE_LAYERS",
     "GameState",
     "HeroState",
+    "Cooldown",
     "HeroInventory",
     "InventoryItem",
     "WardState",

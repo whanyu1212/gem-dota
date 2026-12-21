@@ -1,14 +1,17 @@
-//! Packet-end inventory observations. See pinned Manta entity.go and Clarity
+//! Packet-end inventory and cooldown observations. See pinned Manta entity.go and Clarity
 //! Entities.java for handle identity, and OpenDota Parse.java (getHeroItem)
 //! for the empty sentinel, EntityNames and the two independent charge fields.
 
+mod cooldowns;
 mod dirty;
+pub use cooldowns::{Cooldown, CooldownKind};
+use cooldowns::{CooldownHistory, CooldownReader};
 
 use std::sync::Arc;
 
 use dirty::DirtyHeroes;
 
-use super::snapshot::{ITEM_SLOTS, NULL_HANDLE, SnapshotReader};
+use super::snapshot::{ABILITY_SLOTS, ITEM_SLOTS, NULL_HANDLE, SnapshotReader};
 use super::{ENTITY_NAMES, PlayerIdentity};
 use crate::collectors::fields::{read_integer, resolve};
 use crate::collectors::visibility::{CanonicalHeroes, PLAYERS};
@@ -40,29 +43,37 @@ pub struct HeroInventory {
 /// Missing observations interrupt a previous inventory. Same-tick packets
 /// collapse to the final state, including when a change is undone.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct InventoryHistory(Vec<(u32, Option<HeroInventory>)>);
+pub struct InventoryHistory {
+    inventories: Vec<(u32, Option<HeroInventory>)>,
+    pub(crate) cooldowns: CooldownHistory,
+}
 
 impl InventoryHistory {
     /// Returns false when the observation must be retried on a later packet.
     pub(crate) fn observe(&mut self, tick: u32, inventory: Option<&HeroInventory>) -> bool {
         // Never backdate a live entity table if a malformed stream regresses.
-        if let Some((last, _)) = self.0.last() {
+        if let Some((last, _)) = self.inventories.last() {
             if *last > tick {
                 return false;
             }
             if *last == tick {
-                self.0.pop();
+                self.inventories.pop();
             }
         }
-        if self.0.last().and_then(|(_, value)| value.as_ref()) != inventory {
-            self.0.push((tick, inventory.cloned()));
+        if self
+            .inventories
+            .last()
+            .and_then(|(_, value)| value.as_ref())
+            != inventory
+        {
+            self.inventories.push((tick, inventory.cloned()));
         }
         true
     }
 
     pub(crate) fn at_tick(&self, tick: u32, hero: &str) -> Option<(u32, HeroInventory)> {
-        let end = self.0.partition_point(|(t, _)| *t <= tick);
-        let (observed_tick, value) = self.0[..end].last()?;
+        let end = self.inventories.partition_point(|(t, _)| *t <= tick);
+        let (observed_tick, value) = self.inventories[..end].last()?;
         let inventory = value.as_ref().filter(|v| v.hero_name.as_ref() == hero)?;
         Some((*observed_tick, inventory.clone()))
     }
@@ -74,14 +85,16 @@ impl InventoryHistory {
 pub(super) struct InventoryTracker {
     dirty: DirtyHeroes,
     reader: InventoryReader,
+    cooldowns: CooldownReader,
+    last_tick: u32,
 }
 
 impl InventoryTracker {
-    pub(super) fn new(schema: &SendTableSchema) -> Self {
-        Self {
-            dirty: DirtyHeroes::new(schema),
-            ..Self::default()
-        }
+    pub(super) fn on_schema(&mut self, schema: &SendTableSchema) {
+        // The histories survive a schema replacement, so their tick guard must too.
+        self.dirty = DirtyHeroes::new(schema);
+        self.reader = InventoryReader::default();
+        self.cooldowns = CooldownReader::default();
     }
 
     #[inline]
@@ -101,6 +114,23 @@ impl InventoryTracker {
         let pending = self
             .dirty
             .take_pending(canonical.generation(), state, names);
+        // A regressing packet must not backdate even a cooldown-only change.
+        if state.tick < self.last_tick {
+            self.dirty.cooldowns.clear();
+            for pid in 0..PLAYERS {
+                self.dirty.defer(pid);
+            }
+            return;
+        }
+        self.last_tick = state.tick;
+        // A binding refresh below already includes all values on the new handles.
+        for (pid, slot) in self.dirty.cooldowns.drain(..) {
+            if pending & (1 << pid) == 0 {
+                histories[pid]
+                    .cooldowns
+                    .update(state, slot, &mut self.cooldowns);
+            }
+        }
         if pending == 0 {
             return;
         }
@@ -112,7 +142,20 @@ impl InventoryTracker {
             let hero = heroes.slots[pid];
             let inventory = hero.and_then(|h| self.reader.read(snapshots, state, names, h));
             if history.observe(state.tick, inventory) {
-                self.dirty.rebind(pid, hero, inventory);
+                let abilities = hero.map_or([None; ABILITY_SLOTS], |h| {
+                    snapshots.ability_handles(state.manager.schema(), h)
+                });
+                let hero_name =
+                    hero.map(|h| snapshots.snapshot_name(state.manager.schema(), names, h));
+                history.cooldowns.refresh(
+                    state,
+                    &mut self.cooldowns,
+                    snapshots,
+                    hero_name,
+                    inventory,
+                    &abilities,
+                );
+                self.dirty.rebind(pid, hero, inventory, &abilities);
             } else {
                 self.dirty.defer(pid);
             }

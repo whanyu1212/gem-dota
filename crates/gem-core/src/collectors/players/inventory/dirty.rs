@@ -7,26 +7,35 @@ use crate::schema::SendTableSchema;
 use crate::state::entities::{Entity, EntityOp, SLOT_MASK, resolve_field};
 use crate::state::string_table::StringTable;
 
-use super::{CHARGE_FIELDS, HeroInventory};
+use super::{ABILITY_SLOTS, CHARGE_FIELDS, HeroInventory, cooldowns::COOLDOWN_FIELDS};
 
 const ALL_PLAYERS: u16 = (1 << PLAYERS) - 1;
 
 /// Watch whole roots so writes to array elements and parent pointers both count.
 struct WatchedFields {
     player_ids: [Option<i32>; 2],
-    inventory: [Option<i32>; 4],
+    bindings: [Option<i32>; 7],
+    cooldowns: [Option<i32>; 2],
 }
 
 #[derive(Default)]
 pub(super) struct DirtyHeroes {
     fields: Vec<Option<WatchedFields>>,
     pending: u16,
+    pub(super) cooldowns: Vec<(usize, usize)>,
     // Multiple heroes may refer to the same entity. Keep unresolved handles
     // indexed too, so their eventual creation invalidates the observation.
-    owners: Vec<u16>,
+    owners: Vec<Bindings>,
     bound: [Vec<usize>; PLAYERS],
     hero_version: Option<(u64, u64)>,
     names_version: Option<(u64, usize, usize)>,
+}
+
+#[derive(Default)]
+struct Bindings {
+    players: u16,
+    // (player, combined slot) for cooldown-only deltas.
+    slots: Vec<(usize, usize)>,
 }
 
 impl DirtyHeroes {
@@ -37,7 +46,17 @@ impl DirtyHeroes {
             let root = |name| resolve_field(schema, id, name).map(|p| p.indices()[0]);
             fields[id.index()] = Some(WatchedFields {
                 player_ids: ["m_nPlayerID", "m_iPlayerID"].map(root),
-                inventory: ["m_hItems", "m_pEntity", CHARGE_FIELDS[0], CHARGE_FIELDS[1]].map(root),
+                bindings: [
+                    "m_hItems",
+                    "m_pEntity",
+                    CHARGE_FIELDS[0],
+                    CHARGE_FIELDS[1],
+                    "m_hAbilities",
+                    "m_vecAbilities",
+                    "m_iLevel",
+                ]
+                .map(root),
+                cooldowns: COOLDOWN_FIELDS.map(root),
             });
         }
         Self {
@@ -48,7 +67,8 @@ impl DirtyHeroes {
 
     #[inline]
     pub(super) fn on_entity(&mut self, entity: &Entity, op: EntityOp, hero: bool) {
-        let owners = self.owners.get(entity.index as usize).copied().unwrap_or(0);
+        let bindings = self.owners.get(entity.index as usize);
+        let owners = bindings.map_or(0, |b| b.players);
         if !hero && owners == 0 {
             return;
         }
@@ -65,15 +85,21 @@ impl DirtyHeroes {
             self.pending |= if hero { ALL_PLAYERS } else { owners };
             return;
         };
+        let mut cooldown_changed = false;
         for path in paths {
             let root = path.indices().first().copied();
             if hero && fields.player_ids.contains(&root) {
                 self.pending = ALL_PLAYERS;
                 return;
             }
-            if fields.inventory.contains(&root) {
+            if fields.bindings.contains(&root) {
                 self.pending |= owners;
+            } else if fields.cooldowns.contains(&root) {
+                cooldown_changed = true;
             }
+        }
+        if cooldown_changed && let Some(bindings) = bindings {
+            self.cooldowns.extend_from_slice(&bindings.slots);
         }
     }
 
@@ -104,29 +130,42 @@ impl DirtyHeroes {
         pid: usize,
         hero: Option<&Entity>,
         inventory: Option<&HeroInventory>,
+        abilities: &[Option<u32>],
     ) {
         let bit = 1 << pid;
         let indices = &mut self.bound[pid];
         for index in indices.drain(..) {
-            self.owners[index] &= !bit;
+            let owners = &mut self.owners[index];
+            owners.players &= !bit;
+            owners.slots.retain(|&(player, _)| player != pid);
         }
+        // Only invalidation uses the index. Reads always check the full handle.
+        let mut bind = |index: usize, slot: Option<usize>| {
+            indices.push(index);
+            if index >= self.owners.len() {
+                self.owners.resize_with(index + 1, Bindings::default);
+            }
+            let owners = &mut self.owners[index];
+            owners.players |= bit;
+            if let Some(slot) = slot {
+                owners.slots.push((pid, slot));
+            }
+        };
         if let Some(hero) = hero {
-            indices.push(hero.index as usize);
+            bind(hero.index as usize, None);
         }
         if let Some(inventory) = inventory {
-            // Only invalidation uses the index. Reading still checks the serial.
-            indices.extend(
-                inventory
-                    .items
-                    .iter()
-                    .map(|item| (item.handle & SLOT_MASK) as usize),
-            );
-        }
-        for &index in indices.iter() {
-            if index >= self.owners.len() {
-                self.owners.resize(index + 1, 0);
+            for item in &inventory.items {
+                bind(
+                    (item.handle & SLOT_MASK) as usize,
+                    Some(ABILITY_SLOTS + item.slot),
+                );
             }
-            self.owners[index] |= bit;
+        }
+        for (slot, handle) in abilities.iter().enumerate() {
+            if let Some(handle) = handle {
+                bind((handle & SLOT_MASK) as usize, Some(slot));
+            }
         }
     }
 }

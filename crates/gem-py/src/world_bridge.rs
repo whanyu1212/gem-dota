@@ -1,5 +1,6 @@
 //! PyO3 bridge exposing `gem_core::world::StateIndex` for lazy `match.at()` queries.
 
+use gem_core::collectors::CooldownKind;
 use gem_core::world::{HeroState, StateIndex, StateQueryError, WorldState};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -19,6 +20,22 @@ fn hero_state_to_py<'py>(
     let abilities = PyList::empty(py);
     for (name, level) in h.ability_levels {
         abilities.append((name.as_ref(), level))?;
+    }
+    let cooldowns = PyList::empty(py);
+    for cd in h.cooldowns {
+        let kind = match cd.kind {
+            CooldownKind::Ability => "ability",
+            CooldownKind::Item => "item",
+        };
+        cooldowns.append((
+            kind,
+            cd.slot,
+            cd.handle,
+            cd.name.as_deref(),
+            cd.remaining_s,
+            cd.length_s,
+            cd.observed_tick,
+        ))?;
     }
     let inventory = if let Some((tick, inventory)) = h.inventory {
         let items = PyList::empty(py);
@@ -62,6 +79,7 @@ fn hero_state_to_py<'py>(
             h.sample_tick.into_pyobject(py)?.into_any(),
             h.sample_age_ticks.into_pyobject(py)?.into_any(),
             inventory.into_pyobject(py)?.into_any(),
+            cooldowns.into_any(),
         ],
     )
 }
