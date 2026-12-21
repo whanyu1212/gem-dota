@@ -1303,8 +1303,9 @@ class ParsedMatch:
         """Reconstruct causal world state at a timestamp, game time, or replay tick.
 
         Requires parsing with ``state=True`` or ``state=StateConfig(...)``.
-        The heroes layer includes packet-level inventory changes. Use
-        ``hero.inventory.observed_tick`` for their timing when available.
+        The heroes and couriers layers include packet-level inventory changes.
+        Use ``inventory.observed_tick`` for their timing when available.
+        Courier health and life state have a separate ``status_tick``.
 
         Args:
             timestamp: Signed ``MM:SS`` / ``MM:SS.frac`` clock string (e.g.

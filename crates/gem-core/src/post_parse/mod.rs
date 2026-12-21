@@ -242,6 +242,7 @@ pub fn assemble_match_with_state(
     let MatchCollectorRecords {
         draft,
         courier,
+        courier_histories,
         runes,
         buybacks,
         gold_final,
@@ -268,11 +269,16 @@ pub fn assemble_match_with_state(
                 hero_visibility: &visibility.hero_events,
                 wards: &ward_events,
                 runes: &runes,
-                couriers: &courier,
+                couriers: if courier_histories.is_some() {
+                    &[]
+                } else {
+                    &courier
+                },
             },
         )
         .with_timer_anchor(replay.clock.timer_anchor_tick)
         .with_inventories(player_records.inventories)
+        .with_couriers(courier_histories)
     });
 
     // 1. Build NPC snapshot index for smoke/vision before consuming dense snapshots.

@@ -23,23 +23,7 @@ use crate::schema::{FieldPath, SendTableSchema};
 use crate::state::entities::{Entity, EntityOp};
 use crate::state::string_table::StringTable;
 
-type Changes<T> = Vec<(u32, Option<T>)>;
-
-// Packet ticks are monotone at the tracker boundary. Collapse same-tick
-// overwrites, including a change followed by a return to the previous value.
-fn record<T: PartialEq>(log: &mut Changes<T>, tick: u32, value: Option<T>) {
-    if log.last().is_some_and(|(t, _)| *t == tick) {
-        log.pop();
-    }
-    if log.last().and_then(|(_, v)| v.as_ref()) != value.as_ref() {
-        log.push((tick, value));
-    }
-}
-
-fn latest<T: Clone>(log: &Changes<T>, tick: u32) -> (u32, Option<T>) {
-    let end = log.partition_point(|(t, _)| *t <= tick);
-    log[..end].last().cloned().unwrap_or_default()
-}
+use crate::collectors::changes::{Changes, latest, record};
 
 const CHARGE_FIELDS: [&str; 2] = ["m_iCurrentCharges", "m_iSecondaryCharges"];
 
@@ -201,7 +185,7 @@ impl InventoryTracker {
 
 #[derive(Default)]
 pub(super) struct InventoryReader {
-    charge_paths: Vec<Option<[Option<FieldPath>; 2]>>,
+    items: ItemReader,
     // Reuse the buffers across players and packets. Only changes enter the log.
     scratch: HeroInventory,
 }
@@ -217,11 +201,45 @@ impl InventoryReader {
         let schema = state.manager.schema();
         let handles = reader.item_handles(schema, hero);
         let inventory = &mut self.scratch;
-        inventory.items.clear();
-        inventory.unknown_slots.clear();
-        for (slot, handle) in handles.into_iter().enumerate() {
+        self.items.read(
+            reader,
+            state,
+            names,
+            handles.into_iter(),
+            &mut inventory.items,
+            &mut inventory.unknown_slots,
+        );
+        if inventory.unknown_slots.len() == ITEM_SLOTS {
+            return None;
+        }
+        inventory.hero_name = reader.snapshot_name(schema, names, hero);
+        Some(inventory)
+    }
+}
+
+/// Resolve only the handles actually present on this unit, including
+/// unresolved occupants whose entity or name may arrive on a later packet.
+#[derive(Default)]
+pub(in crate::collectors) struct ItemReader {
+    charge_paths: Vec<Option<[Option<FieldPath>; 2]>>,
+}
+
+impl ItemReader {
+    pub(in crate::collectors) fn read(
+        &mut self,
+        reader: &mut SnapshotReader,
+        state: EntityReplayState<'_>,
+        names: Option<&StringTable>,
+        handles: impl Iterator<Item = Option<u32>>,
+        items: &mut Vec<InventoryItem>,
+        unknown_slots: &mut Vec<usize>,
+    ) {
+        let schema = state.manager.schema();
+        items.clear();
+        unknown_slots.clear();
+        for (slot, handle) in handles.enumerate() {
             let Some(handle) = handle else {
-                inventory.unknown_slots.push(slot);
+                unknown_slots.push(slot);
                 continue;
             };
             if handle == NULL_HANDLE {
@@ -244,7 +262,7 @@ impl InventoryReader {
             } else {
                 [None, None]
             };
-            inventory.items.push(InventoryItem {
+            items.push(InventoryItem {
                 slot,
                 handle,
                 name,
@@ -252,11 +270,6 @@ impl InventoryReader {
                 secondary_charges,
             });
         }
-        if inventory.unknown_slots.len() == ITEM_SLOTS {
-            return None;
-        }
-        inventory.hero_name = reader.snapshot_name(schema, names, hero);
-        Some(inventory)
     }
 }
 

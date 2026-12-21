@@ -4,8 +4,9 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::collectors::{
-    Cooldown, CourierSnapshot, HeroFacing, HeroInventory, HeroTimer, HeroVisibilityEvent,
-    InventoryHistory, PlayerSnapshot, Rune, VisibilityState, WardEvent, WardType,
+    Cooldown, CourierHistory, CourierInventory, CourierSnapshot, CourierStatus, HeroFacing,
+    HeroInventory, HeroTimer, HeroVisibilityEvent, InventoryHistory, PlayerSnapshot, Rune,
+    VisibilityState, WardEvent, WardType,
 };
 use crate::state::game_clock::{ClockError, GameClock, ParseTimestampError, parse_timestamp};
 
@@ -119,7 +120,7 @@ pub struct RuneState {
 }
 
 /// Reconstructed state of one courier at a query tick.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CourierState {
     pub team: i64,
     pub state: i64,
@@ -127,6 +128,25 @@ pub struct CourierState {
     pub position: Option<(f64, f64)>,
     pub sample_tick: u32,
     pub sample_age_ticks: u32,
+    pub handle: Option<u32>,
+    pub status: Option<(u32, CourierStatus)>,
+    pub inventory: Option<(u32, CourierInventory)>,
+}
+
+impl CourierState {
+    fn from_sample(c: CourierSnapshot, tick: u32, history: Option<&CourierHistory>) -> Self {
+        Self {
+            team: c.team,
+            state: c.state,
+            flying: c.flying,
+            position: c.x.zip(c.y),
+            sample_tick: c.tick,
+            sample_age_ticks: tick - c.tick,
+            handle: history.map(|h| h.handle),
+            status: history.and_then(|h| h.status_at(tick)),
+            inventory: history.and_then(|h| h.inventory_at(tick)),
+        }
+    }
 }
 
 /// Point-in-time match snapshot materialized on demand from [`StateIndex`].
@@ -413,6 +433,7 @@ pub struct StateIndex {
     heroes: Vec<HeroTimeline>,
     wards: Vec<WardRecord>,
     runes: Vec<RuneRecord>,
+    courier_histories: Option<Vec<CourierHistory>>,
     courier_frames: Vec<CourierFrame>,
     courier_entries: Vec<CourierSnapshot>,
 }
@@ -528,9 +549,19 @@ impl StateIndex {
             heroes,
             wards,
             runes,
+            courier_histories: None,
             courier_frames,
             courier_entries,
         }
+    }
+
+    /// Use full courier lifetimes instead of anonymous sampled frames.
+    #[must_use]
+    pub fn with_couriers(mut self, histories: Option<Vec<CourierHistory>>) -> Self {
+        if self.config.layers.contains(StateLayers::COURIERS) {
+            self.courier_histories = histories;
+        }
+        self
     }
 
     pub(crate) fn with_timer_anchor(mut self, tick: Option<u32>) -> Self {
@@ -619,20 +650,18 @@ impl StateIndex {
             .collect();
 
         let courier_idx = self.courier_frames.partition_point(|f| f.tick <= tick);
-        let couriers = if courier_idx == 0 {
+        let couriers = if let Some(histories) = &self.courier_histories {
+            histories
+                .iter()
+                .filter_map(|h| Some(CourierState::from_sample(h.sample_at(tick)?, tick, Some(h))))
+                .collect()
+        } else if courier_idx == 0 {
             Vec::new()
         } else {
             let frame = self.courier_frames[courier_idx - 1];
             self.courier_entries[frame.start..frame.end]
                 .iter()
-                .map(|c| CourierState {
-                    team: c.team,
-                    state: c.state,
-                    flying: c.flying,
-                    position: c.x.zip(c.y),
-                    sample_tick: frame.tick,
-                    sample_age_ticks: tick - frame.tick,
-                })
+                .map(|&c| CourierState::from_sample(c, tick, None))
                 .collect()
         };
 

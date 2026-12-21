@@ -1525,6 +1525,9 @@ fn parse_assembled_match(
         if state_config.is_some_and(|config| config.layers.contains(StateLayers::HEROES)) {
             collectors = collectors.with_hero_inventory();
         }
+        if state_config.is_some_and(|config| config.layers.contains(StateLayers::COURIERS)) {
+            collectors = collectors.with_courier_state();
+        }
         let mut replay =
             parse_replay_file(&path, &mut collectors).map_err(|err| io_err_to_py(err, path))?;
         if let Some(ReplayError::Clock(error)) = replay.parse_error {

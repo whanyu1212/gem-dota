@@ -286,8 +286,58 @@ class RuneState:
 
 
 @dataclass(frozen=True, slots=True)
+class CourierItem:
+    """One occupied raw courier slot, without hero inventory area labels.
+
+    Attributes:
+        slot: Zero-based index in the courier's item vector.
+        handle: Full item handle, including the serial, preserved across transfers.
+        name: EntityNames key when resolved.
+        charges: Observed primary charges, including zero, or ``None`` if unknown.
+        secondary_charges: Independent secondary charges, or ``None`` if unknown.
+    """
+
+    slot: int
+    handle: int
+    name: str | None
+    charges: int | None
+    secondary_charges: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class CourierInventory:
+    """Packet-end contents of raw courier slots 0–24 on patches 7.41 and 7.42.
+
+    Attributes:
+        observed_tick: Tick when the contents or item details last changed.
+        age_ticks: Ticks since that observation.
+        items: Occupied slots in order, including unresolved handles.
+        unknown_slots: Unobserved slots. Slots absent from both tuples were empty.
+    """
+
+    observed_tick: int
+    age_ticks: int
+    items: tuple[CourierItem, ...]
+    unknown_slots: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class CourierState:
-    """Causal snapshot of one team courier at a queried tick."""
+    """One courier entity as of the query tick.
+
+    Team, courier action state, flight and position are sampled. Owner, health
+    and life state share a packet-level observation. Inventory has its own age.
+
+    Attributes:
+        handle: Full courier handle, including the serial.
+        owner_player_id: Direct nonnegative ``m_nPlayerOwnerID``, when available.
+        hp: Current observed health, including zero.
+        max_hp: Observed maximum health.
+        life_state: Raw ``m_lifeState``, distinct from the sampled action ``state``.
+        status_tick: Last packet tick when owner, HP, max HP or life state changed.
+        status_age_ticks: Ticks since that observation.
+        inventory: Carried items, or ``None`` if no slots could be read.
+    """
 
     team: int
     state: int
@@ -295,6 +345,19 @@ class CourierState:
     position: tuple[float, float] | None
     sample_tick: int
     sample_age_ticks: int
+    handle: int | None = None
+    owner_player_id: int | None = None
+    hp: int | None = None
+    max_hp: int | None = None
+    life_state: int | None = None
+    status_tick: int | None = None
+    status_age_ticks: int | None = None
+    inventory: CourierInventory | None = None
+
+    @property
+    def alive(self) -> bool | None:
+        """Derive aliveness from life state alone, preserving unknown readings."""
+        return None if self.life_state is None else self.life_state == 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -313,7 +376,7 @@ class GameState:
         heroes: Active hero snapshots in player-slot order.
         wards: Active observer and sentry wards.
         runes: Active runes currently on the map.
-        couriers: Latest sampled couriers as of ``tick``.
+        couriers: Courier entities present at ``tick``.
     """
 
     tick: int
@@ -372,6 +435,33 @@ def _materialize_inventory(raw: Any, tick: int) -> HeroInventory | None:
         age_ticks=tick - observed_tick,
         items=tuple(InventoryItem(*item) for item in items),
         unknown_slots=tuple(unknown_slots),
+    )
+
+
+def _materialize_courier(raw: Any, tick: int) -> CourierState:
+    team, state, flying, position, sample_tick, sample_age, handle, status, cargo = raw
+    observed, owner, hp, max_hp, life = status or (None,) * 5
+    inventory = None
+    if cargo is not None:
+        changed, items, unknown = cargo
+        inventory = CourierInventory(
+            changed, tick - changed, tuple(CourierItem(*item) for item in items), tuple(unknown)
+        )
+    return CourierState(
+        team=team,
+        state=state,
+        flying=flying,
+        position=position,
+        sample_tick=sample_tick,
+        sample_age_ticks=sample_age,
+        handle=handle,
+        owner_player_id=owner,
+        hp=hp,
+        max_hp=max_hp,
+        life_state=life,
+        status_tick=observed,
+        status_age_ticks=None if observed is None else tick - observed,
+        inventory=inventory,
     )
 
 
@@ -451,17 +541,7 @@ def _materialize_game_state(raw: tuple[Any, ...]) -> GameState:
         )
         for r in raw_runes
     )
-    couriers = tuple(
-        CourierState(
-            team=c[0],
-            state=c[1],
-            flying=c[2],
-            position=c[3],
-            sample_tick=c[4],
-            sample_age_ticks=c[5],
-        )
-        for c in raw_couriers
-    )
+    couriers = tuple(_materialize_courier(c, tick) for c in raw_couriers)
     return GameState(
         tick=tick,
         game_time_s=game_time_s,

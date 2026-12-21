@@ -17,6 +17,7 @@ const HERO: u32 = 1;
 const ITEM: u32 = 2;
 const CONTROLLER: u32 = 3;
 const OTHER_HERO: u32 = 4;
+const COURIER: u32 = 5;
 
 impl Bits {
     fn key(&mut self, name: &str) {
@@ -63,8 +64,12 @@ impl Fixture {
             "m_hAbilities",
             "m_flRespawnTime",
             "m_lifeState",
+            "m_nPlayerOwnerID",
+            "m_iHealth",
+            "m_iMaxHealth",
             "float32",
             "uint32[32]",
+            "CDOTA_Unit_Courier",
         ];
         let schema = CsvcMsgFlattenedSerializer {
             symbols: symbols.map(String::from).to_vec(),
@@ -73,16 +78,17 @@ impl Fixture {
                 vec![2, 3, 4, 7, 8, 9],
                 vec![1, 5],
                 vec![6],
+                vec![0, 13, 14, 15, 12],
             ]
             .into_iter()
             .enumerate()
             .map(|(i, fields_index)| ProtoFlattenedSerializerT {
-                serializer_name_sym: Some(i as i32),
+                serializer_name_sym: Some([0, 1, 2, 3, 25][i]),
                 fields_index,
                 ..Default::default()
             })
             .collect(),
-            fields: [5, 4, 4, 4, 6, 4, 4, 20, 20, 4, 21, 20, 4]
+            fields: [5, 4, 4, 4, 6, 4, 4, 23, 23, 4, 24, 23, 4, 4, 4, 4]
                 .into_iter()
                 .enumerate()
                 .map(|(i, ty)| ProtoFlattenedSerializerFieldT {
@@ -107,7 +113,7 @@ impl Fixture {
             .unwrap();
         let mut replay = Replay::default();
         let mut baselines = Bits::default();
-        for id in 0..3 {
+        for id in 0..4 {
             baselines.key(&id.to_string());
             baselines.put(1, 1);
             baselines.put(1, 17);
@@ -117,7 +123,7 @@ impl Fixture {
             .string_tables
             .create(&CsvcMsgCreateStringTable {
                 name: Some("instancebaseline".into()),
-                num_entries: Some(3),
+                num_entries: Some(4),
                 string_data: Some(baselines.bytes),
                 ..Default::default()
             })
@@ -126,6 +132,7 @@ impl Fixture {
             &CDemoClassInfo {
                 classes: symbols[..3]
                     .iter()
+                    .chain([&symbols[25]])
                     .enumerate()
                     .map(|(i, name)| ClassT {
                         class_id: Some(i as i32),
@@ -136,7 +143,9 @@ impl Fixture {
             },
             &replay.string_tables,
         );
-        let mut collectors = EntityCollectors::new([], 150).with_hero_inventory();
+        let mut collectors = EntityCollectors::new([], 150)
+            .with_hero_inventory()
+            .with_courier_state();
         collectors.on_schema(manager.schema());
         replay.entity_manager = Some(manager);
         let mut f = Self {
@@ -624,4 +633,126 @@ fn respawn_overwrites_at_same_tick_and_unknown_inputs() {
     );
     assert_eq!(read(2, Some(121.)).unwrap().remaining_s, None);
     assert_eq!(read(3, Some(121.)), None);
+}
+
+#[test]
+fn courier_transfer_and_item_only_changes_preserve_unknowns_and_handle_identity() {
+    let mut f = Fixture::new();
+    f.end();
+    f.delta(COURIER, Some((3, 1)), 7, 7, &[0, 6, 6, 0]);
+    f.slots(COURIER, ITEM, NULL_HANDLE);
+    f.slots(HERO, NULL_HANDLE, NULL_HANDLE);
+    f.delta(ITEM, None, 0, 1, &[2]);
+    f.end();
+    f.delta(ITEM, None, 7, 4, &[0]);
+    f.end();
+    f.item(1, 9); // different serial at the held item's index
+    f.end();
+    f.slots(COURIER, NULL_HANDLE, (1 << 14) | ITEM);
+    f.end();
+    f.slots(COURIER, NULL_HANDLE, NULL_HANDLE);
+    f.end();
+    assert!(f.at(1).unwrap().1.items.is_empty());
+    let records = f.collectors.finish_for_match(&f.replay);
+    let h = &records.courier_histories.unwrap()[0];
+    assert_eq!(h.sample_at(0), None);
+    assert_eq!(h.status_at(5).unwrap().0, 1);
+    assert_eq!(h.status_at(1).unwrap().1.owner_player_id, Some(0));
+    for (tick, slot, charges, secondary) in [
+        (1, 0, Some(2), Some(1)),
+        (2, 0, Some(2), Some(0)),
+        (3, 0, None, None),
+        (4, 1, Some(9), Some(1)),
+    ] {
+        let (observed, inv) = h.inventory_at(tick).unwrap();
+        assert_eq!(observed, tick);
+        assert_eq!(inv.unknown_slots, (2..25).collect::<Vec<_>>());
+        let item = &inv.items[0];
+        assert_eq!(
+            (item.slot, item.charges, item.secondary_charges),
+            (slot, charges, secondary)
+        );
+        assert_eq!(item.handle, if tick == 4 { (1 << 14) | ITEM } else { ITEM });
+    }
+    assert!(h.inventory_at(5).unwrap().1.items.is_empty());
+}
+
+#[test]
+fn courier_replacement_and_silent_displacement_end_old_lifetimes() {
+    let mut f = Fixture::new();
+    f.delta(COURIER, Some((3, 0)), 7, 7, &[2, 6, 6, 0]);
+    f.slots(COURIER, ITEM, NULL_HANDLE);
+    f.end();
+    f.delta(COURIER, None, 7, 7, &[2, 0, 6, 1]);
+    f.end();
+    f.replay.tick = 1;
+    f.delta(COURIER, None, 7, 7, &[2, 6, 6, 0]);
+    f.end();
+    f.delta(COURIER, Some((3, 1)), 91, 9, &[NULL_HANDLE, NULL_HANDLE]);
+    f.end();
+    f.delta(COURIER, Some((1, 2)), 0, 1, &[9]);
+    f.end();
+    let histories = f
+        .collectors
+        .finish_for_match(&f.replay)
+        .courier_histories
+        .unwrap();
+    let old = &histories[0];
+    let new = &histories[1];
+    assert_eq!(old.status_at(1).unwrap().0, 0);
+    assert_eq!(old.sample_at(1).unwrap().tick, 0);
+    assert!(old.sample_at(2).is_none());
+    assert!(new.sample_at(1).is_none());
+    assert_eq!(new.handle, (1 << 14) | COURIER);
+    assert_eq!(new.sample_at(2).unwrap().tick, 2);
+    assert!(new.status_at(2).is_none());
+    assert!(new.inventory_at(2).unwrap().1.items.is_empty());
+    assert!(new.sample_at(3).is_none());
+}
+
+#[test]
+fn courier_partial_status_late_names_and_slot_reset_are_causal() {
+    let mut f = Fixture::new();
+    f.replay.tick = 10;
+    f.delta(COURIER, Some((3, 0)), 7, 4, &[0]); // only the owner is known
+    f.end();
+    f.replay.tick = 9;
+    f.slots(COURIER, ITEM, NULL_HANDLE);
+    f.end();
+    f.replay.tick = 11;
+    f.end();
+    f.replay
+        .string_tables
+        .create(&CsvcMsgCreateStringTable {
+            name: Some("EntityNames".into()),
+            num_entries: Some(1),
+            string_data: Some(Bits::names("item_a")),
+            ..Default::default()
+        })
+        .unwrap();
+    f.end();
+    f.replay
+        .entity_manager
+        .as_mut()
+        .unwrap()
+        .on_server_info(&CsvcMsgServerInfo {
+            max_classes: Some(3),
+            ..Default::default()
+        })
+        .unwrap();
+    f.end();
+    let records = f.collectors.finish_for_match(&f.replay);
+    let h = &records.courier_histories.unwrap()[0];
+    let (tick, status) = h.status_at(12).unwrap();
+    assert_eq!(
+        (tick, status.owner_player_id, status.hp, status.life_state),
+        (10, Some(0), None, None)
+    );
+    assert!(h.inventory_at(10).is_none());
+    assert_eq!(h.inventory_at(11).unwrap().1.items[0].name, None);
+    assert_eq!(
+        h.inventory_at(12).unwrap().1.items[0].name.as_deref(),
+        Some("item_a")
+    );
+    assert!(h.sample_at(13).is_none());
 }

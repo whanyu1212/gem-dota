@@ -1,6 +1,6 @@
 //! PyO3 bridge exposing `gem_core::world::StateIndex` for lazy `match.at()` queries.
 
-use gem_core::collectors::{CooldownKind, HeroTimer};
+use gem_core::collectors::{CooldownKind, HeroTimer, InventoryItem};
 use gem_core::world::{HeroState, StateIndex, StateQueryError, WorldState};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -10,6 +10,20 @@ use crate::match_bridge::validate_enum_tuple;
 
 fn query_error_to_py(err: StateQueryError) -> PyErr {
     PyValueError::new_err(err.to_string())
+}
+
+fn items_to_py(py: Python<'_>, inventory: Vec<InventoryItem>) -> PyResult<Bound<'_, PyList>> {
+    let items = PyList::empty(py);
+    for item in inventory {
+        items.append((
+            item.slot,
+            item.handle,
+            item.name.as_deref(),
+            item.charges,
+            item.secondary_charges,
+        ))?;
+    }
+    Ok(items)
 }
 
 fn hero_state_to_py<'py>(
@@ -39,16 +53,7 @@ fn hero_state_to_py<'py>(
         ))?;
     }
     let inventory = if let Some((tick, inventory)) = h.inventory {
-        let items = PyList::empty(py);
-        for item in inventory.items {
-            items.append((
-                item.slot,
-                item.handle,
-                item.name.as_deref(),
-                item.charges,
-                item.secondary_charges,
-            ))?;
-        }
+        let items = items_to_py(py, inventory.items)?;
         Some((tick, items, inventory.unknown_slots))
     } else {
         None
@@ -129,6 +134,18 @@ fn world_state_to_py<'py>(
 
     let couriers = PyList::empty(py);
     for c in state.couriers {
+        let inventory = if let Some((tick, inventory)) = c.inventory {
+            Some((
+                tick,
+                items_to_py(py, inventory.items)?,
+                inventory.unknown_slots,
+            ))
+        } else {
+            None
+        };
+        let status = c
+            .status
+            .map(|(tick, v)| (tick, v.owner_player_id, v.hp, v.max_hp, v.life_state));
         let item = (
             c.team,
             c.state,
@@ -136,6 +153,9 @@ fn world_state_to_py<'py>(
             c.position,
             c.sample_tick,
             c.sample_age_ticks,
+            c.handle,
+            status,
+            inventory,
         );
         couriers.append(item)?;
     }

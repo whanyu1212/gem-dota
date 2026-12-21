@@ -275,7 +275,7 @@ fn resolve_handle(manager: &EntityManager, handle: Option<u32>) -> Option<&Entit
 }
 
 #[derive(Default)]
-pub(super) struct SnapshotReader {
+pub(in crate::collectors) struct SnapshotReader {
     hero_paths: Vec<Option<HeroPaths>>,
     named: NamedEntities,
     fallback_names: HashMap<Arc<str>, Arc<str>>,

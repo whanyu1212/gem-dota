@@ -76,6 +76,11 @@ pub struct Entity {
 }
 
 impl Entity {
+    /// Full Source 2 identity, including the serial of this slot occupant.
+    pub(crate) fn handle(&self) -> u32 {
+        (self.serial << INDEX_BITS) | self.index
+    }
+
     /// Read a dotted field name using the manager's schema.
     #[must_use]
     pub fn get(&self, schema: &SendTableSchema, name: &str) -> Option<&FieldValue> {

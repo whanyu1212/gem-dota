@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Historical courier health, life state and carried items in `match.at()`
+  (HY-636). The opt-in couriers layer tracks each courier by full handle,
+  with its observed owner and separate timing for status, inventory and
+  movement samples. Default parsing and serialized match data are unchanged.
+
 - Historical hero facing, respawn and buyback cooldowns in `match.at()`
   (HY-636). The opt-in heroes layer exposes yaw, observed engine timestamps
   and pause-aware remaining seconds with independent observation ticks.
