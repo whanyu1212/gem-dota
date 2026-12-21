@@ -29,13 +29,14 @@ use crate::state::{
 
 use identity::PlayerIdentity;
 pub(super) use identity::hero_aliases;
+pub(super) use inventory::ItemReader;
 use sampling::{SampleKind, Sampling};
 use scoreboard::Scoreboard;
-use snapshot::SnapshotReader;
+pub(super) use snapshot::SnapshotReader;
 use tick_start::TickStart;
 
 const RESOURCE_CLASS: &str = "CDOTA_PlayerResource";
-const ENTITY_NAMES: &str = "EntityNames";
+pub(super) const ENTITY_NAMES: &str = "EntityNames";
 
 /// The last named dense snapshot for one logical player slot.
 #[derive(Debug, PartialEq, Eq)]

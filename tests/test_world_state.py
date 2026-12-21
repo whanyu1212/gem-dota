@@ -231,6 +231,25 @@ def _cooldown(match: gem.ParsedMatch, tick: int, pid: int, name: str) -> gem.Coo
     return next(cd for cd in hero.cooldowns if cd.name == name)
 
 
+def _check_courier_transfers(match: gem.ParsedMatch) -> None:
+    def carried(tick: int) -> gem.CourierInventory:
+        c = next(c for c in match.at(tick=tick).couriers if c.handle == 8110598)
+        assert c.owner_player_id == 9 and c.inventory
+        return c.inventory
+
+    def hero_slot(tick: int) -> int | None:
+        hero = match.at(tick=tick).player(9)
+        assert hero and hero.inventory
+        return next((i.slot for i in hero.inventory.items if i.handle == 5096464), None)
+
+    ward = gem.CourierItem(0, 5096464, "item_ward_sentry", 1, 0)
+    assert hero_slot(23075) == 9 and not carried(23075).items
+    assert hero_slot(23076) is None and carried(23076).items == (ward,)
+    assert hero_slot(25185) is None and ward in carried(25185).items
+    assert hero_slot(25186) == 7 and carried(25186) == gem.CourierInventory(25186, 0, (), ())
+    assert carried(33916).items[-1] == gem.CourierItem(4, 1099454, "item_ward_dispenser", 1, 1)
+
+
 @pytest.mark.integration
 @pytest.mark.slow
 def test_world_state_matches_full_replay_timelines() -> None:
@@ -240,6 +259,7 @@ def test_world_state_matches_full_replay_timelines() -> None:
 
     match = gem.parse(path, state=True)
     assert match.game_clock is not None
+    _check_courier_transfers(match)
     assert match.at(300.0) == match.at("05:00")
 
     for ts in ("-00:30", "00:00", "05:00", "15:00", "25:00"):
@@ -389,3 +409,54 @@ def test_inventory_changes_between_samples_on_742(short_replay_path: Path) -> No
         assert {i.slot: i.name for i in hero.inventory.items} == match.players[
             hero.player_id
         ].final_items
+
+
+def test_courier_unknown_readings_are_distinct_from_zero() -> None:
+    from gem.results.state import _materialize_courier
+
+    sample = (2, 4, False, None, 10, 15, 16389)
+    unknown = _materialize_courier((*sample, None, None), 25)
+    assert unknown.status_tick is unknown.status_age_ticks is None
+    assert unknown.hp is unknown.alive is unknown.inventory is None
+    cargo = (18, [(6, 42, None, 0, None)], [1, 2])
+    status = (21, 0, 0, 6, 1)
+    courier = _materialize_courier((*sample, status, cargo), 25)
+    assert courier.owner_player_id == courier.hp == 0
+    assert courier.alive is False
+    assert (courier.status_tick, courier.status_age_ticks) == (21, 4)
+    assert courier.inventory == gem.CourierInventory(
+        18, 7, (gem.CourierItem(6, 42, None, 0, None),), (1, 2)
+    )
+
+
+@pytest.mark.integration
+@pytest.mark.slow
+def test_courier_only_layer_tracks_damage_death_and_return(short_replay_path: Path) -> None:
+    match = gem.parse(short_replay_path, state=StateConfig.from_layers("couriers"))
+
+    def courier(tick: int) -> CourierState:
+        state = match.at(tick=tick)
+        assert not state.heroes
+        return next(c for c in state.couriers if c.handle == 3737030)
+
+    assert not any(c.handle == 3737030 for c in match.at(tick=24049).couriers)
+    assert courier(24050).owner_player_id == 3
+    assert match.courier_deaths[0].tick == 28252
+    tango = gem.CourierItem(0, 15124210, "item_tango", 3, 0)
+    for tick, hp, life, observed in [
+        (28251, 3, 0, 28224),
+        (28252, 0, 1, 28252),
+        (28292, 0, 2, 28292),
+        (29751, 0, 2, 28292),
+        (29752, 8, 0, 29752),
+    ]:
+        c = courier(tick)
+        assert (c.hp, c.max_hp, c.life_state, c.alive) == (hp, 8, life, life == 0)
+        assert (c.status_tick, c.status_age_ticks) == (observed, tick - observed)
+        assert c.inventory == gem.CourierInventory(27244, tick - 27244, (tango,), ())
+    assert courier(28251).sample_tick == courier(28252).sample_tick < 28252
+    assert courier(31016).inventory == gem.CourierInventory(31016, 0, (), ())
+    recipe = next(c for c in match.at(tick=29126).couriers if c.handle == 9355609)
+    assert recipe.inventory and recipe.inventory.items[-1] == gem.CourierItem(
+        6, 133163, "item_recipe_wraith_band", 0, 0
+    )

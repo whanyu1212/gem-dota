@@ -50,6 +50,50 @@ observation. An empty `items` tuple with no `unknown_slots` means all tracked
 slots were empty. An occupied slot can have an unresolved name or missing charge
 counts. A missing count is `None`, while zero is an observed value.
 
+## Courier health and deliveries
+
+Enable `couriers` alone to inspect cargo, or include `heroes` to follow the same
+item handle across a transfer. For example, inspect the first courier death
+and the items still on that courier.
+
+```python
+import gem
+
+match = gem.parse("replay.dem", state=gem.StateConfig.from_layers("couriers"))
+if match.courier_deaths:
+    tick = match.courier_deaths[0].tick
+    for courier in match.at(tick=tick).couriers:
+        if courier.status_tick == tick and courier.alive is False:
+            print(courier.handle, courier.owner_player_id, courier.hp, courier.life_state)
+            if courier.inventory is not None:
+                for item in courier.inventory.items:
+                    print(item.slot, item.handle, item.name, item.charges, item.secondary_charges)
+```
+
+Each courier appears at its first packet boundary and leaves on deletion or
+replacement. Death alone does not remove it or empty its cargo. The full
+`handle` includes the entity serial. `owner_player_id` comes directly from
+`m_nPlayerOwnerID`. Team, control permissions and who bought an item cannot
+establish who carried it.
+
+- `status_tick` and `status_age_ticks` date the last change to the owner, HP,
+  max HP or raw life state. `alive` is derived from `life_state == 0` and
+  stays `None` when life state is missing.
+- `inventory.observed_tick` and `inventory.age_ticks` date the last slot or
+  item-detail change. Slots 0–24 are raw vector indices on 7.41 and 7.42.
+  Recipes can appear in slots 6 and 7. Missing slots, empty slots, unresolved
+  handles and zero charges follow the same rules as hero inventory.
+- `sample_tick` and `sample_age_ticks` date the team, action `state`, flight
+  and position at first appearance and on the regular courier cadence.
+  `state` is the raw decoded `m_nCourierState`, falling back to
+  `m_iCourierState`. It can differ from the legacy `match.courier_snapshots`,
+  which read only `m_iCourierState`. Use `life_state` for deaths and returns.
+  The bot-world courier enum uses a separate encoding.
+
+Packet observations use the final values at or before the query tick. In
+replay 8974053011, sentry handle 5096464 moved from player 9's stash to
+courier 8110598 at tick 23076 and into hero slot 7 at tick 25186.
+
 ## Cooldowns at a fight
 
 With the same heroes layer enabled, read the last observed cooldown for each
@@ -751,7 +795,7 @@ Signature: `def ParsedMatch.duration_seconds(self) -> float`
 
 Game duration in seconds, derived from ``game_start_tick`` and ``game_end_tick``.
 
-Source: [src/gem/results/models.py:1330](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1330)
+Source: [src/gem/results/models.py:1331](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1331)
 
 ##### `duration_minutes`
 
@@ -759,7 +803,7 @@ Signature: `def ParsedMatch.duration_minutes(self) -> float`
 
 Game duration in minutes, derived from ``game_start_tick`` and ``game_end_tick``.
 
-Source: [src/gem/results/models.py:1336](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1336)
+Source: [src/gem/results/models.py:1337](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1337)
 
 #### Methods
 
@@ -817,7 +861,7 @@ class GameState
 
 Immutable point-in-time match snapshot returned by :meth:`gem.ParsedMatch.at`.
 
-Source: [src/gem/results/state.py:301](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L301)
+Source: [src/gem/results/state.py:364](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L364)
 
 #### Dataclass fields
 
@@ -840,7 +884,7 @@ Signature: `def GameState.hero(self, hero: str) -> HeroState | None`
 
 Look up a hero snapshot by display name, NPC name, or bare suffix.
 
-Source: [src/gem/results/state.py:328](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L328)
+Source: [src/gem/results/state.py:391](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L391)
 
 ##### `player`
 
@@ -848,7 +892,7 @@ Signature: `def GameState.player(self, player_id: int) -> HeroState | None`
 
 Look up a hero snapshot by player slot (``0``-``9``).
 
-Source: [src/gem/results/state.py:345](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L345)
+Source: [src/gem/results/state.py:408](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L408)
 
 ## `gem.results.state.HeroState`
 
@@ -1067,9 +1111,9 @@ Source: [src/gem/results/state.py:279](https://github.com/whanyu1212/gem-dota/bl
 class CourierState
 ```
 
-Causal snapshot of one team courier at a queried tick.
+One courier entity as of the query tick.
 
-Source: [src/gem/results/state.py:289](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L289)
+Source: [src/gem/results/state.py:325](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L325)
 
 #### Dataclass fields
 
@@ -1081,6 +1125,67 @@ Source: [src/gem/results/state.py:289](https://github.com/whanyu1212/gem-dota/bl
 | `position` | `tuple[float, float] \| None` | `-` |
 | `sample_tick` | `int` | `-` |
 | `sample_age_ticks` | `int` | `-` |
+| `handle` | `int \| None` | `None` |
+| `owner_player_id` | `int \| None` | `None` |
+| `hp` | `int \| None` | `None` |
+| `max_hp` | `int \| None` | `None` |
+| `life_state` | `int \| None` | `None` |
+| `status_tick` | `int \| None` | `None` |
+| `status_age_ticks` | `int \| None` | `None` |
+| `inventory` | `CourierInventory \| None` | `None` |
+
+#### Properties
+
+##### `alive`
+
+Signature: `def CourierState.alive(self) -> bool | None`
+
+Derive aliveness from life state alone, preserving unknown readings.
+
+Source: [src/gem/results/state.py:358](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L358)
+
+## `gem.results.state.CourierInventory`
+
+### `CourierInventory`
+
+```python
+class CourierInventory
+```
+
+Packet-end contents of raw courier slots 0–24 on patches 7.41 and 7.42.
+
+Source: [src/gem/results/state.py:308](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L308)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `observed_tick` | `int` | `-` |
+| `age_ticks` | `int` | `-` |
+| `items` | `tuple[CourierItem, ...]` | `-` |
+| `unknown_slots` | `tuple[int, ...]` | `-` |
+
+## `gem.results.state.CourierItem`
+
+### `CourierItem`
+
+```python
+class CourierItem
+```
+
+One occupied raw courier slot, without hero inventory area labels.
+
+Source: [src/gem/results/state.py:289](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L289)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `slot` | `int` | `-` |
+| `handle` | `int` | `-` |
+| `name` | `str \| None` | `-` |
+| `charges` | `int \| None` | `-` |
+| `secondary_charges` | `int \| None` | `-` |
 
 ## Module `gem.state.game_clock`
 

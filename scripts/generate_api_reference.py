@@ -105,6 +105,8 @@ TARGETS_BY_PAGE: dict[str, list[str]] = {
         "gem.results.state.WardState",
         "gem.results.state.RuneState",
         "gem.results.state.CourierState",
+        "gem.results.state.CourierInventory",
+        "gem.results.state.CourierItem",
         "gem.state.game_clock",
         "gem.results.serialization",
     ],

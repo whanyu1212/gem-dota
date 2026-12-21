@@ -1,5 +1,9 @@
 //! Courier state sampled in the order each live courier was first seen.
 
+mod history;
+pub(super) use history::CourierTracker;
+pub use history::{CourierHistory, CourierInventory, CourierStatus};
+
 use crate::schema::{FieldPath, SendTableSchema, SerializerId};
 use crate::state::entities::{Entity, EntityManager, EntityOp, resolve_field};
 
@@ -186,6 +190,10 @@ impl CourierCollector {
                 .iter()
                 .map(|(_, _, state)| CourierSnapshot { tick, ..*state }),
         );
+    }
+
+    pub(super) fn sampled_at(&self, tick: u32) -> bool {
+        self.last_sample == Some(tick)
     }
 
     /// Return all samples in packet and courier insertion order.
