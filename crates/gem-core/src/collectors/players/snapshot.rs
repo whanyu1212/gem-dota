@@ -15,11 +15,11 @@ use crate::schema::{FieldPath, SendTableSchema, SerializerId};
 use crate::state::entities::{Entity, EntityManager};
 use crate::state::string_table::StringTable;
 
-const ITEM_SLOTS: usize = 17;
+pub(super) const ITEM_SLOTS: usize = 17;
 const ABILITY_SLOTS: usize = 32;
 const TEAM_SLOTS: usize = 5;
 const RESOURCE_ROWS: usize = 30;
-const NULL_HANDLE: u32 = 0xff_ffff;
+pub(super) const NULL_HANDLE: u32 = 0xff_ffff;
 
 type Path = Option<FieldPath>;
 
@@ -310,7 +310,7 @@ impl SnapshotReader {
         read_integer(hero, &self.hero_paths(schema, hero).team)
     }
 
-    pub(super) fn hero_name(
+    pub(super) fn entity_name(
         &mut self,
         schema: &SendTableSchema,
         names: Option<&StringTable>,
@@ -319,6 +319,28 @@ impl SnapshotReader {
         let names = names?;
         let (fields, cache) = self.named.fields_and_cache(schema, hero);
         NamedEntities::name(fields, hero, names, cache)
+    }
+
+    pub(super) fn snapshot_name(
+        &mut self,
+        schema: &SendTableSchema,
+        names: Option<&StringTable>,
+        hero: &Entity,
+    ) -> Arc<str> {
+        self.entity_name(schema, names, hero).unwrap_or_else(|| {
+            self.fallback_hero_name(&hero.class_name, serializer_slot(hero.serializer))
+        })
+    }
+
+    pub(super) fn item_handles(
+        &mut self,
+        schema: &SendTableSchema,
+        hero: &Entity,
+    ) -> [Option<u32>; ITEM_SLOTS] {
+        self.hero_paths(schema, hero)
+            .items
+            .each_ref()
+            .map(|path| read_u32(hero, path))
     }
 
     fn fallback_hero_name(&mut self, class_name: &Arc<str>, serializer_slot: usize) -> Arc<str> {
@@ -364,9 +386,7 @@ impl SnapshotReader {
     ) -> PlayerSnapshot {
         let schema = manager.schema();
         let hero_slot = self.ensure_hero_paths(schema, hero);
-        let npc_name = self
-            .hero_name(schema, names, hero)
-            .unwrap_or_else(|| self.fallback_hero_name(&hero.class_name, hero_slot));
+        let npc_name = self.snapshot_name(schema, names, hero);
         let ability_levels = names
             .map(|table| {
                 let paths = self.hero_paths[hero_slot]

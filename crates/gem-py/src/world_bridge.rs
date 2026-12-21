@@ -20,6 +20,21 @@ fn hero_state_to_py<'py>(
     for (name, level) in h.ability_levels {
         abilities.append((name.as_ref(), level))?;
     }
+    let inventory = if let Some((tick, inventory)) = h.inventory {
+        let items = PyList::empty(py);
+        for item in inventory.items {
+            items.append((
+                item.slot,
+                item.handle,
+                item.name.as_deref(),
+                item.charges,
+                item.secondary_charges,
+            ))?;
+        }
+        Some((tick, items, inventory.unknown_slots))
+    } else {
+        None
+    };
     PyTuple::new(
         py,
         [
@@ -46,6 +61,7 @@ fn hero_state_to_py<'py>(
             abilities.into_any(),
             h.sample_tick.into_pyobject(py)?.into_any(),
             h.sample_age_ticks.into_pyobject(py)?.into_any(),
+            inventory.into_pyobject(py)?.into_any(),
         ],
     )
 }

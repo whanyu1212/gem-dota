@@ -39,8 +39,9 @@ pub use objectives::{
 };
 use players::PlayerCollector;
 pub use players::{
-    CombatNameUpdate, CounterRise, IntervalSample, LaneSample, PlayerRecords, PlayerSnapshot,
-    ScoreboardRow, StartingItem, TerminalHero, od_cell_index,
+    CombatNameUpdate, CounterRise, HeroInventory, IntervalSample, InventoryHistory, InventoryItem,
+    LaneSample, PlayerRecords, PlayerSnapshot, ScoreboardRow, StartingItem, TerminalHero,
+    od_cell_index,
 };
 pub use postgame::{BuildingStatus, PermanentBuffFlags, PostgameRecords};
 pub use runes::{Rune, RuneCollector, RuneOutcome};
@@ -145,6 +146,13 @@ impl EntityCollectors {
         }
     }
 
+    /// Collects historical hero inventory at packet boundaries for the heroes layer.
+    #[must_use]
+    pub fn with_hero_inventory(mut self) -> Self {
+        self.players.enable_inventory();
+        self
+    }
+
     /// Enables neutral camp collection using the host's (ID, world X, world Y) catalog.
     #[must_use]
     pub fn with_neutral_camps(mut self, centres: Vec<(i64, f64, f64)>) -> Self {
@@ -223,14 +231,18 @@ impl EntityCollectors {
     }
 
     #[inline]
-    fn entity_dispatch(&self, entity: &Entity) -> DispatchEntry {
-        entity
+    fn begin_entity(&mut self, entity: &Entity, op: EntityOp) -> DispatchEntry {
+        let entry = entity
             .serializer
             .and_then(|id| self.dispatch.get(id.index()).copied())
             .unwrap_or(DispatchEntry {
                 mask: MASK_ALL,
                 update_sig: u64::MAX,
-            })
+            });
+        // Held items can have no other subscribers and be skipped by the dispatcher.
+        self.players
+            .inventory_change(entity, op, entry.mask & MASK_HERO != 0);
+        entry
     }
 
     fn build_dispatch(&mut self, schema: &SendTableSchema) {
@@ -382,7 +394,7 @@ impl ReplayObserver for EntityCollectors {
         op: EntityOp,
         displaced: Option<Box<Entity>>,
     ) {
-        let entry = self.entity_dispatch(entity);
+        let entry = self.begin_entity(entity, op);
         let path_sig = if op == EntityOp::UPDATED && entry.mask != 0 {
             entity
                 .state
@@ -489,7 +501,7 @@ impl ReplayObserver for EntityCollectors {
         entity: &Entity,
         op: EntityOp,
     ) {
-        let mask = self.entity_dispatch(entity).mask;
+        let mask = self.begin_entity(entity, op).mask;
         if mask == 0 {
             if op.has(EntityOp::CREATED) {
                 self.gold_ledger.clear_resource_if_at(entity.index);
@@ -537,6 +549,7 @@ impl ReplayObserver for EntityCollectors {
 
     fn on_packet_end(&mut self, replay: &Replay) {
         self.visibility.on_packet_end(replay, &self.canonical);
+        self.players.observe_inventory(replay, &self.canonical);
     }
 
     fn on_game_end(&mut self, replay: &Replay) {

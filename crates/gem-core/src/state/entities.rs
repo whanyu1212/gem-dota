@@ -16,7 +16,7 @@ pub use fields::{EntityFieldFilter, resolve_field};
 
 const INDEX_BITS: u32 = 14;
 const SLOT_COUNT: usize = 1 << INDEX_BITS;
-const SLOT_MASK: u32 = (1 << INDEX_BITS) - 1;
+pub(crate) const SLOT_MASK: u32 = (1 << INDEX_BITS) - 1;
 
 /// The lifecycle operation flags emitted for one packet entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -97,6 +97,7 @@ pub struct EntityManager {
     classes: HashMap<i32, Class>,
     baselines: HashMap<i32, Vec<u8>>,
     slots: Vec<Option<Box<Entity>>>,
+    slot_epoch: u64,
     fields: FieldReader,
     class_info_ready: bool,
     full_packet_seen: bool,
@@ -113,6 +114,7 @@ impl EntityManager {
             classes: HashMap::new(),
             baselines: HashMap::new(),
             slots: Vec::new(),
+            slot_epoch: 0,
             fields: FieldReader::new(),
             class_info_ready: false,
             full_packet_seen: false,
@@ -125,6 +127,11 @@ impl EntityManager {
     #[must_use]
     pub fn schema(&self) -> &SendTableSchema {
         &self.schema
+    }
+
+    /// Changes when server info resets all slots without per-entity callbacks.
+    pub(crate) fn slot_epoch(&self) -> u64 {
+        self.slot_epoch
     }
 
     /// Number of bits consumed by the class ID in each create command.
@@ -150,6 +157,7 @@ impl EntityManager {
             .ok_or(EntityError::ClassCount(count))?
             + 1;
         self.class_id_size = width;
+        self.slot_epoch = self.slot_epoch.wrapping_add(1);
         self.slots.clear();
         self.slots.resize_with(SLOT_COUNT, || None);
         let build = game_build_from_game_dir(msg.game_dir());

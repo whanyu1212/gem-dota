@@ -197,6 +197,11 @@ fn selects_by_hero_id() {
     assign(&manager, &mut canonical, &mut players, 0, (1 << 14) | 2);
     assign(&manager, &mut canonical, &mut players, 1, (1 << 14) | 7);
     assign(&manager, &mut canonical, &mut players, 2, (2 << 14) | 9);
+    // Inventory must follow hero 7 to player 3, not controller 1. Player 5
+    // has only a fallback hero because the controller handle has a stale serial.
+    let canonical_only = players.canonical_selection(&manager, &canonical);
+    assert_eq!(canonical_only.keys().collect::<Vec<_>>(), [3]);
+    assert_eq!(canonical_only[&3].index, 7);
     let selected: Vec<_> = players
         .selected(&manager, &canonical)
         .into_iter()

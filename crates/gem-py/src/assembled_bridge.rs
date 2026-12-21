@@ -20,7 +20,7 @@ use gem_core::post_parse::{
 };
 use gem_core::replay::{ReplayError, parse_replay_file};
 use gem_core::state::combat_log::CombatLogSource;
-use gem_core::world::{StateConfig, StateIndex};
+use gem_core::world::{StateConfig, StateIndex, StateLayers};
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -1522,6 +1522,9 @@ fn parse_assembled_match(
     py.detach(|| {
         let mut collectors =
             EntityCollectors::new(hero_catalog, 150).with_neutral_camps(camp_centres.clone());
+        if state_config.is_some_and(|config| config.layers.contains(StateLayers::HEROES)) {
+            collectors = collectors.with_hero_inventory();
+        }
         let mut replay =
             parse_replay_file(&path, &mut collectors).map_err(|err| io_err_to_py(err, path))?;
         if let Some(ReplayError::Clock(error)) = replay.parse_error {

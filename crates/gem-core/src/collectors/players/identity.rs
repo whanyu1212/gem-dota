@@ -72,7 +72,7 @@ struct HeroObserveCache {
 }
 
 pub(in crate::collectors::players) struct SelectedHeroes<'a> {
-    slots: [Option<&'a Entity>; PLAYERS],
+    pub(super) slots: [Option<&'a Entity>; PLAYERS],
     extra: Vec<(usize, &'a Entity)>,
 }
 
@@ -461,8 +461,9 @@ impl PlayerIdentity {
         usize::try_from(self.player_ids(hero).into_iter().flatten().next()?).ok()
     }
 
-    /// Canonical handles take precedence in slot order. Fallback heroes compete by index.
-    pub(super) fn selected<'a>(
+    /// Resolve controller handles in slot order, keyed by the hero's player ID.
+    /// Inventory requires a canonical assignment and must never use a fallback illusion.
+    pub(super) fn canonical_selection<'a>(
         &'a self,
         manager: &'a EntityManager,
         canonical: &CanonicalHeroes,
@@ -476,6 +477,16 @@ impl PlayerIdentity {
                 selected.insert(pid, hero);
             }
         }
+        selected
+    }
+
+    /// Canonical handles take precedence in slot order. Fallback heroes compete by index.
+    pub(super) fn selected<'a>(
+        &'a self,
+        manager: &'a EntityManager,
+        canonical: &CanonicalHeroes,
+    ) -> SelectedHeroes<'a> {
+        let mut selected = self.canonical_selection(manager, canonical);
         if self.has_extra_pid_hero || selected.slots.iter().any(Option::is_none) {
             for hero in self.heroes.values().filter_map(|id| id.resolve(manager)) {
                 if let Some(pid) = self.snapshot_player(hero) {

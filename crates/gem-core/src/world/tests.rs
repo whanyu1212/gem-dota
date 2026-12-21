@@ -460,3 +460,69 @@ fn hero_name_is_causal_across_swaps_and_empty_abilities_preserve_last_known() {
         vec![(Arc::from("sven_storm_bolt"), 1)]
     );
 }
+
+#[test]
+fn inventory_is_causal_across_samples_moves_and_observation_gaps() {
+    use crate::collectors::{HeroInventory, InventoryHistory, InventoryItem};
+
+    let hero = "npc_dota_hero_axe";
+    let snap = |tick, name| make_hero_snap(tick, 0, name, 100, (0.0, 0.0), 0, &[]);
+    let mut histories: Box<[InventoryHistory; 10]> = Box::default();
+    let log = &mut histories[0];
+    let mut inventory = HeroInventory {
+        hero_name: hero.into(),
+        ..Default::default()
+    };
+    log.observe(101, Some(&inventory));
+    let mut item = InventoryItem {
+        slot: 9,
+        handle: 123,
+        name: Some("item_ward_dispenser".into()),
+        charges: Some(1),
+        secondary_charges: Some(2),
+    };
+    inventory.items.push(item.clone());
+    log.observe(102, Some(&inventory));
+    inventory.items[0].slot = 6;
+    log.observe(103, Some(&inventory));
+    inventory.items[0].slot = 0;
+    log.observe(103, Some(&inventory));
+    log.observe(104, Some(&inventory));
+    inventory.items[0].charges = Some(0);
+    log.observe(105, Some(&inventory));
+    inventory.items[0].secondary_charges = Some(1);
+    log.observe(106, Some(&inventory));
+    inventory.items.clear();
+    log.observe(107, Some(&inventory));
+    log.observe(108, None);
+    log.observe(109, Some(&inventory));
+    log.observe(109, None);
+    log.observe(109, Some(&inventory));
+    log.observe(100, None); // A regressing tick cannot backdate a live table.
+
+    let index = StateIndex::build(
+        StateConfig::new(),
+        GameClock::default(),
+        StateInputs {
+            snapshots: &[snap(100, hero), snap(110, "npc_dota_hero_lina")],
+            minute_snapshots: &[snap(104, hero)],
+            ..Default::default()
+        },
+    )
+    .with_inventories(Some(histories));
+    let at = |tick| index.at_tick(tick).heroes.remove(0).inventory;
+    assert_eq!(at(100), None);
+    assert_eq!(at(101), Some((101, inventory.clone())));
+    assert_eq!(at(102).unwrap().1.items, [item.clone()]);
+    item.slot = 0;
+    assert_eq!(at(103).unwrap().1.items, [item.clone()]);
+    assert_eq!(at(104), at(103));
+    item.charges = Some(0);
+    assert_eq!(at(105).unwrap().1.items, [item.clone()]);
+    item.secondary_charges = Some(1);
+    assert_eq!(at(106).unwrap().1.items, [item]);
+    assert_eq!(at(107), Some((107, inventory.clone())));
+    assert_eq!(at(108), None);
+    assert_eq!(at(109), Some((109, inventory)));
+    assert_eq!(at(110), None);
+}

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Historical hero inventory in `match.at()` (HY-636). With the heroes layer
+  enabled, `HeroState.inventory` reports occupied main, backpack, stash, TP and
+  neutral slots, item handles, names, both charge counts and the tick of the last
+  observed change. Default parsing and serialized match data are unchanged.
+
 ## [0.18.2] - 2026-12-12
 
 Patch 7.42a hero support (**Bex**), updated Dota 2 protobuf bindings, and the

@@ -271,6 +271,7 @@ pub fn assemble_match_with_state(
                 couriers: &courier,
             },
         )
+        .with_inventories(player_records.inventories)
     });
 
     // 1. Build NPC snapshot index for smoke/vision before consuming dense snapshots.

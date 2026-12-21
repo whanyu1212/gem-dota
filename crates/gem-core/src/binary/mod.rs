@@ -3,6 +3,8 @@
 pub mod packet;
 pub mod reader;
 pub mod stream;
+#[cfg(test)]
+pub(crate) mod test_bits;
 
 use std::fmt;
 

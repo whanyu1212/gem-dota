@@ -4,8 +4,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::collectors::{
-    CourierSnapshot, HeroVisibilityEvent, PlayerSnapshot, Rune, VisibilityState, WardEvent,
-    WardType,
+    CourierSnapshot, HeroInventory, HeroVisibilityEvent, InventoryHistory, PlayerSnapshot, Rune,
+    VisibilityState, WardEvent, WardType,
 };
 use crate::state::game_clock::{ClockError, GameClock, ParseTimestampError, parse_timestamp};
 
@@ -83,6 +83,8 @@ pub struct HeroState {
     pub radiant_visibility: VisibilityState,
     pub dire_visibility: VisibilityState,
     pub ability_levels: Vec<(Arc<str>, i64)>,
+    /// Tick of the last observed inventory change and the resulting contents.
+    pub inventory: Option<(u32, HeroInventory)>,
     pub sample_tick: u32,
     pub sample_age_ticks: u32,
 }
@@ -161,6 +163,7 @@ struct HeroTimeline {
     max_mana: Vec<f64>,
     position: Vec<Option<(f64, f64)>>,
     life_state: Vec<i64>,
+    inventory: InventoryHistory,
     /// Change-only ability level deltas in strictly increasing tick order.
     ability_levels: Vec<AbilityLevelsEntry>,
     /// Causal hero visibility transitions in strictly increasing tick order.
@@ -188,6 +191,7 @@ impl HeroTimeline {
             max_mana: Vec::new(),
             position: Vec::new(),
             life_state: Vec::new(),
+            inventory: InventoryHistory::default(),
             ability_levels: Vec::new(),
             visibility: Vec::new(),
         }
@@ -343,6 +347,7 @@ impl HeroTimeline {
             radiant_visibility,
             dire_visibility,
             ability_levels,
+            inventory: self.inventory.at_tick(tick, &self.hero_name[i]),
             sample_tick,
             sample_age_ticks: tick - sample_tick,
         })
@@ -511,6 +516,17 @@ impl StateIndex {
             courier_frames,
             courier_entries,
         }
+    }
+
+    /// Move the optional packet histories into their corresponding hero timelines.
+    #[must_use]
+    pub fn with_inventories(mut self, histories: Option<Box<[InventoryHistory; PLAYERS]>>) -> Self {
+        if let Some(histories) = histories {
+            for (hero, history) in self.heroes.iter_mut().zip(*histories) {
+                hero.inventory = history;
+            }
+        }
+        self
     }
 
     /// Returns the configuration used to build this index.

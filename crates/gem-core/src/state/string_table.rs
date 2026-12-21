@@ -201,6 +201,7 @@ fn read_key(r: &mut BitReader<'_>, history: &VecDeque<Arc<str>>) -> Result<Strin
 /// Replay-owned table registry. Clearing the registry restarts table numbering.
 #[derive(Debug, Default)]
 pub struct StringTables {
+    epoch: u64,
     tables: Vec<StringTable>,
     ids: HashMap<String, usize>,
 }
@@ -208,8 +209,14 @@ pub struct StringTables {
 impl StringTables {
     /// Drops all tables when svc_ClearAllStringTables arrives.
     pub fn clear(&mut self) {
+        self.epoch = self.epoch.wrapping_add(1);
         self.tables.clear();
         self.ids.clear();
+    }
+
+    /// Identifies the current registry when table numbers are reused after a clear.
+    pub(crate) fn epoch(&self) -> u64 {
+        self.epoch
     }
 
     /// Looks up a table by its creation index.
