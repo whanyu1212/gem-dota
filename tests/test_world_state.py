@@ -173,6 +173,7 @@ class TestWorldStateAPI:
             runes=(),
             couriers=(),
         )
+        assert axe.inventory is None
         assert state.hero("Axe") is axe
         assert state.hero("axe") is axe
         assert state.hero("npc_dota_hero_axe") is axe
@@ -206,6 +207,10 @@ def test_world_state_matches_full_replay_timelines() -> None:
             assert hero.sample_tick <= state.tick
             assert hero.sample_age_ticks == state.tick - hero.sample_tick
             assert hero.sample_age_ticks <= 35
+            assert isinstance(hero.inventory, gem.HeroInventory)
+            assert hero.inventory.observed_tick <= state.tick
+            assert hero.inventory.age_ticks == state.tick - hero.inventory.observed_tick
+            assert hero.inventory.unknown_slots == ()
             assert hero.radiant_visibility == hero_visibility_at(
                 match, player_id=hero.player_id, observing_team=2, tick=state.tick
             )
@@ -233,3 +238,69 @@ def test_world_state_matches_full_replay_timelines() -> None:
             if r.spawn_tick <= state.tick and (r.end_tick is None or state.tick < r.end_tick)
         ]
         assert len(state.runes) == len(expected_active_runes)
+
+    # The same Ghost Scepter moves from stash to main between two dense samples.
+    before, at, after = [match.at(tick=t).player(1) for t in (67627, 67628, 67629)]
+    assert before and at and after
+    assert before.sample_tick == at.sample_tick == after.sample_tick < 67628
+    assert before.inventory and at.inventory and after.inventory
+    ghost = next(i for i in before.inventory.items if i.name == "item_ghost")
+    assert (ghost.slot, ghost.location) == (9, "stash")
+    assert at.inventory.observed_tick == after.inventory.observed_tick == 67628
+    assert at.inventory.items == after.inventory.items
+    assert [(i.slot, i.location) for i in at.inventory.items if i.handle == ghost.handle] == [
+        (2, "main")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("slot", "location"),
+    [
+        (0, "main"),
+        (5, "main"),
+        (6, "backpack"),
+        (8, "backpack"),
+        (9, "stash"),
+        (14, "stash"),
+        (15, "tp"),
+        (16, "neutral"),
+    ],
+)
+def test_inventory_slot_areas(slot: int, location: str) -> None:
+    item = gem.InventoryItem(slot, 123, None, None, None)
+    assert item.location == location
+    with pytest.raises(FrozenInstanceError):
+        item.charges = 0  # type: ignore[misc]
+
+
+@pytest.mark.integration
+@pytest.mark.slow
+def test_inventory_changes_between_samples_on_742(short_replay_path: Path) -> None:
+    match = gem.parse(short_replay_path, state=StateConfig.from_layers("heroes"))
+
+    def items(tick: int) -> dict[int, gem.InventoryItem]:
+        hero = match.at(tick=tick).player(0)
+        assert hero and hero.inventory
+        return {item.slot: item for item in hero.inventory.items}
+
+    smoke = items(59733)[5]
+    assert smoke.name == "item_smoke_of_deceit"
+    assert items(59734)[8].handle == smoke.handle
+    assert items(70775)[8].handle == smoke.handle
+    assert smoke.handle not in {item.handle for item in items(70776).values()}
+
+    ward_before, ward_after = items(71407)[1], items(71408)[1]
+    assert ward_before.name == "item_ward_dispenser"
+    assert ward_before.handle == ward_after.handle
+    assert ward_before.charges == ward_after.charges == 1
+    assert (ward_before.secondary_charges, ward_after.secondary_charges) == (2, 1)
+    assert items(71865)[15].charges == 3
+    assert items(71866)[15].charges == 4
+    assert match.post_game_tick is not None
+    assert items(match.post_game_tick)[15].name == "item_tpscroll"
+    assert items(match.post_game_tick)[16].location == "neutral"
+    for hero in match.at(tick=match.post_game_tick).heroes:
+        assert hero.inventory
+        assert {i.slot: i.name for i in hero.inventory.items} == match.players[
+            hero.player_id
+        ].final_items

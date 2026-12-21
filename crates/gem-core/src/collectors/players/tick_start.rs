@@ -130,7 +130,7 @@ impl TickStart {
             }
             if !records.first_snapshot_tick.contains_key(&player) {
                 let name = reader
-                    .hero_name(schema, names, hero)
+                    .entity_name(schema, names, hero)
                     .filter(|name| !name.is_empty())
                     .unwrap_or_else(|| {
                         let [name, _] = hero_aliases(&hero.class_name);

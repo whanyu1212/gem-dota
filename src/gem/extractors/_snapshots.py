@@ -422,7 +422,7 @@ class PlayerStateSnapshot:
         total_deaths: Cumulative death count (all causes, from combat log).
         total_stuns: Cumulative stun duration dealt in seconds (from combat log).
         items: Item names by slot index for occupied slots (0-5 main inventory,
-            6-8 backpack, 9-16 stash). Populated only on the dense series, not
+            6-8 backpack, 9-14 stash, 15 TP, 16 neutral). Populated on dense samples, not
             minute snapshots; the last dense sample gives end-of-game inventory.
     """
 

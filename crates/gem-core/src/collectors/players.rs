@@ -2,6 +2,7 @@
 
 mod cells;
 mod identity;
+mod inventory;
 mod sampling;
 mod scoreboard;
 mod snapshot;
@@ -10,12 +11,14 @@ mod tick_start;
 use std::collections::{BTreeMap, HashMap};
 
 pub use cells::od_cell_index;
+use inventory::InventoryReader;
+pub use inventory::{HeroInventory, InventoryHistory, InventoryItem};
 pub use scoreboard::{CounterRise, ScoreboardRow};
 pub use snapshot::PlayerSnapshot;
 pub use tick_start::{IntervalSample, LaneSample, StartingItem};
 
 use crate::collectors::visibility::CanonicalHeroes;
-use crate::replay::EntityReplayState;
+use crate::replay::{EntityReplayState, Replay};
 use crate::schema::SendTableSchema;
 use crate::state::{
     combat_log::{CombatLogEntry, CombatLogType},
@@ -51,6 +54,7 @@ pub struct CombatNameUpdate {
 /// Dense and minute samples and the player records used by result assembly.
 #[derive(Debug, Default, PartialEq)]
 pub struct PlayerRecords {
+    pub inventories: Option<Box<[InventoryHistory; 10]>>,
     pub snapshots: Vec<PlayerSnapshot>,
     pub minute_snapshots: Vec<PlayerSnapshot>,
     pub terminal_heroes: Vec<TerminalHero>,
@@ -79,6 +83,7 @@ struct CombatTotals {
 pub(super) struct PlayerCollector {
     identity: PlayerIdentity,
     reader: SnapshotReader,
+    inventory: Option<Box<InventoryReader>>,
     scoreboard: Scoreboard,
     sampling: Sampling,
     tick_start: TickStart,
@@ -105,9 +110,34 @@ impl PlayerCollector {
             self.extra_totals.get(&id)
         }
     }
+
+    pub(super) fn enable_inventory(&mut self) {
+        self.inventory = Some(Box::default());
+        self.records.inventories = Some(Box::default());
+    }
+
+    pub(super) fn observe_inventory(&mut self, replay: &Replay, canonical: &CanonicalHeroes) {
+        let (Some(reader), Some(histories)) = (&mut self.inventory, &mut self.records.inventories)
+        else {
+            return;
+        };
+        let Some(state) = replay.entity_state() else {
+            return;
+        };
+        let names = state.string_tables.by_name(ENTITY_NAMES);
+        let heroes = self.identity.canonical_selection(state.manager, canonical);
+        for (hero, history) in heroes.slots.into_iter().zip(histories.iter_mut()) {
+            let inventory = hero.and_then(|hero| reader.read(&mut self.reader, state, names, hero));
+            history.observe(state.tick, inventory);
+        }
+    }
+
     pub(super) fn on_schema(&mut self, schema: &SendTableSchema) {
         self.identity.on_schema(schema);
         self.reader = SnapshotReader::default();
+        if let Some(reader) = self.inventory.as_deref_mut() {
+            *reader = InventoryReader::default();
+        }
         self.scoreboard.on_schema(schema);
     }
 
@@ -325,6 +355,16 @@ impl PlayerCollector {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inventory_buffers_are_opt_in() {
+        let mut collector = PlayerCollector::default();
+        assert!(collector.inventory.is_none());
+        assert!(collector.records.inventories.is_none());
+        collector.enable_inventory();
+        assert!(collector.inventory.is_some());
+        assert!(collector.finish_for_match().inventories.is_some());
+    }
 
     #[test]
     fn takes_last_named_hero() {

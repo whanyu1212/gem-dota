@@ -39,8 +39,9 @@ pub use objectives::{
 };
 use players::PlayerCollector;
 pub use players::{
-    CombatNameUpdate, CounterRise, IntervalSample, LaneSample, PlayerRecords, PlayerSnapshot,
-    ScoreboardRow, StartingItem, TerminalHero, od_cell_index,
+    CombatNameUpdate, CounterRise, HeroInventory, IntervalSample, InventoryHistory, InventoryItem,
+    LaneSample, PlayerRecords, PlayerSnapshot, ScoreboardRow, StartingItem, TerminalHero,
+    od_cell_index,
 };
 pub use postgame::{BuildingStatus, PermanentBuffFlags, PostgameRecords};
 pub use runes::{Rune, RuneCollector, RuneOutcome};
@@ -143,6 +144,13 @@ impl EntityCollectors {
             players: PlayerCollector::default(),
             dispatch: Vec::new(),
         }
+    }
+
+    /// Collects historical hero inventory at packet boundaries for the heroes layer.
+    #[must_use]
+    pub fn with_hero_inventory(mut self) -> Self {
+        self.players.enable_inventory();
+        self
     }
 
     /// Enables neutral camp collection using the host's (ID, world X, world Y) catalog.
@@ -537,6 +545,7 @@ impl ReplayObserver for EntityCollectors {
 
     fn on_packet_end(&mut self, replay: &Replay) {
         self.visibility.on_packet_end(replay, &self.canonical);
+        self.players.observe_inventory(replay, &self.canonical);
     }
 
     fn on_game_end(&mut self, replay: &Replay) {

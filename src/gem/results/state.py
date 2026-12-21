@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from gem.catalog import hero_npc_name
 from gem.results._native_collectors import _VISIBILITY_STATES
@@ -70,6 +70,62 @@ class StateConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class InventoryItem:
+    """An occupied hero slot at a replay packet boundary.
+
+    Attributes:
+        slot: Raw slot index, shared with ``ParsedPlayer.final_items``.
+        handle: Replay entity handle including its serial. Identifies an item across moves.
+        name: EntityNames key such as ``"item_blink"``, or ``None`` if unresolved.
+        charges: Raw primary charge count, or ``None`` if unavailable. Zero is observed.
+        secondary_charges: Independent secondary count (e.g. ward dispensers), or
+            ``None`` if unavailable.
+    """
+
+    slot: int
+    handle: int
+    name: str | None
+    charges: int | None
+    secondary_charges: int | None
+
+    @property
+    def location(self) -> Literal["main", "backpack", "stash", "tp", "neutral"]:
+        """Return the inventory area for this slot."""
+        if 0 <= self.slot <= 5:
+            return "main"
+        if 6 <= self.slot <= 8:
+            return "backpack"
+        if 9 <= self.slot <= 14:
+            return "stash"
+        if self.slot == 15:
+            return "tp"
+        if self.slot == 16:
+            return "neutral"
+        raise ValueError(f"Unknown hero inventory slot {self.slot}")
+
+
+@dataclass(frozen=True, slots=True)
+class HeroInventory:
+    """Last observed inventory change at or before the query tick.
+
+    Slots 0–5 are main inventory, 6–8 backpack, 9–14 stash, 15 TP and 16 neutral.
+    A slot absent from both ``items`` and ``unknown_slots`` was observed empty.
+
+    Attributes:
+        observed_tick: Packet tick when this inventory first took its current values.
+            Multiple packets at one tick resolve to the final packet.
+        age_ticks: Ticks since that change, independent of the hero sample age.
+        items: Occupied slots in slot order, including unresolved handles.
+        unknown_slots: Slots whose handles were unavailable in the replay.
+    """
+
+    observed_tick: int
+    age_ticks: int
+    items: tuple[InventoryItem, ...]
+    unknown_slots: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class HeroState:
     """Causal snapshot of one canonical player hero at a queried tick.
 
@@ -95,6 +151,8 @@ class HeroState:
         radiant_visibility: Replay-confirmed visibility to Radiant at the query tick.
         dire_visibility: Replay-confirmed visibility to Dire at the query tick.
         ability_levels: Learned ability levels as of the query tick.
+        inventory: Packet-level inventory, or ``None`` without a usable observation
+            for this hero. Independent of purchase events and dense samples.
         sample_tick: Replay tick of the underlying hero sample (``<= state.tick``).
         sample_age_ticks: Elapsed replay ticks since ``sample_tick``.
     """
@@ -122,6 +180,7 @@ class HeroState:
     ability_levels: dict[str, int]
     sample_tick: int
     sample_age_ticks: int
+    inventory: HeroInventory | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -231,6 +290,18 @@ def resolve_state_layers(state: bool | StateConfig) -> list[str] | None:
     raise TypeError(f"state must be bool or StateConfig, got {type(state).__name__}")
 
 
+def _materialize_inventory(raw: Any, tick: int) -> HeroInventory | None:
+    if raw is None:
+        return None
+    observed_tick, items, unknown_slots = raw
+    return HeroInventory(
+        observed_tick=observed_tick,
+        age_ticks=tick - observed_tick,
+        items=tuple(InventoryItem(*item) for item in items),
+        unknown_slots=tuple(unknown_slots),
+    )
+
+
 def _materialize_game_state(raw: tuple[Any, ...]) -> GameState:
     (
         tick,
@@ -268,6 +339,7 @@ def _materialize_game_state(raw: tuple[Any, ...]) -> GameState:
             ability_levels=dict(h[20]),
             sample_tick=h[21],
             sample_age_ticks=h[22],
+            inventory=_materialize_inventory(h[23], tick),
         )
         for h in raw_heroes
     )

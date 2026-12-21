@@ -716,8 +716,8 @@ class ParsedPlayer:
         item_uses: Item usage counts, keyed by item name.
         final_items: End-of-game inventory by slot index, keyed item name with
             the ``item_`` prefix (e.g. ``{0: "item_power_treads"}``). Slots 0-5
-            are the main inventory, 6-8 the backpack, 9-16 the stash. Occupied
-            slots only; empty slots are absent. Read from the hero entity at the
+            are main, 6-8 backpack, 9-14 stash, 15 TP and 16 neutral. Only
+            occupied slots are included. Read from the hero entity at the
             game-end tick. Mirrors OpenDota's ``item_0``–``item_5`` /
             ``backpack_0``–``backpack_2`` / ``item_neutral`` (which use numeric
             item IDs rather than names).
@@ -1303,6 +1303,8 @@ class ParsedMatch:
         """Reconstruct causal world state at a timestamp, game time, or replay tick.
 
         Requires parsing with ``state=True`` or ``state=StateConfig(...)``.
+        The heroes layer includes packet-level inventory changes. Use
+        ``hero.inventory.observed_tick`` for their timing when available.
 
         Args:
             timestamp: Signed ``MM:SS`` / ``MM:SS.frac`` clock string (e.g.

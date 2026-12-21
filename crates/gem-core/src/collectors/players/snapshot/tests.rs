@@ -32,6 +32,7 @@ fn schema() -> SendTableSchema {
                 ("CBodyComponent", "CBodyComponent", Some("CBodyComponent")),
                 ("m_pEntity", "Identity*", Some("Identity")),
                 ("m_flMaxMana", "float32", None),
+                ("m_hItems", "uint32[25]", None),
             ],
         ),
         (
@@ -225,4 +226,36 @@ fn drops_non_finite_position_and_mana() {
             (None, None, 0.0, 0.0)
         );
     }
+}
+
+#[test]
+fn inventory_distinguishes_missing_slots_empty_slots_and_unresolved_handles() {
+    use crate::collectors::players::InventoryReader;
+    use crate::replay::EntityReplayState;
+    let manager = EntityManager::new(schema());
+    let mut hero = entity(manager.schema(), HERO);
+    let state = EntityReplayState {
+        tick: 10,
+        clock: &Default::default(),
+        manager: &manager,
+        string_tables: &StringTables::default(),
+    };
+    let mut reader = SnapshotReader::default();
+    let mut inventory = InventoryReader::default();
+    assert!(inventory.read(&mut reader, state, None, &hero).is_none());
+    set(
+        &mut hero,
+        &[6, 0],
+        FieldValue::Unsigned(u64::from(NULL_HANDLE)),
+    );
+    set(&mut hero, &[6, 16], FieldValue::Unsigned(123));
+    let partial = inventory.read(&mut reader, state, None, &hero).unwrap();
+    assert_eq!(partial.unknown_slots, (1..16).collect::<Vec<_>>());
+    assert_eq!(partial.items.len(), 1);
+    let item = &partial.items[0];
+    assert_eq!((item.slot, item.handle), (16, 123));
+    assert_eq!(
+        (item.name.as_ref(), item.charges, item.secondary_charges),
+        (None, None, None)
+    );
 }

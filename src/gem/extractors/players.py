@@ -39,11 +39,11 @@ if TYPE_CHECKING:
 # Inventory constants
 # ---------------------------------------------------------------------------
 
-# Slots 0-5 = main inventory, 6-8 = backpack, 9-16 = stash
-# Reference: odota/parser src/main/java/opendota/Parse.java getHeroItem() comment
+# Slots 0-5 = main inventory, 6-8 = backpack, 9-14 = stash, 15 = TP, 16 = neutral
+# Verified on 7.41 and 7.42. OpenDota’s getHeroItem comment groups 9-16 together.
 _ITEM_SLOTS = 17  # total slots to scan (0-16) for ongoing inventory snapshots
 # Starting-inventory synthesis scans only slots 0-7 (6 inventory + backpack 6-7),
-# matching OpenDota's getHeroInventory (`for i < 8`, Parse.java:818). Stash 9-16
+# matching OpenDota's getHeroInventory (`for i < 8`, Parse.java:818). Slots 9-16
 # and backpack slot 8 are NOT counted as starting purchases.
 _STARTING_ITEM_SLOTS = 8
 
@@ -997,7 +997,7 @@ class PlayerExtractor(_PlayerSnapshotSeries):
         self._inventory_initialized.add(player_id)
         self.first_snapshot_tick[player_id] = tick
         # Only slots 0-7 count as starting inventory (OpenDota getHeroInventory
-        # scans `i < 8`); stash 9-16 and backpack slot 8 are excluded so they
+        # scans `i < 8`); slots 9-16 and backpack slot 8 are excluded so they
         # are not miscounted as starting purchases. One entry per occupied slot
         # preserves per-unit copies (e.g. 2x branches), which OpenDota keeps.
         emitted: list[CombatLogEntry] = []

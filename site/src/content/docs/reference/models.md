@@ -17,6 +17,38 @@ See also: [Full Match Data](../guides/04_match_data.md), [Time Series and DataFr
 | `HeroVisibilityEvent` / `EntityVisibilityEvent` | Authoritative per-team visibility transitions for player heroes and networked NPC entities |
 | `VisionModifierEvent` / `VisionModifierPairingIssue` | *(Experimental)* Evidence-preserving reveal modifier lifecycles and pairing diagnostics |
 
+## Inventory at a fight
+
+Enable the heroes layer and query the opening tick of the fight window. A purchase can
+precede delivery, so check the slot where the replay actually shows the item.
+
+```python
+import gem
+
+match = gem.parse("replay.dem", state=gem.StateConfig.from_layers("heroes"))
+for fight in match.fights:
+    for hero in match.at(tick=fight.start_tick).heroes:
+        inventory = hero.inventory
+        if inventory is None:
+            continue
+        for item in inventory.items:
+            if item.name == "item_black_king_bar":
+                print(hero.hero_name, item.location, item.slot, inventory.observed_tick)
+```
+
+The index compares canonical hero slots and item entities at the end of every
+decoded packet. It keeps the final change at each tick, including changes to
+charges alone. Changes between packets are invisible. `observed_tick` is the
+last inventory change at or before the query and can differ from the hero's
+`sample_tick`. Track the same `handle` across moves.
+
+Slots 0–5 are main, 6–8 backpack, 9–14 stash, 15 TP and 16 neutral on the
+7.41 and 7.42 fixtures. The separate neutral
+enhancement slot is outside this range. An inventory of `None` means no usable
+observation. An empty `items` tuple with no `unknown_slots` means all tracked
+slots were empty. An occupied slot can have an unresolved name or missing charge
+counts. A missing count is `None`, while zero is an observed value.
+
 ---
 
 ## Generated API
@@ -651,7 +683,7 @@ Signature: `def ParsedMatch.duration_seconds(self) -> float`
 
 Game duration in seconds, derived from ``game_start_tick`` and ``game_end_tick``.
 
-Source: [src/gem/results/models.py:1328](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1328)
+Source: [src/gem/results/models.py:1330](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1330)
 
 ##### `duration_minutes`
 
@@ -659,7 +691,7 @@ Signature: `def ParsedMatch.duration_minutes(self) -> float`
 
 Game duration in minutes, derived from ``game_start_tick`` and ``game_end_tick``.
 
-Source: [src/gem/results/models.py:1334](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1334)
+Source: [src/gem/results/models.py:1336](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1336)
 
 #### Methods
 
@@ -717,7 +749,7 @@ class GameState
 
 Immutable point-in-time match snapshot returned by :meth:`gem.ParsedMatch.at`.
 
-Source: [src/gem/results/state.py:169](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L169)
+Source: [src/gem/results/state.py:228](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L228)
 
 #### Dataclass fields
 
@@ -740,7 +772,7 @@ Signature: `def GameState.hero(self, hero: str) -> HeroState | None`
 
 Look up a hero snapshot by display name, NPC name, or bare suffix.
 
-Source: [src/gem/results/state.py:196](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L196)
+Source: [src/gem/results/state.py:255](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L255)
 
 ##### `player`
 
@@ -748,7 +780,7 @@ Signature: `def GameState.player(self, player_id: int) -> HeroState | None`
 
 Look up a hero snapshot by player slot (``0``-``9``).
 
-Source: [src/gem/results/state.py:213](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L213)
+Source: [src/gem/results/state.py:272](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L272)
 
 ## `gem.results.state.HeroState`
 
@@ -760,7 +792,7 @@ class HeroState
 
 Causal snapshot of one canonical player hero at a queried tick.
 
-Source: [src/gem/results/state.py:73](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L73)
+Source: [src/gem/results/state.py:129](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L129)
 
 #### Dataclass fields
 
@@ -789,6 +821,60 @@ Source: [src/gem/results/state.py:73](https://github.com/whanyu1212/gem-dota/blo
 | `ability_levels` | `dict[str, int]` | `-` |
 | `sample_tick` | `int` | `-` |
 | `sample_age_ticks` | `int` | `-` |
+| `inventory` | `HeroInventory \| None` | `None` |
+
+## `gem.results.state.HeroInventory`
+
+### `HeroInventory`
+
+```python
+class HeroInventory
+```
+
+Last observed inventory change at or before the query tick.
+
+Source: [src/gem/results/state.py:108](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L108)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `observed_tick` | `int` | `-` |
+| `age_ticks` | `int` | `-` |
+| `items` | `tuple[InventoryItem, ...]` | `-` |
+| `unknown_slots` | `tuple[int, ...]` | `-` |
+
+## `gem.results.state.InventoryItem`
+
+### `InventoryItem`
+
+```python
+class InventoryItem
+```
+
+An occupied hero slot at a replay packet boundary.
+
+Source: [src/gem/results/state.py:73](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L73)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `slot` | `int` | `-` |
+| `handle` | `int` | `-` |
+| `name` | `str \| None` | `-` |
+| `charges` | `int \| None` | `-` |
+| `secondary_charges` | `int \| None` | `-` |
+
+#### Properties
+
+##### `location`
+
+Signature: `def InventoryItem.location(self) -> Literal['main', 'backpack', 'stash', 'tp', 'neutral']`
+
+Return the inventory area for this slot.
+
+Source: [src/gem/results/state.py:92](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L92)
 
 ## `gem.results.state.WardState`
 
@@ -800,7 +886,7 @@ class WardState
 
 Causal snapshot of one active ward at a queried tick.
 
-Source: [src/gem/results/state.py:128](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L128)
+Source: [src/gem/results/state.py:187](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L187)
 
 #### Dataclass fields
 
@@ -824,7 +910,7 @@ class RuneState
 
 Snapshot of one active map rune at a queried tick (half-open lifetime).
 
-Source: [src/gem/results/state.py:147](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L147)
+Source: [src/gem/results/state.py:206](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L206)
 
 #### Dataclass fields
 
@@ -845,7 +931,7 @@ class CourierState
 
 Causal snapshot of one team courier at a queried tick.
 
-Source: [src/gem/results/state.py:157](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L157)
+Source: [src/gem/results/state.py:216](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L216)
 
 #### Dataclass fields
 

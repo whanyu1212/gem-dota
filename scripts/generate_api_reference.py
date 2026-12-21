@@ -97,6 +97,8 @@ TARGETS_BY_PAGE: dict[str, list[str]] = {
         "gem.results.state.StateConfig",
         "gem.results.state.GameState",
         "gem.results.state.HeroState",
+        "gem.results.state.HeroInventory",
+        "gem.results.state.InventoryItem",
         "gem.results.state.WardState",
         "gem.results.state.RuneState",
         "gem.results.state.CourierState",
