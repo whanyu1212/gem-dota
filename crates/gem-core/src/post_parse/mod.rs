@@ -271,6 +271,7 @@ pub fn assemble_match_with_state(
                 couriers: &courier,
             },
         )
+        .with_timer_anchor(replay.clock.timer_anchor_tick)
         .with_inventories(player_records.inventories)
     });
 

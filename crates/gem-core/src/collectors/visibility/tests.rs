@@ -464,6 +464,7 @@ fn preserves_partial_resource_slots() {
     players.observe_resource(&pr, EntityOp::CREATED_ENTERED);
     assert_eq!((players.resource_index(0), players.team_slot(0)), (0, 4));
     assert_eq!(players.resource_indices(), None);
+    assert_eq!(players.observed_team_slot(0, 3), None);
     for row in 2..=10 {
         set(&mut pr, &[0, row, 0], 3);
         set(&mut pr, &[1, row, 1], (row % 5) as u64);
@@ -473,8 +474,30 @@ fn preserves_partial_resource_slots() {
         players.resource_indices(),
         Some([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
     );
+    assert_eq!(players.observed_team_slot(0, 3), Some(4));
+    assert_eq!(players.observed_team_slot(0, 2), None);
+
+    // Losing the last row does not move any earlier slots or hero handles.
+    // Both the gap and its restoration must invalidate packet histories.
+    let before = players.generation();
+    set(&mut pr, &[0, 10, 0], 14);
+    players.observe_resource(&pr, EntityOp::UPDATED);
+    assert_eq!(players.observed_team_slot(9, 3), None);
+    assert_ne!(players.generation(), before);
+    let gap = players.generation();
+    set(&mut pr, &[0, 10, 0], 3);
+    players.observe_resource(&pr, EntityOp::UPDATED);
+    assert_eq!(players.observed_team_slot(9, 3), Some(0));
+    assert_ne!(players.generation(), gap);
+    let restored = players.generation();
+    set(&mut pr, &[0, 1, 0], 2);
+    players.observe_resource(&pr, EntityOp::UPDATED);
+    assert_ne!(players.generation(), restored);
+    assert_eq!(players.observed_team_slot(0, 3), None);
+    assert_eq!(players.observed_team_slot(0, 2), Some(4));
     set(&mut pr, &[0, 1, 0], 14);
     players.observe_resource(&pr, EntityOp::UPDATED);
+    assert_eq!(players.observed_team_slot(0, 2), None);
     assert_eq!((players.resource_index(0), players.team_slot(0)), (1, 2));
     assert_eq!((players.resource_index(9), players.team_slot(9)), (10, 0));
 }

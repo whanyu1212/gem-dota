@@ -175,12 +175,54 @@ class TestWorldStateAPI:
         )
         assert axe.inventory is None
         assert axe.cooldowns == ()
+        assert axe.facing is axe.respawn is axe.buyback_cooldown is None
         assert state.hero("Axe") is axe
         assert state.hero("axe") is axe
         assert state.hero("npc_dota_hero_axe") is axe
         assert state.hero("Anti-Mage") is None
         assert state.player(2) is axe
         assert state.player(0) is None
+
+
+def _hero(match: gem.ParsedMatch, tick: int, pid: int) -> HeroState:
+    hero = match.at(tick=tick).player(pid)
+    assert hero
+    return hero
+
+
+def _check_respawn_and_buyback(match: gem.ParsedMatch) -> None:
+    # Lifestealer dies between dense samples. Expiry precedes observed revival.
+    before, death, expired, revived = [_hero(match, t, 4) for t in (26435, 26436, 26797, 26800)]
+    assert before.respawn and before.respawn.deadline_s == before.respawn.remaining_s == 0
+    assert before.alive and death.alive and before.sample_tick == death.sample_tick
+    assert death.respawn == gem.HeroTimer(903.800048828125, pytest.approx(12, abs=0.001), 26436, 0)
+    assert expired.respawn == gem.HeroTimer(903.800048828125, 0, 26436, 361)
+    assert revived.respawn == gem.HeroTimer(-1, 0, 26800, 0)
+
+    # Bounty Hunter buys back. The engine leaves the previous deadline in place.
+    dead, bought, later = [_hero(match, t, 3) for t in (56575, 56576, 56577)]
+    assert dead.respawn and dead.respawn.remaining_s == pytest.approx(23.3, abs=0.001)
+    assert bought.respawn == gem.HeroTimer(dead.respawn.deadline_s, 0, 56576, 0)
+    assert dead.buyback_cooldown and dead.buyback_cooldown.remaining_s == 0
+    assert bought.buyback_cooldown == gem.HeroTimer(2376.466796875, pytest.approx(480), 56576, 0)
+    assert later.buyback_cooldown == gem.HeroTimer(
+        2376.466796875, pytest.approx(479.9668), 56576, 1
+    )
+    assert _hero(match, 70977, 3).buyback_cooldown == gem.HeroTimer(2376.466796875, 0, 56576, 14401)
+    second = _hero(match, 84214, 3).buyback_cooldown
+    assert second and second.observed_tick == 84214 and second.remaining_s == pytest.approx(480)
+
+
+@pytest.mark.integration
+@pytest.mark.slow
+def test_hero_timers_freeze_during_pause(performance_baseline_replay_path: Path) -> None:
+    match = gem.parse(performance_baseline_replay_path, state=StateConfig.from_layers("heroes"))
+    for pid, field, observed in [(8, "respawn", 96926), (3, "buyback_cooldown", 89434)]:
+        start, end, after = [getattr(_hero(match, t, pid), field) for t in (98223, 98385, 98386)]
+        assert start.observed_tick == end.observed_tick == observed
+        assert start.remaining_s == end.remaining_s > 0
+        assert end.age_ticks - start.age_ticks == 162
+        assert after.remaining_s == pytest.approx(end.remaining_s - 1 / 30)
 
 
 def _cooldown(match: gem.ParsedMatch, tick: int, pid: int, name: str) -> gem.Cooldown:
@@ -246,6 +288,8 @@ def test_world_state_matches_full_replay_timelines() -> None:
         ]
         assert len(state.runes) == len(expected_active_runes)
 
+    _check_respawn_and_buyback(match)
+
     # A 1,076-tick pause does not consume the observed TP cooldown.
     tp = _cooldown(match, 20715, 0, "item_tpscroll")
     paused = _cooldown(match, 21790, 0, "item_tpscroll")
@@ -304,6 +348,12 @@ def test_inventory_changes_between_samples_on_742(short_replay_path: Path) -> No
         hero = match.at(tick=tick).player(0)
         assert hero and hero.inventory
         return {item.slot: item for item in hero.inventory.items}
+
+    before, turn, after = [_hero(match, tick, 5) for tick in (24103, 24104, 24115)]
+    assert before.sample_tick == turn.sample_tick == after.sample_tick
+    assert before.facing and before.facing.yaw_degrees != 187.03125
+    assert turn.facing == gem.HeroFacing(187.03125, 24104, 0)
+    assert after.facing == gem.HeroFacing(187.03125, 24104, 11)
 
     # The first pre-horn cast starts and expires on packet boundaries.
     wolves = "lycan_summon_wolves"

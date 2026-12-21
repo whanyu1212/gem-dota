@@ -13,8 +13,8 @@ use crate::state::entities::{Entity, EntityManager, EntityOp, resolve_field};
 
 const DIRECT_PLAYERS: usize = 32;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct EntityRef {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct EntityRef {
     index: u32,
     serial: u32,
     class_id: i32,
@@ -31,7 +31,7 @@ impl From<&Entity> for EntityRef {
 }
 
 impl EntityRef {
-    fn resolve(self, manager: &EntityManager) -> Option<&Entity> {
+    pub(super) fn resolve(self, manager: &EntityManager) -> Option<&Entity> {
         manager
             .find(self.index)
             .filter(|&entity| self == entity.into())
@@ -509,6 +509,29 @@ impl PlayerIdentity {
         self.teams[usize::from(team != Some(2))]
             .as_ref()?
             .resolve(manager)
+    }
+
+    // Packet histories cannot use detached entities retained for legacy snapshots.
+    pub(super) fn team_sources(&self) -> [Option<EntityRef>; 3] {
+        [&self.resource, &self.teams[0], &self.teams[1]].map(|source| match source {
+            Some(TrackedEntity::Live(id)) => Some(*id),
+            _ => None,
+        })
+    }
+
+    pub(super) fn live_team_row<'a>(
+        &self,
+        manager: &'a EntityManager,
+        canonical: &CanonicalHeroes,
+        pid: usize,
+        team: Option<i64>,
+    ) -> Option<(&'a Entity, usize)> {
+        let team = team?;
+        let slot = canonical.observed_team_slot(pid, team)?;
+        let [resource, radiant, dire] = self.team_sources();
+        resource?.resolve(manager)?;
+        let data = if team == 2 { radiant } else { dire };
+        Some((data?.resolve(manager)?, slot))
     }
 
     pub(super) fn resource_indices(&self, canonical: &CanonicalHeroes) -> Option<[usize; PLAYERS]> {

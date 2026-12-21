@@ -154,6 +154,42 @@ class Cooldown:
 
 
 @dataclass(frozen=True, slots=True)
+class HeroFacing:
+    """Last packet observation of hero yaw.
+
+    Attributes:
+        yaw_degrees: World yaw in [0, 360), measured from +X towards +Y.
+        observed_tick: Tick of the last change to yaw or hero binding.
+        age_ticks: Replay ticks since that change, including pauses.
+    """
+
+    yaw_degrees: float
+    observed_tick: int
+    age_ticks: int
+
+
+@dataclass(frozen=True, slots=True)
+class HeroTimer:
+    """Observed hero timer and its derived countdown at the query tick.
+
+    Attributes:
+        deadline_s: Raw engine seconds, including initial zero and the respawn
+            reset value -1. An old deadline can persist after a buyback.
+        remaining_s: Pause-aware seconds left, clamped at zero. An observed
+            living hero has zero respawn time. Unknown inputs give None.
+            Zero alone establishes neither revival nor buyback eligibility.
+        observed_tick: Last change to the deadline, source binding or, for
+            respawn, packet-level alive status.
+        age_ticks: Replay ticks since that change, including pauses.
+    """
+
+    deadline_s: float
+    remaining_s: float | None
+    observed_tick: int
+    age_ticks: int
+
+
+@dataclass(frozen=True, slots=True)
 class HeroState:
     """Causal snapshot of one canonical player hero at a queried tick.
 
@@ -183,6 +219,9 @@ class HeroState:
             for this hero. Independent of purchase events and dense samples.
         cooldowns: Packet observations for abilities with positive level and
             occupied hero item slots. Absence of an entry gives no cooldown evidence.
+        facing: Observed yaw, or None without a canonical rotation.
+        respawn: Respawn timer using packet-level life state, or None if absent.
+        buyback_cooldown: Timer from the player's team row, or None if unresolved.
         sample_tick: Replay tick of the underlying hero sample (``<= state.tick``).
         sample_age_ticks: Elapsed replay ticks since ``sample_tick``.
     """
@@ -212,6 +251,9 @@ class HeroState:
     sample_age_ticks: int
     inventory: HeroInventory | None = None
     cooldowns: tuple[Cooldown, ...] = ()
+    facing: HeroFacing | None = None
+    respawn: HeroTimer | None = None
+    buyback_cooldown: HeroTimer | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -333,6 +375,13 @@ def _materialize_inventory(raw: Any, tick: int) -> HeroInventory | None:
     )
 
 
+def _materialize_timer(raw: tuple[float, float | None, int] | None, tick: int) -> HeroTimer | None:
+    if raw is None:
+        return None
+    deadline, remaining, observed = raw
+    return HeroTimer(deadline, remaining, observed, tick - observed)
+
+
 def _materialize_game_state(raw: tuple[Any, ...]) -> GameState:
     (
         tick,
@@ -375,6 +424,9 @@ def _materialize_game_state(raw: tuple[Any, ...]) -> GameState:
                 Cooldown(kind, slot, handle, name, remaining, length, observed, tick - observed)
                 for kind, slot, handle, name, remaining, length, observed in h[24]
             ),
+            facing=HeroFacing(h[25][0], h[25][1], tick - h[25][1]) if h[25] is not None else None,
+            respawn=_materialize_timer(h[26], tick),
+            buyback_cooldown=_materialize_timer(h[27], tick),
         )
         for h in raw_heroes
     )
