@@ -138,6 +138,21 @@ Good entry points:
 - `gem.find_player()`, `gem.position_at_tick()`, `gem.fight_at_tick()`, `gem.region_of()`
 - `gem.fetch_replay()` to download and decompress a replay by match ID
 
+To inspect the start of each fight across a [batch of replays](https://whanyu1212.github.io/gem-dota/reference/batch),
+enable historical state on each match with `state=True`.
+
+```python
+import gem
+
+for result in gem.parse_many("replays/", state=True):
+    if result.match is None:
+        print(result.path, result.error)
+        continue
+    for fight in result.match.fights:
+        snapshot = result.match.at(tick=fight.start_tick)
+        print(result.path, snapshot.game_time_str, len(snapshot.wards))
+```
+
 ## Recipes
 
 The [recipes](https://whanyu1212.github.io/gem-dota/cookbook/questions) answer one

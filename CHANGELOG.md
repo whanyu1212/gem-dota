@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `gem.parse_many(..., state=True)` enables `match.at()` on each successful
+  result (HY-636). Pass a `StateConfig` to select layers, just as in
+  `gem.parse()`. Indexing stays off by default and leaves serialized output unchanged.
+
 - Historical courier health, life state and carried items in `match.at()`
   (HY-636). The opt-in couriers layer tracks each courier by full handle,
   with its observed owner and separate timing for status, inventory and

@@ -42,6 +42,8 @@ from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Protocol
 
+from gem.results.state import StateConfig, resolve_state_layers
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
@@ -134,11 +136,12 @@ def _collect_paths(
 _ParseOutcome = tuple[Path, "ParsedMatch | None", Exception | None]
 
 
-def _parse_one(path: Path) -> _ParseOutcome:
+def _parse_one(path: Path, *, state: bool | StateConfig = False) -> _ParseOutcome:
     try:
         from gem import parse
 
-        return path, parse(path), None
+        match = parse(path) if state is False else parse(path, state=state)
+        return path, match, None
     except Exception as exc:  # noqa: BLE001
         # Release the worker's parse state before retaining the error.
         exc.__traceback__ = None
@@ -633,6 +636,7 @@ def parse_many(
     recursive: bool = False,
     progress: bool = True,
     timeout: float | None = None,
+    state: bool | StateConfig = False,
 ) -> list[ParseResult]:
     """Parse multiple replays in parallel and return a result per replay.
 
@@ -648,11 +652,20 @@ def parse_many(
         progress: Show a Rich progress bar while parsing.
         timeout: Batch wait timeout in seconds. Running parses finish before
             shutdown. ``None`` means no limit.
+        state: Enable historical queries with ``result.match.at()`` as in
+            :func:`gem.parse`. Pass ``True`` for all layers or a :class:`StateConfig`
+            for a subset. Each match retains its own index. Defaults to ``False``.
 
     Returns:
         List of :class:`ParseResult` in completion order.  Failed replays have
         ``result.ok == False`` and carry the exception in ``result.error``.
+
+    Raises:
+        TypeError: If ``state`` is neither a bool nor a :class:`StateConfig`.
+        TimeoutError: If the batch wait timeout expires.
     """
+    # Reject invalid batch options before workers can turn them into per-file errors.
+    resolve_state_layers(state)
     paths = _collect_paths(source, recursive=recursive)
     n_workers = min(workers or os.cpu_count() or 1, len(paths))
 
@@ -679,7 +692,7 @@ def parse_many(
 
     def _execute() -> None:
         with _parse_workers(n_workers) as pool:
-            futures = [pool.submit(_parse_one, path) for path in paths]
+            futures = [pool.submit(_parse_one, path, state=state) for path in paths]
             for future in as_completed(futures, timeout=timeout):
                 path, match, error = future.result()
                 results.append(ParseResult(path=path, match=match, error=error))
