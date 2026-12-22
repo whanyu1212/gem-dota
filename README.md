@@ -155,9 +155,14 @@ for result in gem.parse_many("replays/", state=True):
 
 ## Recipes
 
+The [historical state recipes](https://whanyu1212.github.io/gem-dota/cookbook/questions#game-state-and-decision-making)
+use `match.at()` to compare health, mana and cooldowns at fight openings,
+check Black King Bar just before a hero dies, and inspect what a courier
+carried when it died.
+
 The [recipes](https://whanyu1212.github.io/gem-dota/cookbook/questions) answer one
-question each from gem's facts and pandas. Every page has a figure for one match, the
-answer across the test replays, and the code to run on yours — seven of them (fights,
+question each from gem's facts and pandas. Each page includes a worked example
+and the code to run on your own replays. Seven recipes (fights,
 wards, lanes, lead, objectives, runes, and stacks) include interactive maps or timelines on
 the docs site (try the [live fight player](https://whanyu1212.github.io/gem-dota/#fight-caption)):
 

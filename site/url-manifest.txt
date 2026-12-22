@@ -5,9 +5,13 @@
 /changelog
 /cookbook/
 /cookbook/bits-and-bytes-primer
+/cookbook/bkb-deaths
 /cookbook/buybacks
 /cookbook/core-farm
+/cookbook/courier-deaths
 /cookbook/draft
+/cookbook/fight-cooldowns
+/cookbook/fight-readiness
 /cookbook/fights
 /cookbook/lanes
 /cookbook/lead

@@ -42,6 +42,10 @@ const RECIPES = [
   "/cookbook/runes",
   "/cookbook/stacks",
   "/cookbook/wards",
+  "/cookbook/fight-readiness",
+  "/cookbook/bkb-deaths",
+  "/cookbook/courier-deaths",
+  "/cookbook/fight-cooldowns",
 ];
 
 const startsWithAny = (path: string, prefixes: string[]) => prefixes.some((p) => path.startsWith(p));
@@ -137,6 +141,15 @@ export const SECTIONS: Section[] = [
           { text: "Captains Mode Draft", link: "/cookbook/draft" },
           { text: "Runes", link: "/cookbook/runes" },
           { text: "Smokes and Kills", link: "/cookbook/smoke-to-kill" },
+        ],
+      },
+      {
+        text: "Game state and decision-making",
+        items: [
+          { text: "Fight Readiness", link: "/cookbook/fight-readiness" },
+          { text: "Black King Bar at Death", link: "/cookbook/bkb-deaths" },
+          { text: "Courier Cargo at Death", link: "/cookbook/courier-deaths" },
+          { text: "Spell Cooldowns", link: "/cookbook/fight-cooldowns" },
         ],
       },
     ],

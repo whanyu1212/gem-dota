@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Four historical state cookbook recipes (HY-636) use `match.at()` to
+  compare resources and spell cooldowns at fight openings, check Black King
+  Bar before hero deaths and inspect courier cargo at death. Each script
+  returns a pandas table and supports single replays and batches.
+
 - `gem.parse_many(..., state=True)` enables `match.at()` on each successful
   result (HY-636). Pass a `StateConfig` to select layers, just as in
   `gem.parse()`. Indexing stays off by default and leaves serialized output unchanged.
