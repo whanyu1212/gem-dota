@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from pathlib import Path
 
@@ -12,6 +13,7 @@ import gem
 from examples.cookbook import bkb_deaths, courier_deaths, fight_cooldowns, fight_readiness
 from gem.combat.log import CombatLogEntry, CombatLogType
 from gem.extractors.objectives import CourierDeath
+from scripts import export_site_readiness
 
 AXE = "npc_dota_hero_axe"
 BKB = "item_black_king_bar"
@@ -282,6 +284,19 @@ def test_state_recipes_on_full_replay(patch_741_replay_path):
     ready = fight_readiness.readiness_table(match)
     assert len(ready) == 10 * len(match.fights)
     assert (ready.sample_tick <= ready.start_tick).all()
+    snapshot = json.loads((export_site_readiness.DATA / "index.json").read_text())
+    fights = sorted(match.fights, key=lambda f: f.start_tick)
+    for opening, fight in zip(snapshot["fights"], fights, strict=True):
+        world = match.at(tick=fight.start_tick)
+        assert (opening["match"], opening["tick"], opening["time"]) == (
+            match.match_id,
+            world.tick,
+            world.game_time_str,
+        )
+        for row in opening["rows"]:
+            hero = world.player(row["id"])
+            assert hero is not None
+            assert row["hero"] == export_site_readiness._opening(hero)
     spells = fight_cooldowns.cooldown_table(match)
     assert len(spells) and (spells.observed_tick <= spells.start_tick).all()
     bkb = bkb_deaths.bkb_death_table(match).set_index("death_tick")
@@ -297,3 +312,46 @@ def test_state_recipes_on_full_replay(patch_741_replay_path):
         "item_enchanted_mango",
         "item_ward_dispenser",
     ]
+
+
+def test_readiness_figure_keeps_unknown_slots_and_timer_provenance():
+    blink = replace(ITEM, slot=6, name="item_blink", handle=52)
+    spell = gem.Cooldown("ability", 6, 7, "life_stealer_infest", None, 100, 96, 3)
+    hero = replace(
+        HERO,
+        inventory=gem.HeroInventory(80, 19, (ITEM, blink), (3, 9)),
+        cooldowns=(CD, spell, replace(CD, slot=6, name=blink.name, handle=blink.handle)),
+    )
+    row = export_site_readiness._opening(hero)
+    assert row["slots"] == [None, None, "black_king_bar", "?", None, None, "blink", None, None]
+    assert row["bkb"] == {"seconds": 0, "tick": 90}
+    assert row["blink"] == {"seconds": None, "tick": None}
+    assert row["ultimate"] == {"name": "Infest", "seconds": None, "tick": 96}
+    assert row["first"] == {"name": None, "seconds": None, "tick": None}
+    assert export_site_readiness._opening(replace(hero, inventory=None))["slots"] is None
+
+
+def test_readiness_export_pairs_the_opening_with_its_playback(tmp_path, monkeypatch):
+    export = export_site_readiness
+    match = Replay()
+    monkeypatch.setattr(gem, "parse", lambda path, *, state: match)
+    monkeypatch.setattr(export, "DATA", tmp_path / "data")
+    monkeypatch.setattr(export, "ICONS", tmp_path / "icons")
+    monkeypatch.setattr(export.home, "HERO_ICONS", tmp_path)
+    monkeypatch.setattr(export.home, "ITEM_ICONS", tmp_path)
+    monkeypatch.setattr(export.home, "load_hero_states", lambda path, spans: {})
+    with pytest.raises(SystemExit):
+        export.main(["wrong.dem"])
+    assert not export.DATA.exists()
+    match.match_id = export.MATCH
+    for key in ("axe", "black_king_bar"):
+        (tmp_path / f"{key}.png").write_bytes(b"icon")
+    export.main(["match.dem"])
+    snapshot = json.loads((export.DATA / "index.json").read_text())
+    (opening,) = snapshot["fights"]
+    clip = json.loads((export.DATA / "1.json").read_text())
+    for key, value in (("match", export.MATCH), ("tick", 99), ("number", 1)):
+        assert opening[key] == clip[key] == value
+    assert clip["data"]["heroes"][0]["hero"] == "Axe"
+    assert snapshot["items"] == {"black_king_bar": "Black King Bar"}
+    assert (export.ICONS / "items/black_king_bar.png").read_bytes() == b"icon"

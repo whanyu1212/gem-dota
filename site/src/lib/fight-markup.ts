@@ -52,3 +52,31 @@ export function fightLegend(): string {
     `</ul>`
   );
 }
+
+/** Shared player panel for the fights and readiness recipes. */
+export function fightPanel(box: [number, number, number], px: number, time: string, map?: { url: string; cropped: boolean }): string {
+  const [bx, by, size] = box;
+  const [x, y, width] = map?.cropped ? box : [0, 0, 1000];
+  const image = map
+    ? `<image href="${map.url}" x="${x}" y="${y}" width="${width}" height="${width}" preserveAspectRatio="xMidYMid slice"></image>`
+    : "";
+  return (
+    `<div class="fights-panel">` +
+    `<div class="fights-panel-map">` +
+    `<div class="fight-layers" data-layers hidden></div>` +
+    `<svg class="map" viewBox="${bx} ${by} ${size} ${size}" data-map>` +
+    `<defs><clipPath id="hero-badge" clipPathUnits="userSpaceOnUse"><circle r="${11 * px}"></circle></clipPath></defs>` +
+    image +
+    `<rect class="map-dim map-dim--fight" x="${bx}" y="${by}" width="${size}" height="${size}"></rect>` +
+    `</svg>` +
+    playbackControls(time) +
+    damageStrip() +
+    fightLegend() +
+    `</div>` +
+    `<div class="fights-panel-feed">` +
+    `<div class="fight-status" data-status hidden></div>` +
+    `<div class="feed-filters" data-filters hidden></div>` +
+    `<ol class="feed" data-feed hidden></ol>` +
+    `</div></div>`
+  );
+}

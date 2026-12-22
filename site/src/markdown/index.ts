@@ -10,6 +10,7 @@ import { fightsFigure } from "../figures/fights";
 import { lanesFigure } from "../figures/lanes";
 import { leadFigure } from "../figures/lead";
 import { objectivesFigure } from "../figures/objectives";
+import { readinessFigure } from "../figures/readiness";
 import { runesFigure } from "../figures/runes";
 import { stacksFigure } from "../figures/stacks";
 import { wardsFigure } from "../figures/wards";
@@ -43,6 +44,7 @@ export function docsMarkdown(options: DocsMarkdownOptions) {
           figures: {
             wards: () => wardsFigure(options.base),
             fights: () => fightsFigure(options.base),
+            readiness: () => readinessFigure(options.base),
             objectives: () => objectivesFigure(options.base),
             lead: () => leadFigure(options.base),
             lanes: () => lanesFigure(),

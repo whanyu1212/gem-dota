@@ -102,6 +102,21 @@ their edges line up. The recipe cards quote their recipe pages
 (`src/data/recipes.ts`), and `tests/home.test.ts` fails if a quoted sentence is
 no longer on its page.
 
+## Fight readiness
+
+The [lineup comparison](screenshots/fight-readiness.png) opens on fight 25
+of match 8974053011. Expand a hero and choose **All readings** to open the
+[hero inspector](screenshots/fight-readiness-inspector.png).
+
+With the full replay and the downloaded hero and item icons in place,
+regenerate the figure from
+the repository root with `uv run python scripts/export_site_readiness.py`.
+The script writes the opening rows to `site/src/data/readiness/index.json`
+and a separate playback file per fight. Icons live in
+`site/public/figures/readiness/` so re-exporting the home page for match
+8856501050 leaves this figure intact. The docs build needs only the committed
+files. The browser loads a playback when the reader selects **Watch fight**.
+
 ## Search
 
 `npm run build` runs [Pagefind](https://pagefind.app) after Astro (`pagefind.yml`).

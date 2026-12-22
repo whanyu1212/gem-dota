@@ -1,0 +1,254 @@
+/* The opening table uses the same seven tracks on both team headers and every disclosure. */
+.prose .readiness {
+  container-type: inline-size;
+  display: block;
+  padding: 0;
+  font: 14px/1.4 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  --pad: 18px;
+  --columns: 1.72fr 1.24fr 1.24fr repeat(3, .58fr) 16px;
+
+  & :where(.rd-header, .rd-expanded, .rd-inventory, .rd-picks, .rd-meta) button {
+    display: grid;
+    place-items: center;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-radius: 4px;
+    cursor: pointer;
+    &:hover { background: var(--accent-soft); }
+    &:disabled { opacity: .45; cursor: default; }
+  }
+  & small {
+    display: block;
+    font: 600 11px/1.4 var(--font-sans);
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: .065em;
+  }
+  & figcaption {
+    border-top: 1px solid var(--line);
+    padding: 12px var(--pad);
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.55;
+    & p { margin: 0; }
+  }
+  & b { color: var(--ink); font-weight: 600; }
+  & .cooling { color: var(--warning); }
+  & .missing { color: var(--muted); font-weight: 400; }
+  & .rd-header { padding: 16px var(--pad) 8px; }
+  & :where(.rd-controls, .rd-meta, .rd-team, .rd-team strong, .rd-name, .rd-inventory > div, .rd-slots, .rd-picks) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  & :is(.rd-meta, .rd-inventory > div, .rd-picks) { justify-content: space-between; }
+  & .rd-controls {
+    margin: 9px 0 5px;
+    & button, & label { height: 36px; }
+    & button { min-width: 34px; border: 1px solid var(--line); font-size: 21px; }
+    & label {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      position: relative;
+      color: var(--ink);
+      font: 550 26px/1.2 var(--font-serif);
+      padding: 0 6px;
+      &:focus-within { outline: 2px solid var(--accent); }
+    }
+    & select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+    & [data-clock-start] { color: var(--muted); font: 500 18px var(--font-mono); margin-left: 6px; }
+    & [data-watch] {
+      margin-left: auto;
+      padding: 0 12px;
+      background: var(--accent);
+      color: var(--paper);
+      font-size: 13px;
+      font-weight: 600;
+      border: 0;
+      &:hover { text-decoration: underline; }
+    }
+  }
+  & .rd-strip {
+    display: flex;
+    height: 22px;
+    gap: 2px;
+    & button { flex: 1; }
+    & button::after { content: ""; width: 100%; height: 4px; background: var(--line); }
+    & .rd-past::after { background: color-mix(in srgb, var(--accent) 40%, var(--paper)); }
+    & :is([aria-current=true], button:hover)::after { height: 10px; background: var(--accent); }
+  }
+  & .rd-side-2 { --team: var(--accent); }
+  & .rd-side-3 { --team: var(--danger); }
+  & .rd-row {
+    display: grid;
+    grid-template-columns: var(--columns);
+    align-items: center;
+    gap: 12px;
+    padding: 8px var(--pad);
+    font-size: 13px;
+    text-align: right;
+    border-top: 1px solid var(--line);
+  }
+  & .rd-head { background: var(--bg); font-size: 12px; color: var(--muted); }
+  & .rd-team {
+    text-align: left;
+    font-size: 11.5px;
+    color: var(--muted);
+    & strong { color: var(--team); font-size: 14px; }
+    & strong::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--team); }
+  }
+  & .rd-side-3 .rd-team strong::before { border-radius: 1px; transform: rotate(45deg); }
+  & .rd-name { text-align: left; font-weight: 600; color: var(--ink); line-height: 1.25; }
+  & .rd-name:has(.rd-dead) img { filter: grayscale(1); opacity: .7; }
+  & .rd-dead { color: var(--danger); font-weight: 500; text-transform: none; letter-spacing: 0; }
+  & .rd-resource { font-size: 12.5px; color: var(--ink); font-weight: 550; }
+  & .rd-resource > span:nth-child(2) { font-weight: 400; color: var(--muted); }
+  & summary .rd-resource > span:first-child { display: none; }
+  & .rd-bar { display: block; height: 4px; background: var(--line); margin-top: 4px; }
+  & .rd-bar i { display: block; height: 100%; background: var(--accent); }
+  & .Mana i { background: var(--stack-team); }
+  & summary { list-style: none; cursor: pointer; }
+  & summary::-webkit-details-marker { display: none; }
+  & summary:hover { background: var(--accent-soft); }
+  & summary::after, &.rd-live label::after {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg);
+    justify-self: center;
+  }
+  & details[open] {
+    box-shadow: inset 3px 0 var(--accent);
+    background: color-mix(in srgb, var(--accent) 6%, var(--paper));
+    & summary::after { transform: rotate(225deg); }
+  }
+  & .rd-expanded {
+    display: flex;
+    align-items: start;
+    gap: 30px;
+    padding: 4px var(--pad) 12px 54px;
+    font-size: 12px;
+    line-height: 1.7;
+    & .rd-age { display: block; color: var(--body); }
+    & button[data-inspect] { color: var(--accent); font-weight: 650; min-height: 28px; }
+  }
+  & :is(.rd-missing, .rd-bio, .rd-times, .rd-roster) { padding: var(--pad); }
+  & .rd-inventory {
+    --size: 34px;
+    & > div { gap: 18px; }
+    & output { display: block; margin-top: 5px; font-size: 12px; }
+    & small { color: var(--body); margin-bottom: 5px; }
+  }
+  & .rd-slots {
+    gap: 3px;
+    & button {
+      width: var(--size);
+      aspect-ratio: 1.27;
+      box-shadow: inset 0 0 0 1px var(--line);
+      background: var(--bg);
+    }
+    & img { width: 100%; height: 100%; object-fit: cover; }
+  }
+  &:not(.rd-live) :is([data-watch], [data-step], [data-inspect], select, .rd-strip) { display: none; }
+  & dialog {
+    margin: auto;
+    padding: 0;
+    background: var(--paper);
+    color: var(--body);
+    width: min(720px, 96vw);
+    max-width: 96vw;
+    max-height: 92dvh;
+    border-radius: 5px;
+    border: 1px solid var(--line);
+    box-shadow: var(--overlay-shadow);
+    overscroll-behavior: contain;
+    &::backdrop { background: color-mix(in srgb, var(--map-halo) 60%, transparent); }
+    & .rd-meta {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: var(--paper);
+      border-bottom: 1px solid var(--line);
+      padding: 9px var(--pad);
+      font-size: 13px;
+    }
+    & [data-close] { width: 34px; height: 34px; font-size: 22px; border: 1px solid var(--line); }
+    & .fights-fig { margin: 0; padding: var(--pad); }
+  }
+  & .rd-pair { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--line); }
+  & .rd-roster { border: none; gap: 32px; }
+  & .rd-picks {
+    margin-top: 7px;
+    & button { display: block; flex: 1; padding: 6px; }
+    & .rd-bar { width: 100%; }
+    & button[aria-pressed=true] { box-shadow: 0 0 0 1.5px var(--team); background: color-mix(in srgb,var(--team) 7%,var(--paper)); }
+    & img { width: 36px; }
+  }
+  & .rd-bio {
+    & .rd-name { font: 550 26px/1.25 var(--font-serif); }
+    & .rd-portrait { width: 42px; }
+    & .rd-resource { display: block; text-align: right; margin: 16px 0; font-size: 14px; }
+    & .rd-resource > span:first-child { float: left; }
+    & .rd-bar { height: 7px; }
+    & .rd-inventory { --size: 31px; }
+  }
+  & .rd-times {
+    border-left: 1px solid var(--line);
+    & > div {
+      display: grid;
+      align-items: center;
+      grid-template-columns: 1fr 55px 90px;
+      text-align: right;
+      font-size: 12px;
+      padding: 9px 0;
+      & + div { border-top: 1px solid var(--line); }
+      & > :first-child { text-align: left; }
+      & span + span { font-family: var(--font-mono); color: var(--muted); }
+    }
+  }
+}
+@container (max-width: 675px) {
+  .prose .readiness {
+    & .rd-header, & .rd-row, & dialog, & figcaption { --pad: 12px; }
+    & .rd-controls { gap: 5px; }
+    & .rd-controls label { font-size: 20px; padding: 0 3px; gap: 6px; }
+    & .rd-controls [data-clock-start] { font-size: 14px; margin-left: 0; }
+    & .rd-controls [data-watch] { font-size: 12px; padding: 0 7px; }
+    & .rd-controls button { min-width: 28px; }
+    & .rd-row {
+      grid-template-columns: 1fr repeat(2, 11.5%) repeat(3, 10.5%) 10px;
+      gap: 3px;
+      font-size: 11.5px;
+      padding-inline: 8px;
+    }
+    & .rd-head, & .rd-resource { font-size: 11px; }
+    & .rd-row .rd-team { display: block; font-size: 10px; }
+    & .rd-team strong { font-size: 12px; }
+    & .rd-name { gap: 4px; }
+    & .rd-dead { font-size: 10px; }
+    & .rd-row img { width: 22px; }
+    & summary .rd-resource > span:nth-child(2), & .rd-expanded .rd-age { display: none; }
+    & .rd-expanded { display: block; padding: 6px 12px 10px; }
+    & .rd-inventory, & .rd-bio .rd-inventory { --size: min(8.5cqw, 35px); }
+    & .rd-inventory > div { gap: 6px; }
+    & .rd-expanded > div:last-child { display: flex; align-items: center; justify-content: space-between; }
+    & .rd-pair { grid-template-columns: 1fr; gap: 10px; }
+    & .rd-times { border-left: none; border-top: 1px solid var(--line); }
+    & .rd-times > div { padding: 6px 0; }
+    & .rd-picks img { width: 31px; }
+  }
+}
+@container (max-width: 330px) {
+  .prose .readiness {
+    & .rd-row { font-size: 10.5px; padding-inline: 4px; gap: 2px; }
+    & .rd-row img { display: none; }
+    & .rd-controls label { font-size: 18px; }
+    & .rd-controls [data-watch] { padding: 0 4px; font-size: 11px; }
+    & .rd-controls { gap: 3px; }
+  }
+}
