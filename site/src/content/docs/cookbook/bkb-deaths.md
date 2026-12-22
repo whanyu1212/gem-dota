@@ -4,6 +4,32 @@ Ember Spirit died twice in 34 seconds in match 8974053011. The first time,
 his Black King Bar showed zero cooldown. The second time, it showed **74.6
 seconds** remaining. The combat log records an activation between the deaths.
 
+## Compare the deaths
+
+::: figure bkb
+**Figure 1.** Choose a replay, then expand **Damage** under a hero or
+select an event. Each cooldown comes from the tick before death. A reading
+of **0.0s** alone cannot tell us whether the hero could use BKB.
+:::
+
+Ember bought back at 30:10 and activated BKB at 30:18. The effect ended
+at 30:27. Dazzle’s Shallow Grave kept him alive later in the fight.
+Four ticks after it ended, Bramble Maze dealt the final six damage.
+
+**Double Black Hole** shows three teammates in the same fight. Kunkka’s
+BKB showed zero. Chaos Knight’s BKB effect ended 1.2 seconds before he
+died. Earthshaker activated his just 1.33 seconds before death.
+Maledict killed both Chaos Knight and Earthshaker.
+
+**Earth Spirit** had a zero cooldown through the last 4.6 seconds.
+Mars’s Hex and Spear stun overlapped for 0.67 seconds. The stun ended
+on the death tick.
+
+Damage totals include all damage logged against the hero from five
+game seconds before death through the death tick, including self-damage.
+**Other** groups entries outside physical, magical and pure damage.
+The event markers show order. Their spacing does not measure elapsed time.
+
 ## Look one tick back
 
 ```bash

@@ -117,6 +117,21 @@ and a separate playback file per fight. Icons live in
 8856501050 leaves this figure intact. The docs build needs only the committed
 files. The browser loads a playback when the reader selects **Watch fight**.
 
+## BKB at death
+
+The [paired snapshots](screenshots/bkb-ember.png) compare Ember Spirit’s
+deaths in match 8974053011. Open **Damage** on either side to see the
+final five seconds by damage type. Switch to [Double Black Hole](screenshots/bkb-black-hole.png)
+for three heroes in match 9101299342, or [Earth Spirit](screenshots/bkb-earth-spirit.png)
+for overlapping disables in match 9101190574.
+
+Run `uv run python scripts/export_site_bkb.py` from the repository root with
+these three replays in `tests/fixtures/opendota/` and the downloaded hero and
+item icons available. The exporter writes `site/src/data/bkb.json`, reuses
+readiness and courier icons, and copies additional artwork to
+`site/public/figures/bkb/`. The figure renders at build time. Native radio
+groups and disclosures work with JavaScript disabled.
+
 ## Courier cargo
 
 The [top lane overview](screenshots/courier-timeline.png) opens on Centaur’s

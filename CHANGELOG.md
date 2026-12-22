@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- BKB at Death (HY-636) compares six deaths across three replays. Inspect
+  main-slot cooldowns, key events, observation ticks and damage by type in
+  each hero’s final five seconds.
+
 - The Courier Cargo Timeline (HY-636) follows Centaur’s Tangos, Earthshaker’s
   Magic Stick and Winter Wyvern’s five-item shipment in three replays. Compare
   the owner’s HP and mana with lane net worth, XP, last hits and denies as

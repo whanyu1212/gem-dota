@@ -1,0 +1,142 @@
+/* Native radio groups keep the selected event and open damage panels per replay. */
+.prose .bkb {
+  container-type: inline-size;
+  display: block;
+  padding: 0;
+  font: 13px/1.5 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  --pad: 18px;
+  --rule-line: 1px solid var(--line);
+
+  & b { font-weight: 600; color: var(--ink); }
+  & small { color: var(--muted); font: 600 11px/1.4 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; }
+  & img { display: block; flex: none; width: 26px; }
+  & .bkb-options { display: flex; flex-wrap: wrap; position: relative; }
+  & .bkb-options > input { position: absolute; opacity: 0; pointer-events: none; }
+  & .bkb-options > label {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    cursor: pointer;
+    font-weight: 550;
+    min-width: 0;
+  }
+  & label:hover, & input:checked + label { color: var(--accent); background: var(--accent-soft); }
+  & input:focus-visible + label, & summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  & .bkb-panel { display: none; order: 1; flex: 0 0 100%; min-width: 0; }
+  & input:checked + label + .bkb-panel { display: block; }
+  & .bkb-cases > label { padding: 12px; border-bottom: 3px solid transparent; }
+  & .bkb-cases > label:first-of-type { margin-left: var(--pad); }
+  & .bkb-cases > input:checked + label { border-bottom-color: var(--accent); }
+  & .bkb-intro { border-top: var(--rule-line); padding: 15px var(--pad); }
+  & .bkb-intro div { margin: 4px 0 6px; color: var(--ink); font: 550 25px/1.2 var(--font-serif); letter-spacing: -.02em; }
+
+  & .bkb-readings { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); border-block: var(--rule-line); }
+  & .triple { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  & .bkb-snapshot { padding: 14px var(--pad) 0; display: grid; align-content: start; gap: 10px; }
+  & .bkb-snapshot + .bkb-snapshot { border-left: var(--rule-line); }
+  & .bkb-hero { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; font-size: 14px; }
+  & .bkb-hero span { margin-left: auto; font: 500 15px var(--font-mono); color: var(--ink); }
+  & .bkb-timer strong { display: block; font: 550 43px/1.1 var(--font-serif); letter-spacing: -.04em; }
+  & .bkb-timer strong span { font: 500 16px var(--font-mono); padding-left: 3px; }
+  & .bkb-timer .cooling { color: var(--warning); }
+  & .bkb-timer .zero { color: var(--accent); }
+  & .bkb-slots { display: grid; grid-template-columns: repeat(6,minmax(0,41px)); gap: 5px; margin: 2px 0; }
+  & .bkb-slots span { background: var(--bg); border-radius: 3px; aspect-ratio: 1.35; }
+  & .bkb-slots img { width: 100%; height: 100%; object-fit: cover; }
+  & .bkb-slots .selected { outline: 2px solid var(--buff-bkb); outline-offset: 1px; }
+  & .bkb-stats { display: grid; gap: 5px; font-size: 12px; color: var(--muted); }
+  & .bkb-stats span { display: flex; flex-wrap: wrap; gap: 0 6px; justify-content: space-between; }
+  & .bkb-stats b { font-weight: 500; }
+  & .bkb-stats span:not(:last-child) b { font-family: var(--font-mono); }
+  & .bkb-overlap { align-self: center; display: grid; gap: 12px; padding: var(--pad); }
+  & .bkb-overlap div { display: grid; grid-template-columns: 50px 1fr; align-items: center; }
+  & .bkb-overlap div span { background: var(--bg); }
+  & .bkb-overlap i { display: block; background: var(--note); border-radius: 3px; color: var(--paper); font: 600 12px/2 var(--font-sans); text-align: center; }
+  & .bkb-overlap div + div i { margin-left: auto; background: var(--warning); }
+
+  & details { border-top: var(--rule-line); font-size: 12px; }
+  & summary { cursor: pointer; color: var(--accent); font-weight: 600; line-height: 20px; padding: 12px 0; }
+  & summary:hover { text-decoration: underline; }
+  & summary b, & summary span { float: right; font: 500 12px/20px var(--font-mono); }
+  & .bkb-damage[open] { padding-bottom: 14px; }
+  & .bkb-bar { display: flex; gap: 2px; height: 8px; border-radius: 2px; overflow: hidden; margin: 7px 0; }
+  & .physical { background: var(--warning); }
+  & .magical { background: var(--stack-team); }
+  & .pure { background: var(--important); }
+  & .other { background: var(--muted); }
+  & .bkb-key { display: grid; gap: 3px; }
+  & .bkb-key span { text-transform: capitalize; display: flex; gap: 6px; align-items: center; }
+  & .bkb-key b { margin-left: auto; }
+  & .bkb-key i { width: 9px; height: 9px; border-radius: 2px; }
+  & .bkb-hit { display: flex; align-items: center; gap: 7px; margin-top: 9px; }
+  & .bkb-hit img { width: 22px; }
+
+  & .bkb-meta { padding: 14px var(--pad) 10px; display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 4px; }
+  & .bkb-events { padding: 0 var(--pad); }
+  & .bkb-events::before { content: ""; position: absolute; inset: 17px 11% auto; height: 2px; background: var(--line); }
+  & .bkb-events label { flex: 0 0 20%; flex-direction: column; gap: 3px; position: relative; border-radius: 4px; padding: 7px 0; font-size: 12px; }
+  & .bkb-events label i { width: 9px; height: 9px; background: var(--muted); border-radius: 50%; margin: 6px 0; box-shadow: 0 0 0 3px var(--paper); }
+  & .bkb-events label i.death { background: var(--danger); border-radius: 1px; transform: rotate(45deg); }
+  & .bkb-events label img { width: 28px; height: 21px; }
+  & .bkb-events label b { font: 600 13px var(--font-mono); color: inherit; }
+  & .bkb-events input:checked + label { box-shadow: inset 0 -2px var(--accent); }
+  & .bkb-events input:checked + label + .bkb-panel {
+    display: flex;
+    gap: 11px;
+    align-items: center;
+    border-top: var(--rule-line);
+    background: var(--bg);
+    padding: 12px var(--pad);
+    margin: 15px calc(-1 * var(--pad)) 0;
+    flex-basis: calc(100% + 2 * var(--pad));
+    min-height: 75px;
+  }
+  & .bkb-events .bkb-panel img { width: 38px; }
+  & .bkb-observations { padding: 0 var(--pad); }
+  & .bkb-observations summary span { color: var(--muted); }
+  & .bkb-observations div { padding: 8px 0 12px; display: flex; flex-wrap: wrap; gap: 5px 14px; }
+  & .bkb-observations b { flex-basis: 100%; }
+  & figcaption { border-top: var(--rule-line); padding: 12px var(--pad); color: var(--muted); }
+  & figcaption p { margin: 0; }
+
+  @container (max-width: 700px) {
+    & .triple .bkb-snapshot { --pad: 10px; }
+    & .triple .bkb-hero { font-size: 13px; gap: 4px; }
+    & .triple .bkb-hero span { font-size: 13px; }
+  }
+  @container (max-width: 610px) {
+    & .bkb-cases { --pad: 11px; }
+    & .bkb-cases > label { flex: 1 1 25%; padding: 9px 2px; font-size: 12px; text-align: center; flex-direction: column; gap: 4px; }
+    & .bkb-cases > label:first-of-type { margin-left: 0; }
+    & .bkb-intro div { font-size: 22px; }
+    & .bkb-hero { font-size: 13px; gap: 4px; }
+    & .bkb-hero span { font-size: 13px; }
+    & .bkb-hero img { width: 22px; }
+    & .bkb-timer strong { font-size: 34px; }
+    & .bkb-slots { gap: 4px; }
+    & .bkb-readings.triple, & .bkb-readings:has(.bkb-overlap) { grid-template-columns: 1fr; }
+    & .bkb-overlap { border-top: var(--rule-line); }
+    & .triple .bkb-snapshot { grid-template-columns: 1fr 1fr; gap: 8px; }
+    & .triple .bkb-snapshot + .bkb-snapshot { border-top: var(--rule-line); border-left: none; }
+    & .triple .bkb-timer { grid-column: 2; grid-row: 1/3; text-align: right; }
+    & .triple .bkb-stats { grid-column: 1/-1; display: flex; flex-wrap: wrap; justify-content: space-between; }
+    & .triple .bkb-stats span { flex-direction: column; }
+    & .triple details { grid-column: 1/-1; }
+    & .bkb-events label { font-size: 11px; }
+    & .bkb-events label b { font-size: 12px; }
+    & .bkb-observations summary span { float: none; display: block; font-size: 11px; }
+  }
+  @container (max-width: 425px) {
+    & .bkb-cases > label, & .bkb-stats { font-size: 11px; }
+    & .bkb-stats span { flex-direction: column; }
+    & .bkb-stats b { font-size: 12px; }
+    & .bkb-hero span { flex-basis: 100%; }
+    & .bkb-hit { display: block; }
+    & .bkb-hit img { margin-bottom: 5px; }
+    & .bkb-events label { text-align: center; justify-content: start; }
+    & .bkb-meta small { font-size: 10px; }
+    & .bkb-cases > label:nth-of-type(2) { flex-grow: 1.35; }
+  }
+}

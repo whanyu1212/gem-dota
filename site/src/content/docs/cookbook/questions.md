@@ -99,7 +99,7 @@ They use the same settings for [single replays and batches](../reference/batch.m
   <a class="guide-card" href="/cookbook/bkb-deaths">
     <span class="guide-card-kicker guide-card-kicker--script">Script + DataFrame</span>
     <span class="guide-card-title">Who died with a zero BKB cooldown?</span>
-    <span class="guide-card-desc">Check the slot and timer one tick before death, alongside the last recorded activation.</span>
+    <span class="guide-card-desc">Compare six deaths by BKB cooldown, last use and damage in the final five seconds.</span>
   </a>
   <a class="guide-card" href="/cookbook/courier-deaths">
     <span class="guide-card-kicker guide-card-kicker--script">Script + DataFrame</span>
