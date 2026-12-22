@@ -303,7 +303,9 @@ def test_state_recipes_on_full_replay(patch_741_replay_path):
     assert bkb.loc[77722, "remaining_s"] == 0
     assert bkb.loc[78736, "remaining_s"] == pytest.approx(74.6, abs=0.01)
     timeline = export_site_couriers._timeline(match)
-    assert json.loads(json.dumps(timeline)) == json.loads(export_site_couriers.DATA.read_text())
+    assert json.loads(json.dumps(timeline)) == json.loads(
+        (export_site_couriers.DATA / "couriers.json").read_text()
+    )
     cargo = courier_deaths.courier_death_table(match)
     items = cargo[cargo.death_tick == 33916]
     assert list(items.handle) == [8110598] * 5
