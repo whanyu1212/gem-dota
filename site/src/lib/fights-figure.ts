@@ -7,7 +7,7 @@
  * damage timeline for every fight, and the map playback for the bigger ones.
  */
 import { createPlayer, type View } from "./fight-player";
-import { damageStrip, fightLegend, playbackControls } from "./fight-markup";
+import { fightPanel } from "./fight-markup";
 import type { FightData } from "./fight-playback";
 import { card, fightDots, fightsIn, pickShown, score, type FightEntry, type FightsData } from "./fights-data";
 import { attachRangePicker, placeRange, type TimeRange } from "./range-picker";
@@ -171,28 +171,12 @@ export function mountFightsFigure(figure: HTMLElement, data: FightsData): void {
     const ticket = ++loading;
     const fightData = (await FILES[`../data/${fight.file}` as keyof typeof FILES]()).default;
     if (ticket !== loading) return; // another fight was picked meanwhile
-    const box = fight.box ?? [0, 0, 1000];
-    const [bx, by, size] = box;
-    const view: View = { box: box as [number, number, number], px: size / 480, icons: ICONS };
+    const box: View["box"] = fight.box ?? [0, 0, 1000];
+    const view: View = { box, px: box[2] / 480, icons: ICONS };
     panel.innerHTML =
       `<p class="fights-panel-head">${fight.box ? "Its playback" : "Its breakdown"}: ${card(fight).title}</p>` +
-      `<div class="fights-panel">` +
-      `<div class="fights-panel-map">` +
-      `<div class="fight-layers" data-layers hidden></div>` +
-      `<svg class="map" viewBox="${bx} ${by} ${size} ${size}" data-map>` +
-      `<defs><clipPath id="hero-badge" clipPathUnits="userSpaceOnUse"><circle r="${11 * view.px}"></circle></clipPath></defs>` +
-      (fight.box ? `<image href="${assets}fights/${fight.n}.webp" x="${bx}" y="${by}" width="${size}" height="${size}" preserveAspectRatio="xMidYMid slice"></image>` : "") +
-      `<rect class="map-dim map-dim--fight" x="${bx}" y="${by}" width="${size}" height="${size}"></rect>` +
-      `</svg>` +
-      playbackControls(clock(fightData.start_s + fightData.duration)) +
-      damageStrip() +
-      fightLegend() +
-      `</div>` +
-      `<div class="fights-panel-feed">` +
-      `<div class="fight-status" data-status hidden></div>` +
-      `<div class="feed-filters" data-filters hidden></div>` +
-      `<ol class="feed" data-feed hidden></ol>` +
-      `</div></div>`;
+      fightPanel(box, view.px, clock(fightData.start_s + fightData.duration),
+        fight.box ? { url: `${assets}fights/${fight.n}.webp`, cropped: true } : undefined);
     player = createPlayer(panel, view, fightData);
   }
 

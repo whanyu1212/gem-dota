@@ -6,6 +6,21 @@ Black King Bar and Blink Dagger showing zero cooldown, but only **1,174 of
 
 ## Compare the lineups
 
+::: figure readiness
+**Figure 1.** All ten roster slots at the opening tick, including heroes
+elsewhere on the map. Expand a hero for inventory and backpack slots.
+**0s** is an observed cooldown. It doesn't guarantee use. **—** means no
+reading. Item timers use main slots only.
+:::
+
+Choose fight 30 at 34:13 and expand Huskar. Blink still showed zero, but
+Huskar was dead with 71.1 seconds left to respawn. **All readings** shows
+the age of each observation in replay ticks, including pauses. Cooldowns
+keep their recorded values. The respawn countdown is calculated at fight
+opening. Its tick marks the last change to the underlying timer or life state.
+The ultimate column follows each spell by name, even when it changes slots.
+**Watch fight** plays the same fight, including any smoke lead-in.
+
 Run the script with one replay or several. It requests the `heroes` layer
 and queries `match.at(tick=fight.start_tick)` once per fight.
 

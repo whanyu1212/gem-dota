@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The Fight Readiness cookbook viewer (HY-636) compares both lineups at
+  all 33 fight openings in match 8974053011. Inspect a hero's inventory,
+  cooldowns, respawn and observation ages, then play the selected fight.
+
 - Four historical state cookbook recipes (HY-636) use `match.at()` to
   compare resources and spell cooldowns at fight openings, check Black King
   Bar before hero deaths and inspect courier cargo at death. Each script
