@@ -13,7 +13,8 @@ import gem
 from examples.cookbook import bkb_deaths, courier_deaths, fight_cooldowns, fight_readiness
 from gem.combat.log import CombatLogEntry, CombatLogType
 from gem.extractors.objectives import CourierDeath
-from scripts import export_site_couriers, export_site_readiness
+from gem.state.game_clock import GameClock, GamePause
+from scripts import export_site_bkb, export_site_couriers, export_site_readiness
 
 AXE = "npc_dota_hero_axe"
 BKB = "item_black_king_bar"
@@ -302,6 +303,10 @@ def test_state_recipes_on_full_replay(patch_741_replay_path):
     bkb = bkb_deaths.bkb_death_table(match).set_index("death_tick")
     assert bkb.loc[77722, "remaining_s"] == 0
     assert bkb.loc[78736, "remaining_s"] == pytest.approx(74.6, abs=0.01)
+    assert (
+        export_site_bkb._scenario(match)
+        == json.loads(export_site_bkb.OUTPUT.read_text())["examples"][0]
+    )
     timeline = export_site_couriers._timeline(match)
     assert json.loads(json.dumps(timeline)) == json.loads(
         (export_site_couriers.DATA / "couriers.json").read_text()
@@ -366,3 +371,61 @@ def test_readiness_export_pairs_the_opening_with_its_playback(tmp_path, monkeypa
     assert clip["data"]["heroes"][0]["hero"] == "Axe"
     assert snapshot["items"] == {"black_king_bar": "Black King Bar"}
     assert (export.ICONS / "items/black_king_bar.png").read_bytes() == b"icon"
+
+
+def test_bkb_damage_counts_both_endpoints_across_a_pause():
+    match = Replay()
+    clock = GameClock(game_start_tick=0, pauses=[GamePause(200, 260)])
+    hit = replace(DEATH, log_type=CombatLogType.DAMAGE, damage_type="physical", value=10)
+    match.combat_log = [
+        replace(hit, tick=89),
+        replace(hit, tick=90),
+        replace(hit, tick=99, target_is_illusion=True),
+        replace(hit, tick=120, target_name="npc_dota_hero_lina"),
+        replace(hit, tick=121, attacker_is_illusion=True, damage_type="pure", value=7),
+        replace(hit, tick=265, damage_type="magical", value=12),
+        replace(hit, tick=270, attacker_name=AXE, damage_type="others", value=3),
+        replace(hit, tick=300, value=2),
+        replace(DEATH, tick=300, value=2),
+        replace(hit, tick=301),
+    ]
+    assert export_site_bkb._damage(match, clock, AXE, 300) == {
+        "physical": 12,
+        "magical": 12,
+        "pure": 7,
+        "other": 3,
+    }
+
+
+@pytest.mark.parametrize(
+    ("hero", "reason"),
+    [
+        (replace(HERO, cooldowns=()), "No cooldown"),
+        (replace(HERO, inventory=gem.HeroInventory(90, 9, (ITEM,), (3,))), "Incomplete inventory"),
+        (replace(HERO, inventory=None), "single main-slot BKB"),
+    ],
+)
+def test_bkb_export_rejects_unresolved_examples(hero, reason):
+    match = Replay(hero)
+    rows = bkb_deaths.bkb_death_table(match).to_dict("records")
+    with pytest.raises(ValueError, match=reason):
+        export_site_bkb._snapshot(match, GameClock(game_start_tick=0), rows, 100, "axe")
+
+
+def test_bkb_export_reuses_art_and_rejects_unsafe_keys(tmp_path, monkeypatch):
+    monkeypatch.setattr(export_site_bkb, "ROOT", tmp_path)
+    monkeypatch.setattr(export_site_bkb, "FIGURES", tmp_path / "figures")
+    existing = tmp_path / "figures/readiness/items/black_king_bar.png"
+    existing.parent.mkdir(parents=True)
+    existing.write_bytes(b"existing")
+    source = tmp_path / "src/gem/data/hero_icons/axe.png"
+    source.parent.mkdir(parents=True)
+    source.write_bytes(b"axe")
+    assert (
+        export_site_bkb._icon("items", "black_king_bar")["icon"]
+        == "readiness/items/black_king_bar.png"
+    )
+    copied = export_site_bkb._icon("heroes", "axe")
+    assert (export_site_bkb.FIGURES / copied["icon"]).read_bytes() == b"axe"
+    with pytest.raises(ValueError, match="Invalid items key"):
+        export_site_bkb._icon("items", "../axe")
