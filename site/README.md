@@ -117,6 +117,19 @@ and a separate playback file per fight. Icons live in
 8856501050 leaves this figure intact. The docs build needs only the committed
 files. The browser loads a playback when the reader selects **Watch fight**.
 
+## Courier cargo
+
+The [top lane overview](screenshots/courier-timeline.png) opens on the
+05:44 courier death in match 8974053011. Select a slot and choose **See all
+five item journeys** to [compare transfers](screenshots/courier-journeys.png)
+on the same game clock.
+
+Run `uv run python scripts/export_site_couriers.py` from the repository root
+with the full replay and item icons available. It writes
+`site/src/data/couriers.json` and copies only icons missing from the
+readiness figure into `site/public/figures/couriers/items/`. The site build
+reads the committed snapshot and icons without parsing a replay.
+
 ## Search
 
 `npm run build` runs [Pagefind](https://pagefind.app) after Astro (`pagefind.yml`).

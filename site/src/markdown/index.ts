@@ -6,6 +6,7 @@ import { unified } from "@astrojs/markdown-remark";
 import rehypeRaw from "rehype-raw";
 import type { Processor } from "unified";
 import type { VFile } from "vfile";
+import { couriersFigure } from "../figures/couriers";
 import { fightsFigure } from "../figures/fights";
 import { lanesFigure } from "../figures/lanes";
 import { leadFigure } from "../figures/lead";
@@ -42,6 +43,7 @@ export function docsMarkdown(options: DocsMarkdownOptions) {
         {
           importRoot: options.repoRoot,
           figures: {
+            couriers: () => couriersFigure(options.base),
             wards: () => wardsFigure(options.base),
             fights: () => fightsFigure(options.base),
             readiness: () => readinessFigure(options.base),

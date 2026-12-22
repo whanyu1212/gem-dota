@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The Courier Cargo Timeline (HY-636) links the top lane's first ten minutes
+  in match 8974053011 to courier deliveries, deaths and individual item
+  transfers. Compare net worth, XP, last hits and denies at the selected tick.
+
 - The Fight Readiness cookbook viewer (HY-636) compares both lineups at
   all 33 fight openings in match 8974053011. Inspect a hero's inventory,
   cooldowns, respawn and observation ages, then play the selected fight.

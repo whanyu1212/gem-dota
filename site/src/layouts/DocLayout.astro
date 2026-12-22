@@ -7,6 +7,7 @@ import "../styles/architecture.css";
 import "../styles/figures.css";
 import "../styles/fight-player.css";
 import "../styles/readiness.css";
+import "../styles/couriers.css";
 import BaseLayout from "./BaseLayout.astro";
 import Sidebar from "../components/Sidebar.astro";
 import Outline from "../components/Outline.astro";
@@ -101,6 +102,10 @@ const proseClass = ["prose", reference ? "prose--reference" : "", data.pageClass
       Promise.all([import("../lib/fights-figure"), import("../data/fights/index.json")]).then(([figure, data]) =>
         figure.mountFightsFigure(fights, data.default as unknown as import("../lib/fights-data").FightsData),
       );
+    }
+    const couriers = document.querySelector<HTMLElement>('[data-recipe-figure="couriers"]');
+    if (couriers) {
+      void import("../lib/couriers-figure").then(({ mountCouriersFigure }) => mountCouriersFigure(couriers));
     }
     const readiness = document.querySelector<HTMLElement>('[data-recipe-figure="readiness"]');
     if (readiness) {

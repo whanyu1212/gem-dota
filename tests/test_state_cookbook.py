@@ -13,7 +13,7 @@ import gem
 from examples.cookbook import bkb_deaths, courier_deaths, fight_cooldowns, fight_readiness
 from gem.combat.log import CombatLogEntry, CombatLogType
 from gem.extractors.objectives import CourierDeath
-from scripts import export_site_readiness
+from scripts import export_site_couriers, export_site_readiness
 
 AXE = "npc_dota_hero_axe"
 BKB = "item_black_king_bar"
@@ -302,6 +302,8 @@ def test_state_recipes_on_full_replay(patch_741_replay_path):
     bkb = bkb_deaths.bkb_death_table(match).set_index("death_tick")
     assert bkb.loc[77722, "remaining_s"] == 0
     assert bkb.loc[78736, "remaining_s"] == pytest.approx(74.6, abs=0.01)
+    timeline = export_site_couriers._timeline(match)
+    assert json.loads(json.dumps(timeline)) == json.loads(export_site_couriers.DATA.read_text())
     cargo = courier_deaths.courier_death_table(match)
     items = cargo[cargo.death_tick == 33916]
     assert list(items.handle) == [8110598] * 5
@@ -312,6 +314,13 @@ def test_state_recipes_on_full_replay(patch_741_replay_path):
         "item_enchanted_mango",
         "item_ward_dispenser",
     ]
+
+
+@pytest.mark.parametrize("cargo", [None, gem.CourierInventory(85, 14, (), (2,))])
+def test_courier_timeline_rejects_missing_or_partial_inventory(cargo):
+    match = Replay(before=(replace(COURIER, inventory=cargo),))
+    with pytest.raises(ValueError, match="inventory for slot 0 at 99"):
+        export_site_couriers._changes(match, 0, 0, 99)
 
 
 def test_readiness_figure_keeps_unknown_slots_and_timer_provenance():
