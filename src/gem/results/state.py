@@ -28,7 +28,7 @@ DEFAULT_STATE_LAYERS: frozenset[str] = VALID_STATE_LAYERS
 class StateConfig:
     """Configuration for opt-in point-in-time world-state reconstruction.
 
-    Pass ``state=True`` or a :class:`StateConfig` instance to :func:`gem.parse`
+    Pass ``state=True`` or a :class:`StateConfig` to :func:`gem.parse` or :func:`gem.parse_many`
     to enable :meth:`~gem.ParsedMatch.at`.
 
     Attributes:

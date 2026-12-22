@@ -41,7 +41,65 @@ def test_results_isolate_replay_errors(native_batch, tmp_path):
     assert by_path[partial].ok
     assert by_path[partial].match.parse_error is not None
     assert by_path[_TRUNCATED].ok
+    assert not by_path[_TRUNCATED].match.state_layers
     assert gem.to_json(by_path[_TRUNCATED].match) == gem.to_json(gem.parse(_TRUNCATED))
+
+
+def test_explicit_false_disables_batch_state(native_batch):
+    [result] = gem.parse_many([_TRUNCATED], state=False, progress=False)
+    assert result.ok
+    assert not result.match.state_layers
+    with pytest.raises(RuntimeError, match="state=True"):
+        result.match.at(tick=2000)
+
+
+@pytest.mark.parametrize("invalid", ["heroes", 0, None])
+def test_invalid_state_rejected_before_parsing(monkeypatch, invalid):
+    def unexpected_parse(*args, **kwargs):
+        pytest.fail("invalid batch started parsing")
+
+    monkeypatch.setattr(gem, "parse", unexpected_parse)
+    with pytest.raises(TypeError, match="bool or StateConfig"):
+        gem.parse_many([_TRUNCATED], state=invalid, progress=False)
+
+
+@pytest.mark.parametrize(
+    "state",
+    [True, gem.StateConfig.from_layers("heroes", "wards"), gem.StateConfig.from_layers("couriers")],
+)
+def test_batch_state_matches_single_parse_despite_missing_file(native_batch, tmp_path, state):
+    missing = tmp_path / "missing.dem"
+    results = gem.parse_many([missing, _TRUNCATED], workers=2, state=state, progress=False)
+    by_path = {result.path: result for result in results}
+    assert isinstance(by_path[missing].error, FileNotFoundError)
+    assert by_path[missing].match is None
+    match = by_path[_TRUNCATED].match
+    single = gem.parse(_TRUNCATED, state=state)
+    assert match.state_layers == single.state_layers
+    assert match.at(tick=2000) == single.at(tick=2000)
+    assert gem.to_json(match) == gem.to_json(gem.parse(_TRUNCATED))
+
+
+@pytest.mark.integration
+@pytest.mark.slow
+def test_batch_keeps_independent_courier_histories(
+    native_batch, short_replay_path, patch_741_replay_path
+):
+    paths = [short_replay_path, patch_741_replay_path]
+    config = gem.StateConfig.from_layers("couriers")
+    results = gem.parse_many(paths, workers=2, state=config, progress=False)
+    matches = {result.path: result.match for result in results if result.complete}
+    assert set(matches) == set(paths)
+    for path in paths:
+        match = matches[path]
+        single = gem.parse(path, state=config)
+        assert match.at("05:00") == single.at(300)
+        death = single.courier_deaths[0].tick
+        for tick in (death - 1, death):
+            snapshot = match.at(tick=tick)
+            assert snapshot == single.at(tick=tick)
+            assert snapshot.couriers and not snapshot.heroes
+            assert all(c.status_tick <= tick for c in snapshot.couriers)
 
 
 def test_later_submission_can_finish_first(native_schema, monkeypatch, tmp_path):
