@@ -104,7 +104,7 @@ They use the same settings for [single replays and batches](../reference/batch.m
   <a class="guide-card" href="/cookbook/courier-deaths">
     <span class="guide-card-kicker guide-card-kicker--script">Script + DataFrame</span>
     <span class="guide-card-title">What was on the courier when it died?</span>
-    <span class="guide-card-desc">Match a death to the courier handle and inspect the items and charges in each slot.</span>
+    <span class="guide-card-desc">Trace a delivery and compare the owner’s HP and mana with how the lane went.</span>
   </a>
   <a class="guide-card" href="/cookbook/fight-cooldowns">
     <span class="guide-card-kicker guide-card-kicker--script">Script + DataFrame</span>

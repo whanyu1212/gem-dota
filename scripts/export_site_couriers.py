@@ -1,8 +1,9 @@
-"""Export the first ten minutes of the top lane for the courier deaths recipe.
+"""Export the first ten minutes of each lane example for the courier deaths recipe.
 
 Reference: examples/cookbook/{courier_deaths,lanes}.py, gem.GameState and
 odota/parser Parse.java (team counters and game clock, pinned in CLAUDE.md).
-Run with uv run python scripts/export_site_couriers.py [8974053011.dem].
+Run with uv run python scripts/export_site_couriers.py [replay.dem].
+Omit the replay to regenerate all three examples from the local fixtures.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import json
 import re
 import shutil
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,12 +24,50 @@ from examples.cookbook import courier_deaths, lanes  # noqa: E402
 from gem.catalog.items import item_display  # noqa: E402
 from gem.constants import hero_display  # noqa: E402
 
-MATCH = 8974053011
-DATA = ROOT / "site/src/data/couriers.json"
+DATA = ROOT / "site/src/data"
 FIGURES = ROOT / "site/public/figures"
-RAZOR, WYVERN = 5, 9
-DEATH, OBSERVED_ALIVE = 33916, 35716
+WYVERN = 8974053011
 Change = tuple[int, gem.CourierInventory, gem.HeroInventory]
+
+
+@dataclass(frozen=True)
+class Scenario:
+    """The lane shown, courier owner slots and extra jumps in one replay."""
+
+    filename: str
+    lane: str
+    dire: tuple[str, ...]
+    radiant: tuple[str, ...]
+    owners: tuple[int, ...]
+    jumps: tuple[int, ...]
+
+
+SCENARIOS = {
+    9097870389: Scenario(
+        "couriers-centaur.json",
+        "top",
+        ("lycan", "silencer"),
+        ("ringmaster", "centaur"),
+        (3,),
+        (31658, 32804),  # First Tango use and Centaur's death.
+    ),
+    9101299342: Scenario(
+        "couriers-earthshaker.json",
+        "mid",
+        ("sand_king",),
+        ("earthshaker",),
+        (1,),
+        (35102,),  # First charge on the delivered Magic Stick.
+    ),
+    WYVERN: Scenario(
+        "couriers.json",
+        "top",
+        ("razor", "winter_wyvern"),
+        ("abyssal_underlord", "bounty_hunter"),
+        (5, 9),
+        (35716,),  # Observed alive again.
+    ),
+}
 
 
 def _courier(world: gem.GameState, owner: int) -> gem.CourierState:
@@ -146,6 +186,10 @@ def _state(world: gem.GameState, data: dict) -> dict:
         raise ValueError(f"Missing cargo for slot {owner} at {world.tick}")
     return {
         "location": lanes.lane_at(*hero.position),
+        "hp": hero.hp,
+        "maxHp": hero.max_hp,
+        "mana": round(hero.mana),
+        "maxMana": round(hero.max_mana),
         "alive": courier.alive,
         "sample": courier.sample_tick,
         "inventory": courier.inventory.observed_tick,
@@ -155,7 +199,7 @@ def _state(world: gem.GameState, data: dict) -> dict:
 def _totals(world: gem.GameState, team: list[int]) -> list[int]:
     heroes = [h for h in world.heroes if h.player_id in team]
     if len(heroes) != len(team):
-        raise ValueError(f"Missing top lane sample at {world.tick}")
+        raise ValueError(f"Missing lane sample at {world.tick}")
     return [
         sum(h.net_worth for h in heroes),
         sum(h.total_earned_xp for h in heroes),
@@ -201,13 +245,22 @@ def _add_deaths(match: gem.ParsedMatch, start: int, end: int, couriers: list[dic
                 )
 
 
-def _lanes(match: gem.ParsedMatch) -> tuple[list[int], list[int], list[list[int]]]:
+def _lanes(
+    match: gem.ParsedMatch, scenario: Scenario
+) -> tuple[list[int], list[int], list[list[int]]]:
     home = lanes.hero_lanes(match)
-    top = set(home.loc[home.lane == "top", "hero"])
-    dire = [p.player_id for p in match.players if p.team == 3 and p.hero_name in top]
-    radiant = [p.player_id for p in match.players if p.team == 2 and p.hero_name in top]
-    if dire != [RAZOR, WYVERN] or radiant != [1, 3]:
-        raise ValueError("Unexpected top lane heroes")
+    lane = set(home.loc[home.lane == scenario.lane, "hero"])
+
+    def team_slots(team: int, expected: tuple[str, ...]) -> list[int]:
+        players = [p for p in match.players if p.team == team and p.hero_name in lane]
+        if tuple(p.hero_name.removeprefix("npc_dota_hero_") for p in players) != expected:
+            raise ValueError(f"Unexpected {scenario.lane} lane heroes in {match.match_id}")
+        return [p.player_id for p in players]
+
+    dire = team_slots(3, scenario.dire)
+    radiant = team_slots(2, scenario.radiant)
+    if match.match_id != WYVERN:
+        return dire, radiant, []
     visits = [
         [int(e.time_s), int(e.end_s)]
         for e in lanes.lane_events(match, home).itertuples()
@@ -230,15 +283,18 @@ def _samples(clock: gem.GameClock) -> dict[int, int]:
 
 def _timeline(match: gem.ParsedMatch) -> dict:
     clock = match.game_clock
-    if match.match_id != MATCH or not clock:
-        raise ValueError(f"Expected match {MATCH} with a game clock")
+    scenario = SCENARIOS.get(match.match_id)
+    if not scenario or not clock:
+        raise ValueError(
+            f"Expected one of {list(SCENARIOS)} with a game clock, got {match.match_id}"
+        )
     seconds = _samples(clock)
     start, end = min(seconds), max(seconds)
-    dire, radiant, visits = _lanes(match)
-    kills = _kills(match, start, end)
-    couriers = [_history(match, owner, start, end, clock) for owner in dire]
+    dire, radiant, visits = _lanes(match, scenario)
+    kills = _kills(match, start, end) if match.match_id == WYVERN else []
+    couriers = [_history(match, owner, start, end, clock) for owner in scenario.owners]
     _add_deaths(match, start, end, couriers)
-    ticks: set[int] = {*seconds, DEATH, OBSERVED_ALIVE, *(k["tick"] for k in kills)}
+    ticks: set[int] = {*seconds, *scenario.jumps, *(k["tick"] for k in kills)}
     for courier in couriers:
         courier["events"].sort(key=lambda e: e["tick"])
         ticks.update(e["tick"] for e in courier["events"])
@@ -261,7 +317,7 @@ def _timeline(match: gem.ParsedMatch) -> dict:
         )
     keys = {i["key"] for c in couriers for items in c["inventories"].values() for i in items}
     return {
-        "match": MATCH,
+        "match": match.match_id,
         "items": {key: _art(key) for key in sorted(keys)},
         "frames": frames,
         "couriers": couriers,
@@ -271,7 +327,9 @@ def _timeline(match: gem.ParsedMatch) -> dict:
 
 
 def _art(key: str) -> dict:
-    icon = Path("readiness/items") / f"{key}.png"
+    # The icon set omits recipes. Show the crafted item's art while keeping
+    # the recipe's own key, display name and handle.
+    icon = Path("readiness/items") / f"{key.removeprefix('recipe_')}.png"
     if not (FIGURES / icon).is_file():
         icon = Path("couriers/items") / f"{key}.png"
     return {
@@ -280,22 +338,38 @@ def _art(key: str) -> dict:
     }
 
 
-def main(argv: list[str] | None = None) -> None:
-    """Regenerate the recipe's timeline and copy any missing item icons."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "replay", nargs="?", type=Path, default=ROOT / f"tests/fixtures/opendota/{MATCH}.dem"
-    )
-    parser.add_argument("--item-icons", type=Path, default=ROOT / "src/gem/data/item_icons")
-    args = parser.parse_args(argv)
-    match = gem.parse(args.replay, state=gem.StateConfig.from_layers("heroes", "couriers"))
-    data = _timeline(match)
+def _write(data: dict, item_icons: Path, hero_icons: Path) -> None:
+    scenario = SCENARIOS[data["match"]]
     for item in data["items"].values():
         icon = Path(item["icon"])
         if icon.parts[0] == "couriers":
             (FIGURES / icon).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(args.item_icons / icon.name, FIGURES / icon)
-    DATA.write_text(json.dumps(data, separators=(",", ":"), allow_nan=False) + "\n")
+            shutil.copyfile(item_icons / icon.name, FIGURES / icon)
+    if data["match"] != WYVERN:
+        heroes = FIGURES / "couriers/heroes"
+        heroes.mkdir(parents=True, exist_ok=True)
+        for key in (*scenario.dire, *scenario.radiant):
+            shutil.copyfile(hero_icons / f"{key}.png", heroes / f"{key}.png")
+    output = DATA / scenario.filename
+    output.write_text(json.dumps(data, separators=(",", ":"), allow_nan=False) + "\n")
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Regenerate the recipe's timelines and copy any missing icons."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("replay", nargs="?", type=Path)
+    parser.add_argument("--item-icons", type=Path, default=ROOT / "src/gem/data/item_icons")
+    parser.add_argument("--hero-icons", type=Path, default=ROOT / "src/gem/data/hero_icons")
+    args = parser.parse_args(argv)
+    replays = (
+        [args.replay]
+        if args.replay
+        else [ROOT / f"tests/fixtures/opendota/{match_id}.dem" for match_id in SCENARIOS]
+    )
+    state = gem.StateConfig.from_layers("heroes", "couriers")
+    for replay in replays:
+        data = _timeline(gem.parse(replay, state=state))
+        _write(data, args.item_icons, args.hero_icons)
 
 
 if __name__ == "__main__":

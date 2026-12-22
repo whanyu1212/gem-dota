@@ -119,16 +119,20 @@ files. The browser loads a playback when the reader selects **Watch fight**.
 
 ## Courier cargo
 
-The [top lane overview](screenshots/courier-timeline.png) opens on the
-05:44 courier death in match 8974053011. Select a slot and choose **See all
-five item journeys** to [compare transfers](screenshots/courier-journeys.png)
-on the same game clock.
+The [top lane overview](screenshots/courier-timeline.png) opens on Centaur’s
+courier at 00:50 in match 9097870389. Select
+[Earthshaker](screenshots/courier-mid.png) to see his mana before delivery
+in match 9101299342. For Winter Wyvern in 8974053011, choose **See all five
+item journeys** to [compare transfers](screenshots/courier-journeys.png).
+The charts use the selected courier owner’s sampled HP and mana.
 
 Run `uv run python scripts/export_site_couriers.py` from the repository root
-with the full replay and item icons available. It writes
-`site/src/data/couriers.json` and copies only icons missing from the
-readiness figure into `site/public/figures/couriers/items/`. The site build
-reads the committed snapshot and icons without parsing a replay.
+with all three full replays in `tests/fixtures/opendota/` and the hero and
+item icons available. Pass a replay path to export a single match. The
+script writes `site/src/data/couriers-centaur.json`,
+`site/src/data/couriers-earthshaker.json` and `site/src/data/couriers.json`
+and copies extra artwork to `site/public/figures/couriers/`. The site builds
+from those files. The browser loads the other two snapshots on selection.
 
 ## Search
 
