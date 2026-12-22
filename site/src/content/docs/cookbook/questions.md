@@ -85,6 +85,34 @@ pandas — with no hidden tags, scores, or verdicts.
   </a>
 </div>
 
+## Game state and decision-making
+
+These scripts enable just the layer they query with `match.at(tick=...)`.
+They use the same settings for [single replays and batches](../reference/batch.md#historical-state-across-replays).
+
+<div class="guide-grid">
+  <a class="guide-card" href="/cookbook/fight-readiness">
+    <span class="guide-card-kicker guide-card-kicker--script">Script + DataFrame</span>
+    <span class="guide-card-title">What did each team have when the fight opened?</span>
+    <span class="guide-card-desc">Compare both lineups by health, mana, inventory and item cooldowns.</span>
+  </a>
+  <a class="guide-card" href="/cookbook/bkb-deaths">
+    <span class="guide-card-kicker guide-card-kicker--script">Script + DataFrame</span>
+    <span class="guide-card-title">Who died with a zero BKB cooldown?</span>
+    <span class="guide-card-desc">Check the slot and timer one tick before death, alongside the last recorded activation.</span>
+  </a>
+  <a class="guide-card" href="/cookbook/courier-deaths">
+    <span class="guide-card-kicker guide-card-kicker--script">Script + DataFrame</span>
+    <span class="guide-card-title">What was on the courier when it died?</span>
+    <span class="guide-card-desc">Match a death to the courier handle and inspect the items and charges in each slot.</span>
+  </a>
+  <a class="guide-card" href="/cookbook/fight-cooldowns">
+    <span class="guide-card-kicker guide-card-kicker--script">Script + DataFrame</span>
+    <span class="guide-card-title">Which spells were on cooldown at fight start?</span>
+    <span class="guide-card-desc">Follow selected spells across fights and see when the replay last updated each timer.</span>
+  </a>
+</div>
+
 ## How the recipes are laid out
 
 Each recipe is a self-contained script in
@@ -101,19 +129,20 @@ With more than one replay, `main` parses them in parallel with
 `gem.parse_many`. It runs the Rust replay reader on threads and also works
 from stdin or notebooks.
 
-The functions are tested in `tests/test_cookbook.py`, both on small built
-matches and on a fixture replay, so the code on these pages runs as shown.
+The tests in `tests/test_cookbook.py` and `tests/test_state_cookbook.py` exercise
+the functions on small built matches and fixture replays.
 
 ## The sample
 
-The outputs come from TI match 8974053011 (MOUZ vs Natus Vincere; the seven
-interactive recipes use 8856501050, the home page's match) and, for the totals,
-the 9 local fixture replays (`tests/fixtures/opendota/`). Nine pro matches are
-enough to show the method, not to draw conclusions; run the same code over your
-own replays.
+The scripts use TI match 8974053011 (MOUZ vs Natus Vincere) for worked examples.
+The seven interactive recipes use 8856501050, the home page's match. The game
+state totals cover eight local fixture replays (`tests/fixtures/opendota/`).
+Each page gives its own sample size. Run the same code on your replays before
+drawing wider conclusions.
 
 ## Times
 
-Replay ticks keep running during pauses, and the in-game clock does not. The
-recipes measure every delay and window with the match's game clock
-(`match.game_clock`), so a pause between two events is not counted.
+Replay ticks keep running during pauses. The historical recipes use them to
+select snapshots, locate fight boundaries and report observation ages.
+Use the pause-aware game clock (`match.game_clock`) for clock labels and
+elapsed game time between events.
