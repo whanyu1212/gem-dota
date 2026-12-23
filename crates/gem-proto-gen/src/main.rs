@@ -19,6 +19,7 @@ const DEFAULT_PROTO_ROOTS: &[&str] = &[
     "dota_shared_enums.proto",
     "dota_gcmessages_common.proto",
     "dota_match_metadata.proto",
+    "dota_modifiers.proto",
 ];
 
 const GENERATED_HEADER: &str =

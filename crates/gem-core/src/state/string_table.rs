@@ -108,7 +108,12 @@ impl StringTable {
         self.positions.get(&index).map(|&pos| &self.entries[pos])
     }
 
-    fn apply(&mut self, buf: &[u8], count: i32) -> Result<(), TableError> {
+    fn apply(
+        &mut self,
+        buf: &[u8],
+        count: i32,
+        notify: impl FnOnce(&Self, &[TableEntry]),
+    ) -> Result<(), TableError> {
         if buf.is_empty() {
             return Ok(());
         }
@@ -150,6 +155,7 @@ impl StringTable {
             };
             changes.push(TableEntry { index, key, value });
         }
+        notify(self, &changes);
         for item in changes {
             let pos = *self
                 .positions
@@ -255,7 +261,7 @@ impl StringTables {
             compression_flag: msg.flags() & 1 != 0,
             varint_sizes: msg.using_varint_bitcounts(),
         };
-        table.apply(&buf, msg.num_entries())?;
+        table.apply(&buf, msg.num_entries(), |_, _| {})?;
         self.ids.insert(table.name.clone(), table.index);
         let index = table.index;
         self.tables.push(table);
@@ -267,11 +273,19 @@ impl StringTables {
     /// # Errors
     /// Returns an error for unknown table IDs or undecodable entries.
     pub fn update(&mut self, msg: &CsvcMsgUpdateStringTable) -> Result<&StringTable, TableError> {
+        self.update_with(msg, |_, _| {})
+    }
+
+    pub(crate) fn update_with(
+        &mut self,
+        msg: &CsvcMsgUpdateStringTable,
+        notify: impl FnOnce(&StringTable, &[TableEntry]),
+    ) -> Result<&StringTable, TableError> {
         let table = self
             .tables
             .get_mut(msg.table_id() as usize)
             .ok_or(TableError::Unknown(msg.table_id()))?;
-        table.apply(msg.string_data(), msg.num_changed_entries())?;
+        table.apply(msg.string_data(), msg.num_changed_entries(), notify)?;
         Ok(table)
     }
 }

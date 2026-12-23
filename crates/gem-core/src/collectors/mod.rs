@@ -21,6 +21,7 @@ use crate::state::{
     combat_log::CombatLogEntry,
     entities::{Entity, EntityManager, EntityOp},
     game_clock::GameClockTracker,
+    string_table::{StringTable, TableEntry},
 };
 use fields::{UNCOMPUTED_SIG, paths_sig_mask};
 
@@ -43,9 +44,9 @@ pub use objectives::{
 };
 use players::PlayerCollector;
 pub use players::{
-    CombatNameUpdate, Cooldown, CooldownKind, CounterRise, HeroFacing, HeroInventory, HeroTimer,
-    IntervalSample, InventoryHistory, InventoryItem, LaneSample, PlayerRecords, PlayerSnapshot,
-    ScoreboardRow, StartingItem, TerminalHero, od_cell_index,
+    ActiveModifier, CombatNameUpdate, Cooldown, CooldownKind, CounterRise, HeroFacing,
+    HeroInventory, HeroTimer, IntervalSample, InventoryHistory, InventoryItem, LaneSample,
+    PlayerRecords, PlayerSnapshot, ScoreboardRow, StartingItem, TerminalHero, od_cell_index,
 };
 pub use postgame::{BuildingStatus, PermanentBuffFlags, PostgameRecords};
 pub use runes::{Rune, RuneCollector, RuneOutcome};
@@ -154,7 +155,7 @@ impl EntityCollectors {
         }
     }
 
-    /// Collects historical hero inventory and cooldowns at packet boundaries.
+    /// Collects historical hero inventory, cooldowns, status and modifiers at packet boundaries.
     #[must_use]
     pub fn with_hero_inventory(mut self) -> Self {
         self.players.enable_inventory();
@@ -568,6 +569,10 @@ impl ReplayObserver for EntityCollectors {
 
     fn on_chat_event(&mut self, event: &ChatEvent) {
         self.objectives.on_chat_event(event);
+    }
+
+    fn on_string_table_update(&mut self, epoch: u64, table: &StringTable, changes: &[TableEntry]) {
+        self.players.on_string_table_update(epoch, table, changes);
     }
 
     fn on_packet_end(&mut self, replay: &Replay) {

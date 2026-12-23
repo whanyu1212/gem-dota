@@ -30404,3 +30404,134 @@ impl EPlayerInventorySnapshotFlags {
         }
     }
 }
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct CdotaModifierBuffTableEntry {
+    #[prost(
+        enumeration = "DotaModifierEntryType",
+        optional,
+        tag = "1",
+        default = "Active"
+    )]
+    pub entry_type: ::core::option::Option<i32>,
+    #[prost(uint32, optional, tag = "2", default = "16777215")]
+    pub parent: ::core::option::Option<u32>,
+    #[prost(int32, optional, tag = "3")]
+    pub index: ::core::option::Option<i32>,
+    #[prost(int32, optional, tag = "4")]
+    pub serial_num: ::core::option::Option<i32>,
+    #[prost(int32, optional, tag = "5")]
+    pub modifier_class: ::core::option::Option<i32>,
+    #[prost(int32, optional, tag = "6")]
+    pub ability_level: ::core::option::Option<i32>,
+    #[prost(int32, optional, tag = "7")]
+    pub stack_count: ::core::option::Option<i32>,
+    #[prost(float, optional, tag = "8")]
+    pub creation_time: ::core::option::Option<f32>,
+    #[prost(float, optional, tag = "9", default = "-1")]
+    pub duration: ::core::option::Option<f32>,
+    #[prost(uint32, optional, tag = "10", default = "16777215")]
+    pub caster: ::core::option::Option<u32>,
+    #[prost(uint32, optional, tag = "11", default = "16777215")]
+    pub ability: ::core::option::Option<u32>,
+    #[prost(int32, optional, tag = "12")]
+    pub armor: ::core::option::Option<i32>,
+    #[prost(float, optional, tag = "13")]
+    pub fade_time: ::core::option::Option<f32>,
+    #[prost(bool, optional, tag = "14")]
+    pub subtle: ::core::option::Option<bool>,
+    #[prost(float, optional, tag = "15")]
+    pub channel_time: ::core::option::Option<f32>,
+    #[prost(message, optional, tag = "16")]
+    pub v_start: ::core::option::Option<CMsgVector>,
+    #[prost(message, optional, tag = "17")]
+    pub v_end: ::core::option::Option<CMsgVector>,
+    #[prost(string, optional, tag = "18")]
+    pub portal_loop_appear: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "19")]
+    pub portal_loop_disappear: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "20")]
+    pub hero_loop_appear: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "21")]
+    pub hero_loop_disappear: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(int32, optional, tag = "22")]
+    pub movement_speed: ::core::option::Option<i32>,
+    #[prost(bool, optional, tag = "23")]
+    pub aura: ::core::option::Option<bool>,
+    #[prost(int32, optional, tag = "24")]
+    pub activity: ::core::option::Option<i32>,
+    #[prost(int32, optional, tag = "25")]
+    pub damage: ::core::option::Option<i32>,
+    #[prost(int32, optional, tag = "26")]
+    pub range: ::core::option::Option<i32>,
+    #[prost(int32, optional, tag = "27")]
+    pub dd_modifier_index: ::core::option::Option<i32>,
+    #[prost(int32, optional, tag = "28", default = "-1")]
+    pub dd_ability_id: ::core::option::Option<i32>,
+    #[prost(string, optional, tag = "29")]
+    pub illusion_label: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(bool, optional, tag = "30")]
+    pub active: ::core::option::Option<bool>,
+    #[prost(string, optional, tag = "31")]
+    pub player_ids: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "32")]
+    pub lua_name: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(int32, optional, tag = "33")]
+    pub attack_speed: ::core::option::Option<i32>,
+    #[prost(uint32, optional, tag = "34", default = "16777215")]
+    pub aura_owner: ::core::option::Option<u32>,
+    #[prost(int32, optional, tag = "35")]
+    pub bonus_all_stats: ::core::option::Option<i32>,
+    #[prost(int32, optional, tag = "36")]
+    pub bonus_health: ::core::option::Option<i32>,
+    #[prost(int32, optional, tag = "37")]
+    pub bonus_mana: ::core::option::Option<i32>,
+    #[prost(uint32, optional, tag = "38", default = "16777215")]
+    pub custom_entity: ::core::option::Option<u32>,
+    #[prost(bool, optional, tag = "39")]
+    pub aura_within_range: ::core::option::Option<bool>,
+    #[prost(float, optional, tag = "40")]
+    pub move_slow: ::core::option::Option<f32>,
+    #[prost(bool, optional, tag = "41")]
+    pub has_scepter: ::core::option::Option<bool>,
+    #[prost(bool, optional, tag = "42")]
+    pub has_shard: ::core::option::Option<bool>,
+    #[prost(int32, repeated, packed = "false", tag = "43")]
+    pub custom_int_values: ::prost::alloc::vec::Vec<i32>,
+    #[prost(float, repeated, packed = "false", tag = "44")]
+    pub custom_float_values: ::prost::alloc::vec::Vec<f32>,
+    #[prost(float, optional, tag = "45")]
+    pub effectiveness: ::core::option::Option<f32>,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CdotaLuaModifierEntry {
+    #[prost(int32, optional, tag = "1")]
+    pub modifier_type: ::core::option::Option<i32>,
+    #[prost(string, optional, tag = "2")]
+    pub modifier_filename: ::core::option::Option<::prost::alloc::string::String>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum DotaModifierEntryType {
+    Active = 1,
+    Removed = 2,
+}
+impl DotaModifierEntryType {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Active => "DOTA_MODIFIER_ENTRY_TYPE_ACTIVE",
+            Self::Removed => "DOTA_MODIFIER_ENTRY_TYPE_REMOVED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "DOTA_MODIFIER_ENTRY_TYPE_ACTIVE" => Some(Self::Active),
+            "DOTA_MODIFIER_ENTRY_TYPE_REMOVED" => Some(Self::Removed),
+            _ => None,
+        }
+    }
+}

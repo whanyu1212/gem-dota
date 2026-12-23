@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `match.at()` now reports `HeroState.active_modifiers` with the opt-in heroes
+  layer (HY-636). Inspect individual instances, stacks, sources and observation
+  ticks, including duplicates. Reported durations never trigger inferred expiry.
+
 - Fight Cooldowns (HY-636) follows four Dire spells through fights 20, 26
   and 30 in match 8974053011. Compare the opening readings with the replay
   clock, jump to casts and inspect each spell’s previous and next use.

@@ -87,6 +87,7 @@ RUST_PROTO_ROOTS: tuple[str, ...] = (
     "dota_shared_enums.proto",
     "dota_gcmessages_common.proto",
     "dota_match_metadata.proto",
+    "dota_modifiers.proto",
 )
 
 

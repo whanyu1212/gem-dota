@@ -175,6 +175,7 @@ class TestWorldStateAPI:
         )
         assert axe.inventory is None
         assert axe.cooldowns == ()
+        assert axe.active_modifiers is None
         assert axe.facing is axe.respawn is axe.buyback_cooldown is None
         assert state.hero("Axe") is axe
         assert state.hero("axe") is axe
@@ -188,6 +189,42 @@ def _hero(match: gem.ParsedMatch, tick: int, pid: int) -> HeroState:
     hero = match.at(tick=tick).player(pid)
     assert hero
     return hero
+
+
+def test_unknown_and_observed_empty_modifiers_are_distinct() -> None:
+    from gem.results.state import _materialize_modifiers
+
+    assert _materialize_modifiers(None) is None
+    assert _materialize_modifiers([]) == ()
+
+
+def _check_active_modifiers(match: gem.ParsedMatch) -> None:
+    def instances(tick: int, pid: int, name: str) -> list[gem.ActiveModifier]:
+        modifiers = _hero(match, tick, pid).active_modifiers
+        assert modifiers is not None
+        return [m for m in modifiers if m.name == name]
+
+    # Sign-on row 939 already contains this future instance.
+    tango = "modifier_tango_heal"
+    assert not instances(25986, 0, tango)
+    assert not instances(26853, 0, tango)
+    assert instances(26854, 0, tango)[0].serial_num == 1591
+    assert not instances(27334, 0, tango)
+
+    # Row 289 moves to Winter Wyvern without removing Dark Willow explicitly.
+    smoke = "modifier_smoke_of_deceit"
+    assert instances(23187, 8, smoke)[0].serial_num == 533
+    assert not instances(23188, 8, smoke)
+    spear = "modifier_huskar_burning_spear_debuff"
+    for tick, stacks in [(24400, 1), (24451, 1), (24452, 2), (24592, 3)]:
+        (debuff,) = instances(tick, 2, spear)
+        assert (debuff.first_observed_tick, debuff.serial_num) == (24400, 824)
+        assert debuff.stack_count == stacks
+        assert debuff.caster_player_id == 6
+    copies = instances(32566, 1, "modifier_abyssal_underlord_atrophy_aura_creep_buff")
+    assert len(copies) == len({m.serial_num for m in copies}) == 10
+    assert instances(35724, 9, "modifier_stunned")[0].observed_tick == 35724
+    assert not instances(35754, 9, "modifier_stunned")
 
 
 def _check_respawn_and_buyback(match: gem.ParsedMatch) -> None:
@@ -309,6 +346,7 @@ def test_world_state_matches_full_replay_timelines() -> None:
         assert len(state.runes) == len(expected_active_runes)
 
     _check_respawn_and_buyback(match)
+    _check_active_modifiers(match)
 
     # A 1,076-tick pause does not consume the observed TP cooldown.
     tp = _cooldown(match, 20715, 0, "item_tpscroll")
@@ -363,6 +401,15 @@ def test_inventory_slot_areas(slot: int, location: str) -> None:
 @pytest.mark.slow
 def test_inventory_changes_between_samples_on_742(short_replay_path: Path) -> None:
     match = gem.parse(short_replay_path, state=StateConfig.from_layers("heroes"))
+
+    opening = _hero(match, 40384, 7)
+    assert opening.active_modifiers is not None
+    teleport = next(m for m in opening.active_modifiers if m.name == "modifier_teleporting")
+    assert isinstance(teleport, gem.ActiveModifier)
+    assert teleport.parent_handle == teleport.caster_handle == 442771
+    assert teleport.first_observed_tick == teleport.observed_tick == 40298
+    assert teleport.duration_s == 3.0
+    assert teleport.ability_name == "item_tpscroll"
 
     def items(tick: int) -> dict[int, gem.InventoryItem]:
         hero = match.at(tick=tick).player(0)
