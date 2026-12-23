@@ -196,6 +196,7 @@ from gem.results.state import (
     DEFAULT_STATE_LAYERS,
     VALID_STATE_LAYERS,
     ActiveModifier,
+    BuildingState,
     Cooldown,
     CourierInventory,
     CourierItem,
@@ -229,7 +230,7 @@ def parse(path: str | Path, *, state: bool | StateConfig = False) -> ParsedMatch
         path: Path to the ``.dem`` replay file.
         state: Opt-in point-in-time world-state reconstruction backing
             :meth:`ParsedMatch.at`. Pass ``True`` for the default layers
-            (``heroes``, ``wards``, ``runes``, ``couriers``) or a
+            (``heroes``, ``wards``, ``runes``, ``couriers``, ``buildings``) or a
             :class:`StateConfig` to pick specific layers. Defaults to
             ``False`` (zero extra memory or parse overhead).
 
@@ -453,6 +454,7 @@ __all__ = [
     "DEFAULT_STATE_LAYERS",
     "VALID_STATE_LAYERS",
     "GameState",
+    "BuildingState",
     "HeroState",
     "ActiveModifier",
     "Teleport",

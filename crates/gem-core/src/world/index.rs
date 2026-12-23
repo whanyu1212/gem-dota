@@ -4,9 +4,9 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::collectors::{
-    ActiveModifier, Cooldown, CourierHistory, CourierInventory, CourierSnapshot, CourierStatus,
-    HeroFacing, HeroInventory, HeroTimer, HeroVisibilityEvent, InventoryHistory, PlayerSnapshot,
-    Rune, Teleport, VisibilityState, WardEvent, WardType,
+    ActiveModifier, BuildingHistory, BuildingState, Cooldown, CourierHistory, CourierInventory,
+    CourierSnapshot, CourierStatus, HeroFacing, HeroInventory, HeroTimer, HeroVisibilityEvent,
+    InventoryHistory, PlayerSnapshot, Rune, Teleport, VisibilityState, WardEvent, WardType,
 };
 use crate::state::game_clock::{ClockError, GameClock, ParseTimestampError, parse_timestamp};
 
@@ -164,6 +164,7 @@ pub struct WorldState {
     pub wards: Vec<WardState>,
     pub runes: Vec<RuneState>,
     pub couriers: Vec<CourierState>,
+    pub buildings: Vec<BuildingState>,
 }
 
 #[derive(Debug, Clone)]
@@ -444,6 +445,7 @@ pub struct StateIndex {
     heroes: Vec<HeroTimeline>,
     wards: Vec<WardRecord>,
     runes: Vec<RuneRecord>,
+    buildings: Vec<BuildingHistory>,
     courier_histories: Option<Vec<CourierHistory>>,
     courier_frames: Vec<CourierFrame>,
     courier_entries: Vec<CourierSnapshot>,
@@ -560,10 +562,20 @@ impl StateIndex {
             heroes,
             wards,
             runes,
+            buildings: Vec::new(),
             courier_histories: None,
             courier_frames,
             courier_entries,
         }
+    }
+
+    /// Move packet histories into an index with building tracking enabled.
+    #[must_use]
+    pub fn with_buildings(mut self, histories: Option<Vec<BuildingHistory>>) -> Self {
+        if self.config.layers.contains(StateLayers::BUILDINGS) {
+            self.buildings = histories.unwrap_or_default();
+        }
+        self
     }
 
     /// Use full courier lifetimes instead of anonymous sampled frames.
@@ -685,6 +697,11 @@ impl StateIndex {
             wards,
             runes,
             couriers,
+            buildings: self
+                .buildings
+                .iter()
+                .filter_map(|b| b.at_tick(tick))
+                .collect(),
         }
     }
 

@@ -242,6 +242,7 @@ pub fn assemble_match_with_state(
     let MatchCollectorRecords {
         draft,
         courier,
+        building_histories,
         courier_histories,
         runes,
         buybacks,
@@ -279,6 +280,7 @@ pub fn assemble_match_with_state(
         .with_timer_anchor(replay.clock.timer_anchor_tick)
         .with_inventories(player_records.inventories)
         .with_couriers(courier_histories)
+        .with_buildings(building_histories)
     });
 
     // 1. Build NPC snapshot index for smoke/vision before consuming dense snapshots.

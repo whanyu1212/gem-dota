@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 
 import pytest
@@ -103,6 +103,35 @@ class TestWorldStateAPI:
         assert state.wards == ()
         assert state.runes == ()
         assert state.couriers == ()
+        assert state.buildings == ()
+
+    def test_building_lookup_requires_a_unique_exact_name(self) -> None:
+        state = gem.GameState(0, None, "--:--", frozenset({"buildings"}), (), (), (), ())
+        assert state.building("dota_goodguys_fort") is None
+        fort = gem.BuildingState(
+            handle=2,
+            name="dota_goodguys_fort",
+            kind="ancient",
+            lane=None,
+            tier=None,
+            tier4_side=None,
+            barracks_type=None,
+            team=2,
+            health=None,
+            max_health=None,
+            life_state=None,
+            position=None,
+            first_observed_tick=0,
+            observed_tick=0,
+            age_ticks=0,
+            destroyed=None,
+            destroyed_tick=None,
+        )
+        single = replace(state, buildings=(fort,))
+        assert single.building("dota_goodguys_fort") is fort
+        assert single.building("fort") is None
+        duplicate = replace(state, buildings=(fort, replace(fort, handle=3)))
+        assert duplicate.building("dota_goodguys_fort") is None
 
     def test_at_validates_arguments(self) -> None:
         match = gem.parse(_TRUNCATED, state=True)
@@ -197,6 +226,46 @@ def test_unknown_and_observed_empty_modifiers_are_distinct() -> None:
 
     assert _materialize_modifiers(None) is None
     assert _materialize_modifiers([]) == ()
+
+
+def _check_buildings(match: gem.ParsedMatch) -> None:
+    assert match.at(tick=19827).buildings == ()
+    opening = match.at(tick=19828)
+    assert len(opening.buildings) == 40
+    north = "npc_dota_watch_tower_top"
+    outpost = opening.building(north)
+    assert isinstance(outpost, gem.BuildingState)
+    assert outpost.kind == "outpost" and outpost.team == 2
+    assigned = match.at(tick=19830).building(north)
+    assert assigned and assigned.team == 3 and assigned.handle == outpost.handle
+    for tick, team in [(58287, 2), (58288, 3), (61638, 2)]:
+        south = match.at(tick=tick).building("npc_dota_watch_tower_bottom")
+        assert south and south.team == team and south.position == (12288, 15936)
+
+    t4 = [b for b in opening.buildings if b.team == 2 and b.tier == 4]
+    assert {b.tier4_side for b in t4} == {"top", "bot"}
+    assert all(b.lane is None for b in t4)
+    bot = opening.building("dota_goodguys_tower1_bot")
+    assert bot and bot.position == (21243.875, 10004.75)
+
+    name = "dota_goodguys_tower1_mid"
+    for tick, changed, hp, life in [
+        (36457, 36454, 8, 0),
+        (36458, 36458, 0, 1),
+        (36760, 36760, 0, 2),
+        (36910, 36760, 0, 2),
+    ]:
+        tower = match.at(tick=tick).building(name)
+        assert tower and (tower.tier, tower.lane, tower.max_health) == (1, "mid", 1800)
+        assert (tower.health, tower.life_state) == (hp, life)
+        assert tower.destroyed_tick == (36458 if hp == 0 else None)
+        assert (tower.first_observed_tick, tower.observed_tick) == (19828, changed)
+        assert tower.age_ticks == tick - changed
+    # The old tower slot now contains an unrelated ability with another serial.
+    end = match.at(tick=83438)
+    old = end.building("dota_goodguys_tower3_bot")
+    assert old and old.handle == 9896630 and old.destroyed_tick == 79052
+    assert len(end.buildings) == 40
 
 
 def _check_teleports(match: gem.ParsedMatch) -> None:
@@ -323,6 +392,7 @@ def test_world_state_matches_full_replay_timelines() -> None:
     match = gem.parse(path, state=True)
     assert match.game_clock is not None
     _check_courier_transfers(match)
+    _check_buildings(match)
     assert match.at(300.0) == match.at("05:00")
 
     for ts in ("-00:30", "00:00", "05:00", "15:00", "25:00"):
@@ -542,3 +612,26 @@ def test_courier_only_layer_tracks_damage_death_and_return(short_replay_path: Pa
     assert recipe.inventory and recipe.inventory.items[-1] == gem.CourierItem(
         6, 133163, "item_recipe_wraith_band", 0, 0
     )
+
+
+@pytest.mark.integration
+@pytest.mark.slow
+def test_buildings_only_follow_ancient_and_postgame_recovery(short_replay_path: Path) -> None:
+    match = gem.parse(short_replay_path, state=StateConfig.from_layers("buildings"))
+    opening = match.at("00:00")
+    assert opening.layers == {"buildings"}
+    assert not (opening.heroes or opening.wards or opening.runes or opening.couriers)
+    assert len(opening.buildings) == len({b.name for b in opening.buildings}) == 40
+    assert opening.building("npc_dota_lantern") is None
+    mid = opening.building("dota_goodguys_tower1_mid")
+    assert mid and mid.position == (15150, 15152)
+    for tick, hp, life in [(72239, 4500, 0), (72240, 0, 0), (72242, 0, 0), (72244, 0, 2)]:
+        fort = match.at(tick=tick).building("dota_goodguys_fort")
+        assert fort and fort.kind == "ancient"
+        assert (fort.health, fort.life_state) == (hp, life)
+        assert fort.destroyed is (hp == 0)
+        assert fort.destroyed_tick == (72240 if hp == 0 else None)
+    for tick, hp in [(83064, 2200), (72242, 396), (72246, 397)]:
+        rax = match.at(tick=tick).building("good_rax_melee_top")
+        assert rax and (rax.kind, rax.barracks_type, rax.lane) == ("barracks", "melee", "top")
+        assert (rax.health, rax.max_health) == (hp, 2200)

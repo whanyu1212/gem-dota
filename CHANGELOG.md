@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Query tower, barracks, Ancient, fountain and outpost health, life state,
+  position and team with `match.at(tick=...).buildings` (HY-636). Enable
+  `state=True` or select the `buildings` layer. Destroyed buildings remain
+  available with the tick when their health first reached zero.
+
 - With the heroes layer enabled, `match.at()` now exposes `HeroState.teleport`
   (HY-636). Inspect the reported start, planned destination, Travel target
   handle when available, and pause-aware time left on an observed TP channel.

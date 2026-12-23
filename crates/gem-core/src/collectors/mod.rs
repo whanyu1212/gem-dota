@@ -2,6 +2,7 @@
 //! lifecycle callbacks and OpenDota's tick-start polling in Parse.java.
 
 mod advantage;
+mod buildings;
 mod changes;
 mod courier;
 mod draft;
@@ -26,6 +27,8 @@ use crate::state::{
 use fields::{UNCOMPUTED_SIG, paths_sig_mask};
 
 pub use advantage::AdvantageSample;
+use buildings::BuildingTracker;
+pub use buildings::{BuildingHistory, BuildingKind, BuildingState};
 use courier::CourierTracker;
 pub use courier::{
     CourierCollector, CourierHistory, CourierInventory, CourierSnapshot, CourierStatus,
@@ -62,6 +65,7 @@ pub use wards::{WardEvent, WardObservation, WardType};
 pub struct CollectedRecords {
     pub draft: Vec<DraftEvent>,
     pub courier: Vec<CourierSnapshot>,
+    pub building_histories: Option<Vec<BuildingHistory>>,
     pub courier_histories: Option<Vec<CourierHistory>>,
     pub runes: Vec<Rune>,
     pub buybacks: Vec<BuybackSpend>,
@@ -84,6 +88,7 @@ pub struct CollectedRecords {
 pub struct MatchCollectorRecords {
     pub draft: Vec<DraftEvent>,
     pub courier: Vec<CourierSnapshot>,
+    pub building_histories: Option<Vec<BuildingHistory>>,
     pub courier_histories: Option<Vec<CourierHistory>>,
     pub runes: Vec<Rune>,
     pub buybacks: Vec<BuybackSpend>,
@@ -125,6 +130,7 @@ pub struct EntityCollectors {
     canonical: CanonicalHeroes,
     draft: DraftCollector,
     courier: CourierCollector,
+    building_tracker: Option<Box<BuildingTracker>>,
     courier_tracker: Option<Box<CourierTracker>>,
     runes: RuneCollector,
     gold_ledger: GoldLedgerCollector,
@@ -144,6 +150,7 @@ impl EntityCollectors {
             canonical: CanonicalHeroes::default(),
             draft: DraftCollector::new(catalog),
             courier: CourierCollector::new(courier_interval),
+            building_tracker: None,
             courier_tracker: None,
             runes: RuneCollector::default(),
             gold_ledger: GoldLedgerCollector::default(),
@@ -160,6 +167,13 @@ impl EntityCollectors {
     #[must_use]
     pub fn with_hero_inventory(mut self) -> Self {
         self.players.enable_inventory();
+        self
+    }
+
+    /// Collect packet-level map buildings independently of the hero layer.
+    #[must_use]
+    pub fn with_building_state(mut self) -> Self {
+        self.building_tracker = Some(Box::default());
         self
     }
 
@@ -198,6 +212,7 @@ impl EntityCollectors {
         CollectedRecords {
             draft: self.draft.finish(),
             courier: self.courier.finish(),
+            building_histories: self.building_tracker.map(|t| t.histories),
             courier_histories: self.courier_tracker.map(|t| t.histories),
             runes: self.runes.finish(&replay.messages.chat_events),
             buybacks: self.gold_ledger.buybacks.spends,
@@ -232,6 +247,7 @@ impl EntityCollectors {
         MatchCollectorRecords {
             draft: self.draft.finish(),
             courier: self.courier.finish(),
+            building_histories: self.building_tracker.map(|t| t.histories),
             courier_histories: self.courier_tracker.map(|t| t.histories),
             runes: self.runes.finish(&replay.messages.chat_events),
             buybacks: self.gold_ledger.buybacks.spends,
@@ -251,6 +267,9 @@ impl EntityCollectors {
 
     #[inline]
     fn begin_entity(&mut self, entity: &Entity, op: EntityOp) -> DispatchEntry {
+        if let Some(tracker) = &mut self.building_tracker {
+            tracker.on_entity(entity, op);
+        }
         let entry = entity
             .serializer
             .and_then(|id| self.dispatch.get(id.index()).copied())
@@ -395,6 +414,9 @@ impl EntityCollectors {
 
 impl ReplayObserver for EntityCollectors {
     fn on_schema(&mut self, schema: &SendTableSchema) {
+        if let Some(tracker) = &mut self.building_tracker {
+            tracker.on_schema(schema);
+        }
         self.canonical.on_schema(schema);
         self.courier.on_schema();
         if let Some(tracker) = &mut self.courier_tracker {
@@ -419,6 +441,13 @@ impl ReplayObserver for EntityCollectors {
         op: EntityOp,
         displaced: Option<Box<Entity>>,
     ) {
+        if let Some(tracker) = &mut self.building_tracker {
+            if op.has(EntityOp::LEFT) {
+                tracker.on_departure(state, entity);
+            } else if let Some(previous) = displaced.as_deref().filter(|e| e.active) {
+                tracker.on_departure(state, previous);
+            }
+        }
         let entry = self.begin_entity(entity, op);
         let path_sig = if op == EntityOp::UPDATED && entry.mask != 0 {
             entity
@@ -577,6 +606,11 @@ impl ReplayObserver for EntityCollectors {
     }
 
     fn on_packet_end(&mut self, replay: &Replay) {
+        if let Some(tracker) = &mut self.building_tracker
+            && let Some(state) = replay.entity_state()
+        {
+            tracker.on_packet_end(state);
+        }
         self.visibility.on_packet_end(replay, &self.canonical);
         self.players.observe_inventory(replay, &self.canonical);
         if let Some(tracker) = &mut self.courier_tracker
