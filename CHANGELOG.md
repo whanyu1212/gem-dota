@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Fight Cooldowns (HY-636) follows four Dire spells through fights 20, 26
+  and 30 in match 8974053011. Compare the opening readings with the replay
+  clock, jump to casts and inspect each spell’s previous and next use.
+
 - BKB at Death (HY-636) compares six deaths across three replays. Inspect
   main-slot cooldowns, key events, observation ticks and damage by type in
   each hero’s final five seconds.

@@ -117,6 +117,18 @@ and a separate playback file per fight. Icons live in
 8856501050 leaves this figure intact. The docs build needs only the committed
 files. The browser loads a playback when the reader selects **Watch fight**.
 
+## Fight cooldowns
+
+The [spell timelines](screenshots/fight-cooldowns.png) open on Dark Seer’s
+Wall cast in fight 20 of match 8974053011. Choose **Opening** to rewind,
+select a row to inspect the cast history or compare fights 26 and 30.
+
+Run `uv run python scripts/export_site_cooldowns.py` from the repository
+root with `tests/fixtures/opendota/8974053011.dem` available. The exporter
+writes `site/src/data/cooldowns.json` and the figure reuses the readiness
+hero icons. These three windows contain no pauses. The slider moves by
+replay tick and displays the game clock recorded at that tick.
+
 ## BKB at death
 
 The [paired snapshots](screenshots/bkb-ember.png) compare Ember Spirit’s
