@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use prost::Message;
 
+use super::teleport::{Channel, Incoming, Teleport};
 use super::{
     Changes, ENTITY_NAMES, InventoryHistory, NULL_HANDLE, PLAYERS, SnapshotReader, record,
 };
@@ -37,6 +38,8 @@ pub struct ActiveModifier {
     // Exact wire bits, as for the cooldown history.
     creation_time: Option<u32>,
     duration: Option<u32>,
+    // Only modifier_teleporting pays for the additional wire fields.
+    channel: Option<Box<Channel>>,
 }
 
 impl ActiveModifier {
@@ -61,9 +64,41 @@ impl ActiveModifier {
 pub(crate) struct ModifierHistory {
     available: Changes<Arc<str>>,
     tracks: Vec<Changes<ActiveModifier>>,
+    travel_target: Changes<u32>,
+}
+
+// Choosing a row by iteration order would make ambiguous observations look certain.
+fn unique<T>(mut rows: impl Iterator<Item = T>) -> Option<T> {
+    let first = rows.next()?;
+    rows.next().is_none().then_some(first)
 }
 
 impl ModifierHistory {
+    pub(crate) fn teleport_at(
+        &self,
+        tick: u32,
+        modifiers: &[ActiveModifier],
+        engine_s: Option<f64>,
+    ) -> Option<Teleport> {
+        let modifier = unique(modifiers.iter().filter(|m| m.channel.is_some()))?;
+        let (_, target) = super::latest(&self.travel_target, tick);
+        Some(modifier.channel.as_ref()?.at(modifier, target, engine_s))
+    }
+
+    // Join only after all writes in the packet, including changes on non-hero
+    // targets. Unrelated markers for earlier casts do not create ambiguity.
+    fn target_for(&self, markers: impl Iterator<Item = Incoming>) -> Option<u32> {
+        let mut markers = markers.peekable();
+        markers.peek()?;
+        let modifier = unique(
+            self.tracks
+                .iter()
+                .filter_map(|track| track.last()?.1.as_ref())
+                .filter(|m| m.channel.is_some()),
+        )?;
+        unique(markers.filter_map(|marker| marker.target_for(modifier)))
+    }
+
     pub(crate) fn at_tick(&self, tick: u32, hero: &str) -> Option<Vec<ActiveModifier>> {
         let (_, name) = super::latest(&self.available, tick);
         if name.as_deref()? != hero {
@@ -96,6 +131,8 @@ pub(in crate::collectors::players) struct ModifierTracker {
     // Row -> (player, reusable history track). Rows are sparse and untrusted.
     owners: HashMap<i64, (usize, usize)>,
     invalid: HashSet<i64>,
+    // Travel markers can be on a creep. Track their rows independently of hero ownership.
+    incoming: HashMap<i64, (usize, Incoming)>,
 }
 
 impl ModifierTracker {
@@ -126,6 +163,7 @@ impl ModifierTracker {
     pub(in crate::collectors::players) fn invalidate_all(&mut self) {
         self.pending.clear();
         self.invalid.clear();
+        self.incoming.clear();
         for binding in &mut self.bindings {
             binding.reset = true;
         }
@@ -168,6 +206,7 @@ impl ModifierTracker {
             if std::mem::take(&mut binding.reset) {
                 binding.observed = false;
                 self.owners.retain(|_, (owner, _)| *owner != pid);
+                self.incoming.retain(|_, (owner, _)| *owner != pid);
                 binding.free_tracks.clear();
                 for (slot, track) in histories[pid].modifiers.tracks.iter_mut().enumerate() {
                     binding.free_tracks.push(slot);
@@ -181,7 +220,13 @@ impl ModifierTracker {
             self.apply(state, reader, histories, row, buff);
         }
         self.pending = pending;
-        for (history, binding) in histories.iter_mut().zip(&self.bindings) {
+        for (pid, (history, binding)) in histories.iter_mut().zip(&self.bindings).enumerate() {
+            let markers = self
+                .incoming
+                .values()
+                .filter_map(|(owner, marker)| (*owner == pid).then_some(*marker));
+            let target = history.modifiers.target_for(markers);
+            record(&mut history.modifiers.travel_target, state.tick, target);
             let available = binding
                 .hero
                 .as_ref()
@@ -199,6 +244,7 @@ impl ModifierTracker {
         row: i64,
         buff: Option<Buff>,
     ) {
+        self.incoming.remove(&row);
         let previous = self.owners.remove(&row).and_then(|(pid, slot)| {
             self.bindings[pid].free_tracks.push(slot);
             let track = &mut histories[pid].modifiers.tracks[slot];
@@ -221,15 +267,6 @@ impl ModifierTracker {
         if kind == DotaModifierEntryType::Removed {
             return;
         }
-        let Some(pid) = self.player(parent) else {
-            return;
-        };
-        let first = previous
-            .filter(|(key, _)| *key == identity)
-            .map_or(state.tick, |(_, tick)| tick);
-        let handle = |v: Option<u32>| v.filter(|&h| h != NULL_HANDLE);
-        let caster = handle(buff.caster);
-        let ability = handle(buff.ability);
         let name = buff
             .modifier_class
             .and_then(|class| {
@@ -239,7 +276,23 @@ impl ModifierTracker {
                     .get(i64::from(class))
             })
             .filter(|e| !e.key.is_empty())
-            .map(|e| Arc::clone(&e.key));
+            .map(|e| &e.key);
+        if name.map(Arc::as_ref) == Some("modifier_boots_of_travel_incoming")
+            && let Some(marker) = Incoming::from_buff(&buff, parent)
+            && let Some(owner) = self.player(marker.caster)
+        {
+            self.incoming.insert(row, (owner, marker));
+        }
+        let Some(pid) = self.player(parent) else {
+            return;
+        };
+        let name = name.cloned();
+        let first = previous
+            .filter(|(key, _)| *key == identity)
+            .map_or(state.tick, |(_, tick)| tick);
+        let handle = |v: Option<u32>| v.filter(|&h| h != NULL_HANDLE);
+        let caster = handle(buff.caster);
+        let ability = handle(buff.ability);
         let ability_name = ability
             .and_then(|h| state.manager.find_by_handle(h))
             .and_then(|e| {
@@ -251,6 +304,8 @@ impl ModifierTracker {
             })
             .filter(|name| !name.is_empty());
         let value = ActiveModifier {
+            channel: (name.as_deref() == Some("modifier_teleporting"))
+                .then(|| Box::new(Channel::from_buff(&buff))),
             name,
             parent_handle: parent,
             index,

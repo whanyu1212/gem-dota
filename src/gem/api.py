@@ -208,6 +208,7 @@ from gem.results.state import (
     InventoryItem,
     RuneState,
     StateConfig,
+    Teleport,
     WardState,
 )
 from gem.state.game_clock import GameClock, GamePause, parse_timestamp
@@ -454,6 +455,7 @@ __all__ = [
     "GameState",
     "HeroState",
     "ActiveModifier",
+    "Teleport",
     "Cooldown",
     "HeroFacing",
     "HeroTimer",

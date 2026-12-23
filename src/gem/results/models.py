@@ -1306,7 +1306,8 @@ class ParsedMatch:
         The heroes and couriers layers include packet-level inventory changes.
         Use ``inventory.observed_tick`` for their timing when available.
         Hero ``active_modifiers`` reflect live table observations through the query
-        tick, independently of the dense hero sample.
+        tick, independently of the dense hero sample. Hero ``teleport`` reports the
+        observed channel plan and a pause-aware nominal countdown when available.
         Courier health and life state have a separate ``status_tick``.
 
         Args:

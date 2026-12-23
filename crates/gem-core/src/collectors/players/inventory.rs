@@ -6,12 +6,14 @@ mod cooldowns;
 mod dirty;
 mod modifiers;
 mod status;
+mod teleport;
 pub use cooldowns::{Cooldown, CooldownKind};
 use cooldowns::{CooldownHistory, CooldownReader};
 pub use modifiers::ActiveModifier;
 use modifiers::{ModifierHistory, ModifierTracker};
 use status::StatusHistory;
 pub use status::{HeroFacing, HeroTimer};
+pub use teleport::Teleport;
 
 use std::sync::Arc;
 

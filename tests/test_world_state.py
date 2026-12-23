@@ -176,6 +176,7 @@ class TestWorldStateAPI:
         assert axe.inventory is None
         assert axe.cooldowns == ()
         assert axe.active_modifiers is None
+        assert axe.teleport is None
         assert axe.facing is axe.respawn is axe.buyback_cooldown is None
         assert state.hero("Axe") is axe
         assert state.hero("axe") is axe
@@ -196,6 +197,31 @@ def test_unknown_and_observed_empty_modifiers_are_distinct() -> None:
 
     assert _materialize_modifiers(None) is None
     assert _materialize_modifiers([]) == ()
+
+
+def _check_teleports(match: gem.ParsedMatch) -> None:
+    # A fight opens mid-channel. The later early ending must not shorten the countdown.
+    assert _hero(match, 36326, 4).teleport is None
+    tp = _hero(match, 36276, 4).teleport
+    assert isinstance(tp, gem.Teleport)
+    assert tp.first_observed_tick == tp.observed_tick == 36178
+    assert tp.ability_name == "item_tpscroll"
+    assert tp.ability_handle == 16646358
+    assert tp.target_handle is None
+    assert tp.reported_start == pytest.approx((22349.65088, 11466.69238))
+    assert tp.planned_destination == pytest.approx((9266.63867, 18078.52185))
+    assert tp.creation_time_s == 1216.5
+    assert tp.channel_time_s == 5
+    assert tp.elapsed_s == pytest.approx(3.3)
+    assert tp.remaining_s == pytest.approx(1.7)
+    assert _hero(match, 36177, 4).teleport is None
+    with pytest.raises(FrozenInstanceError):
+        tp.remaining_s = 0  # type: ignore[misc]
+
+    repeated = _hero(match, 27340, 3).teleport
+    assert repeated and (repeated.first_observed_tick, repeated.observed_tick) == (27312, 27340)
+    assert repeated.elapsed_s == pytest.approx(28 / 30)
+    assert _hero(match, 27342, 3).teleport is None
 
 
 def _check_active_modifiers(match: gem.ParsedMatch) -> None:
@@ -347,6 +373,7 @@ def test_world_state_matches_full_replay_timelines() -> None:
 
     _check_respawn_and_buyback(match)
     _check_active_modifiers(match)
+    _check_teleports(match)
 
     # A 1,076-tick pause does not consume the observed TP cooldown.
     tp = _cooldown(match, 20715, 0, "item_tpscroll")
@@ -410,6 +437,14 @@ def test_inventory_changes_between_samples_on_742(short_replay_path: Path) -> No
     assert teleport.first_observed_tick == teleport.observed_tick == 40298
     assert teleport.duration_s == 3.0
     assert teleport.ability_name == "item_tpscroll"
+    assert opening.teleport and opening.teleport.remaining_s == pytest.approx(0.1, abs=0.001)
+    # Invoker's incoming marker is on a moving creep outside the heroes layer.
+    assert _hero(match, 61930, 6).teleport is None
+    for tick in (61929, 61840):
+        channel = _hero(match, tick, 6).teleport
+        assert channel and channel.target_handle == 5639108
+        assert channel.planned_destination == pytest.approx((10904.9072, 20087.7688))
+    assert _hero(match, 61839, 6).teleport is None
 
     def items(tick: int) -> dict[int, gem.InventoryItem]:
         hero = match.at(tick=tick).player(0)

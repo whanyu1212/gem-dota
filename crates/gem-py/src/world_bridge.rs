@@ -1,6 +1,6 @@
 //! PyO3 bridge exposing `gem_core::world::StateIndex` for lazy `match.at()` queries.
 
-use gem_core::collectors::{ActiveModifier, CooldownKind, HeroTimer, InventoryItem};
+use gem_core::collectors::{ActiveModifier, CooldownKind, HeroTimer, InventoryItem, Teleport};
 use gem_core::world::{HeroState, StateIndex, StateQueryError, WorldState};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -58,6 +58,28 @@ fn modifiers_to_py(
         )?)?;
     }
     Ok(Some(rows))
+}
+
+fn teleport_to_py(py: Python<'_>, tp: Teleport) -> PyResult<Bound<'_, PyTuple>> {
+    PyTuple::new(
+        py,
+        [
+            tp.parent_handle.into_pyobject(py)?.into_any(),
+            tp.index.into_pyobject(py)?.into_any(),
+            tp.serial_num.into_pyobject(py)?.into_any(),
+            tp.first_observed_tick.into_pyobject(py)?.into_any(),
+            tp.observed_tick.into_pyobject(py)?.into_any(),
+            tp.ability_handle.into_pyobject(py)?.into_any(),
+            tp.ability_name.as_deref().into_pyobject(py)?.into_any(),
+            tp.creation_time_s.into_pyobject(py)?.into_any(),
+            tp.channel_time_s.into_pyobject(py)?.into_any(),
+            tp.reported_start.into_pyobject(py)?.into_any(),
+            tp.planned_destination.into_pyobject(py)?.into_any(),
+            tp.target_handle.into_pyobject(py)?.into_any(),
+            tp.elapsed_s.into_pyobject(py)?.into_any(),
+            tp.remaining_s.into_pyobject(py)?.into_any(),
+        ],
+    )
 }
 
 fn hero_state_to_py<'py>(
@@ -127,6 +149,11 @@ fn hero_state_to_py<'py>(
             h.respawn.map(timer).into_pyobject(py)?.into_any(),
             h.buyback_cooldown.map(timer).into_pyobject(py)?.into_any(),
             modifiers_to_py(py, h.active_modifiers)?
+                .into_pyobject(py)?
+                .into_any(),
+            h.teleport
+                .map(|tp| teleport_to_py(py, tp))
+                .transpose()?
                 .into_pyobject(py)?
                 .into_any(),
         ],
