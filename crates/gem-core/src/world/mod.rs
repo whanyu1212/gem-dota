@@ -5,7 +5,7 @@ mod index;
 #[cfg(test)]
 mod tests;
 
-pub use crate::collectors::{BuildingKind, BuildingState};
+pub use crate::collectors::{BuildingKind, BuildingState, GlyphState};
 pub use config::{StateConfig, StateConfigError, StateLayers};
 pub use index::{
     CourierState, HeroState, RuneState, StateIndex, StateInputs, StateQueryError, WardState,

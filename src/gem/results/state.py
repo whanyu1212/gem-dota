@@ -474,6 +474,17 @@ class BuildingState:
         destroyed: True once zero HP was observed, False with positive HP,
             or ``None`` when health is unknown and no zero has been observed.
         destroyed_tick: First observed zero HP through the query, otherwise ``None``.
+        glyph_active: Whether a live glyph modifier covers this building.
+            Unknown until live modifier coverage, false after destruction.
+        glyph_applied_tick: First observation of the current glyph, if active.
+        backdoor_ability: Observed ``backdoor_protection`` or
+            ``backdoor_protection_in_base`` ability, independent of its effect.
+            For destroyed buildings, this is the observation at zero HP.
+        backdoor_active: Whether the building has the active backdoor modifier.
+            Unknown without live modifier coverage, false after destruction.
+        backdoor_applied_tick: First observation of the current backdoor effect.
+        protection_observed_tick: Latest change to protection or ability evidence,
+            independent of the building's ordinary ``observed_tick``.
     """
 
     handle: int
@@ -493,6 +504,38 @@ class BuildingState:
     age_ticks: int
     destroyed: bool | None
     destroyed_tick: int | None
+    glyph_active: bool | None = None
+    glyph_applied_tick: int | None = None
+    backdoor_ability: str | None = None
+    backdoor_active: bool | None = None
+    backdoor_applied_tick: int | None = None
+    protection_observed_tick: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class GlyphState:
+    """Team glyph observations from chat events and GameRules.
+
+    Deadlines use absolute engine seconds. A positive cooldown can coexist
+    with a remaining charge. Read each building's ``glyph_active`` for its effect.
+
+    Attributes:
+        team: Radiant (2) or Dire (3).
+        last_use_tick: Most recent observed team use at or before the query.
+        charges: Available charges when reported. Absent on 7.41.
+        cooldown_end_s: Reported cooldown or next recharge deadline, including
+            zero when the replay sends zero.
+        active_end_s: Last reported glyph end deadline, which can remain
+            populated after expiry. Absent on 7.41.
+        observed_tick: Latest change to these team observations.
+    """
+
+    team: int
+    last_use_tick: int | None
+    charges: int | None
+    cooldown_end_s: float | None
+    active_end_s: float | None
+    observed_tick: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -514,6 +557,7 @@ class GameState:
         couriers: Courier entities present at ``tick``.
         buildings: Observed map buildings in first-seen order, including destroyed
             buildings. Empty before observation or when the layer is disabled.
+        glyphs: Observed team glyph records in team order with the buildings layer.
     """
 
     tick: int
@@ -525,6 +569,18 @@ class GameState:
     runes: tuple[RuneState, ...]
     couriers: tuple[CourierState, ...]
     buildings: tuple[BuildingState, ...] = ()
+    glyphs: tuple[GlyphState, ...] = ()
+
+    def glyph(self, team: int) -> GlyphState | None:
+        """Look up the latest glyph evidence for a team.
+
+        Args:
+            team: Radiant (2) or Dire (3).
+
+        Returns:
+            The team's glyph record, or ``None`` without an observation.
+        """
+        return next((g for g in self.glyphs if g.team == team), None)
 
     def building(self, name: str) -> BuildingState | None:
         """Look up a building by its exact map entity name.
@@ -639,6 +695,7 @@ def _materialize_game_state(raw: tuple[Any, ...]) -> GameState:
         raw_runes,
         raw_couriers,
         raw_buildings,
+        raw_glyphs,
     ) = raw
 
     heroes = tuple(
@@ -710,7 +767,11 @@ def _materialize_game_state(raw: tuple[Any, ...]) -> GameState:
         wards=wards,
         runes=runes,
         couriers=couriers,
-        buildings=tuple(BuildingState(*identity, *status) for identity, status in raw_buildings),
+        buildings=tuple(
+            BuildingState(*identity, *status, *protection)
+            for identity, status, protection in raw_buildings
+        ),
+        glyphs=tuple(GlyphState(*row) for row in raw_glyphs),
     )
 
 

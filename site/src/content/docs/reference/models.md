@@ -52,6 +52,44 @@ has shown by the query tick. The two Tier 4 towers have distinct map names
 ending in `tower4_top` and `tower4_bot`. Outposts keep their names when their
 team changes. Positions use the same XY coordinates as heroes.
 
+## Building protection
+
+The `buildings` layer also tracks glyph and backdoor protection. Both effects
+can be active on the same building. In match 9097868416, Dire used glyph at
+18:33 while its bottom Tier 2 tower already had backdoor protection.
+
+```python
+import gem
+
+config = gem.StateConfig.from_layers(
+    "buildings"
+)
+match = gem.parse(
+    "9097868416.dem", state=config
+)
+state = match.at(tick=60400)
+tower = state.building(
+    "dota_badguys_tower2_bot"
+)
+dire = state.glyph(3)
+
+assert tower and tower.glyph_active
+assert tower.backdoor_active
+assert dire and dire.charges == 1
+assert dire.last_use_tick == 60400
+```
+
+Use `glyph_active` and `backdoor_active` for observed effects. They can be
+`None` before live modifier data arrives. A tower may retain its
+`backdoor_ability` while the effect is absent. The application ticks refer
+only to current effects. `protection_observed_tick` tracks changes separately
+from the building’s HP and position.
+
+Team 2 is Radiant and team 3 is Dire. Team cooldowns and active ends are
+absolute engine timestamps. A team can have a charge while the next one
+recharges. On 7.41 the replay omits charges and the team active deadline.
+Check individual buildings for glyph coverage on either patch.
+
 ## Inventory at a fight
 
 Enable the heroes layer and query the opening tick of the fight window. A purchase can
@@ -924,7 +962,7 @@ Signature: `def ParsedMatch.duration_seconds(self) -> float`
 
 Game duration in seconds, derived from ``game_start_tick`` and ``game_end_tick``.
 
-Source: [src/gem/results/models.py:1336](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1336)
+Source: [src/gem/results/models.py:1338](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1338)
 
 ##### `duration_minutes`
 
@@ -932,7 +970,7 @@ Signature: `def ParsedMatch.duration_minutes(self) -> float`
 
 Game duration in minutes, derived from ``game_start_tick`` and ``game_end_tick``.
 
-Source: [src/gem/results/models.py:1342](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1342)
+Source: [src/gem/results/models.py:1344](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1344)
 
 #### Methods
 
@@ -990,7 +1028,7 @@ class GameState
 
 Immutable point-in-time match snapshot returned by :meth:`gem.ParsedMatch.at`.
 
-Source: [src/gem/results/state.py:499](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L499)
+Source: [src/gem/results/state.py:542](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L542)
 
 #### Dataclass fields
 
@@ -1005,8 +1043,17 @@ Source: [src/gem/results/state.py:499](https://github.com/whanyu1212/gem-dota/bl
 | `runes` | `tuple[RuneState, ...]` | `-` |
 | `couriers` | `tuple[CourierState, ...]` | `-` |
 | `buildings` | `tuple[BuildingState, ...]` | `()` |
+| `glyphs` | `tuple[GlyphState, ...]` | `()` |
 
 #### Methods
+
+##### `glyph`
+
+Signature: `def GameState.glyph(self, team: int) -> GlyphState | None`
+
+Look up the latest glyph evidence for a team.
+
+Source: [src/gem/results/state.py:574](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L574)
 
 ##### `building`
 
@@ -1014,7 +1061,7 @@ Signature: `def GameState.building(self, name: str) -> BuildingState | None`
 
 Look up a building by its exact map entity name.
 
-Source: [src/gem/results/state.py:529](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L529)
+Source: [src/gem/results/state.py:585](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L585)
 
 ##### `hero`
 
@@ -1022,7 +1069,7 @@ Signature: `def GameState.hero(self, hero: str) -> HeroState | None`
 
 Look up a hero snapshot by display name, NPC name, or bare suffix.
 
-Source: [src/gem/results/state.py:541](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L541)
+Source: [src/gem/results/state.py:597](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L597)
 
 ##### `player`
 
@@ -1030,7 +1077,7 @@ Signature: `def GameState.player(self, player_id: int) -> HeroState | None`
 
 Look up a hero snapshot by player slot (``0``-``9``).
 
-Source: [src/gem/results/state.py:558](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L558)
+Source: [src/gem/results/state.py:614](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L614)
 
 ## `gem.results.state.BuildingState`
 
@@ -1065,6 +1112,35 @@ Source: [src/gem/results/state.py:454](https://github.com/whanyu1212/gem-dota/bl
 | `age_ticks` | `int` | `-` |
 | `destroyed` | `bool \| None` | `-` |
 | `destroyed_tick` | `int \| None` | `-` |
+| `glyph_active` | `bool \| None` | `None` |
+| `glyph_applied_tick` | `int \| None` | `None` |
+| `backdoor_ability` | `str \| None` | `None` |
+| `backdoor_active` | `bool \| None` | `None` |
+| `backdoor_applied_tick` | `int \| None` | `None` |
+| `protection_observed_tick` | `int \| None` | `None` |
+
+## `gem.results.state.GlyphState`
+
+### `GlyphState`
+
+```python
+class GlyphState
+```
+
+Team glyph observations from chat events and GameRules.
+
+Source: [src/gem/results/state.py:516](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L516)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `team` | `int` | `-` |
+| `last_use_tick` | `int \| None` | `-` |
+| `charges` | `int \| None` | `-` |
+| `cooldown_end_s` | `float \| None` | `-` |
+| `active_end_s` | `float \| None` | `-` |
+| `observed_tick` | `int` | `-` |
 
 ## `gem.results.state.HeroState`
 

@@ -24,6 +24,8 @@ fn fort() -> BuildingHistory {
         handle: 42,
         kind: BuildingKind::Ancient,
         changes: vec![],
+        effects: vec![],
+        ability: vec![],
         destroyed_tick: None,
     }
 }
@@ -340,4 +342,264 @@ fn map_labels_require_recognized_names_and_tier_uses_the_observed_level() {
         let b = racks(name);
         assert_eq!((b.lane, b.barracks_type), (None, None));
     }
+}
+
+mod protection {
+    use super::*;
+    use crate::proto::{CdotaModifierBuffTableEntry as Buff, DotaModifierEntryType};
+    use crate::state::string_table::TableEntry;
+    const TOWER: u32 = 16385;
+
+    fn active(class: i32, serial: i32) -> Buff {
+        Buff {
+            parent: Some(TOWER),
+            index: Some(1),
+            serial_num: Some(serial),
+            modifier_class: Some(class),
+            duration: Some(7.0),
+            ..Default::default()
+        }
+    }
+
+    struct Fixture {
+        r: Replay,
+        c: EntityCollectors,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let mut r = replay();
+            let mut c = EntityCollectors::new([], 1).with_building_state();
+            c.on_schema(r.entity_manager.as_ref().unwrap().schema());
+            message(&mut r, &mut c, (2, 0, 1, 50));
+            let mut f = Self { r, c };
+            f.tables();
+            f
+        }
+        fn tables(&mut self) {
+            for (table, keys) in [
+                ("ActiveModifiers", &["0"][..]),
+                (
+                    "ModifierNames",
+                    &[
+                        "modifier_fountain_glyph",
+                        "modifier_backdoor_protection_active",
+                        "modifier_invulnerable",
+                    ][..],
+                ),
+            ] {
+                let mut bits = Bits::default();
+                for key in keys {
+                    bits.key(key);
+                    bits.put(0, 1);
+                }
+                self.r
+                    .string_tables
+                    .create(&CsvcMsgCreateStringTable {
+                        name: Some(table.into()),
+                        num_entries: Some(keys.len() as i32),
+                        string_data: Some(bits.bytes),
+                        ..Default::default()
+                    })
+                    .unwrap();
+            }
+        }
+        fn packet(&mut self, tick: u32, writes: &[(i64, Buff)]) {
+            self.r.tick = tick;
+            let tables = &self.r.string_tables;
+            if !writes.is_empty() {
+                let entries: Vec<_> = writes
+                    .iter()
+                    .map(|(index, b)| TableEntry {
+                        index: *index,
+                        key: "".into(),
+                        value: b.encode_to_vec(),
+                    })
+                    .collect();
+                self.c.on_string_table_update(
+                    tables.epoch(),
+                    tables.by_name("ActiveModifiers").unwrap(),
+                    &entries,
+                );
+            }
+            self.c.on_packet_end(&self.r);
+        }
+        fn at(&self, tick: u32) -> BuildingState {
+            self.c.building_tracker.as_ref().unwrap().histories[0]
+                .at_tick(tick)
+                .unwrap()
+        }
+    }
+
+    #[test]
+    fn only_live_writes_establish_coverage_and_replacements_close_the_previous_row() {
+        let mut f = Fixture::new();
+        f.packet(1, &[]);
+        // Same slot with a different serial cannot establish coverage.
+        f.packet(
+            2,
+            &[(
+                8,
+                Buff {
+                    parent: Some(TOWER + 16384),
+                    ..active(0, 3)
+                },
+            )],
+        );
+        f.packet(3, &[(9, active(2, 4))]);
+        f.packet(4, &[(8, active(0, 5)), (9, active(1, 6))]);
+        f.packet(5, &[(8, active(0, 5))]);
+        f.packet(
+            500,
+            &[(
+                8,
+                Buff {
+                    parent: Some(TOWER + 16384),
+                    ..active(0, 7)
+                },
+            )],
+        );
+        f.packet(
+            501,
+            &[(
+                9,
+                Buff {
+                    entry_type: Some(DotaModifierEntryType::Removed as i32),
+                    ..active(1, 8)
+                },
+            )],
+        );
+        assert_eq!(f.at(2).glyph_active, None);
+        assert_eq!(f.at(3).glyph_active, Some(false));
+        let both = f.at(499);
+        assert_eq!(
+            (both.glyph_applied_tick, both.backdoor_applied_tick),
+            (Some(4), Some(4))
+        );
+        assert_eq!(both.protection_observed_tick, Some(4));
+        assert_eq!(f.at(500).glyph_active, Some(false));
+        assert_eq!(f.at(500).backdoor_active, Some(true));
+        assert_eq!(f.at(501).backdoor_active, Some(false));
+    }
+
+    #[test]
+    fn ambiguous_writes_and_table_reset_cannot_claim_absence() {
+        let mut f = Fixture::new();
+        f.packet(0, &[(0, active(0, 0))]);
+        f.packet(1, &[(1, Buff::default())]);
+        f.packet(2, &[(1, active(99, 1))]);
+        f.packet(3, &[(1, active(2, 2))]);
+        f.r.string_tables.clear();
+        f.tables();
+        f.packet(4, &[]);
+        assert_eq!(f.at(0).protection_observed_tick, Some(0));
+        for t in [1, 2, 4] {
+            assert_eq!(f.at(t).backdoor_active, None);
+            assert_eq!(f.at(t).glyph_active, None);
+        }
+        assert_eq!(f.at(3).glyph_applied_tick, Some(0));
+    }
+
+    #[test]
+    fn regressing_writes_cannot_rewrite_history_or_leave_stale_membership() {
+        let mut f = Fixture::new();
+        f.packet(1, &[]);
+        f.packet(100, &[(0, active(0, 1))]);
+        f.packet(
+            90,
+            &[(
+                0,
+                Buff {
+                    entry_type: Some(DotaModifierEntryType::Removed as i32),
+                    ..active(0, 1)
+                },
+            )],
+        );
+        f.packet(101, &[]);
+        f.packet(102, &[(0, active(2, 2))]);
+        assert_eq!(f.at(99).glyph_active, None);
+        assert_eq!(f.at(100).glyph_active, Some(true));
+        assert_eq!(f.at(101).glyph_active, None);
+        assert_eq!(f.at(102).glyph_active, Some(false));
+    }
+
+    #[test]
+    fn regressing_displacement_cannot_revive_a_stale_parent() {
+        let mut f = Fixture::new();
+        f.packet(100, &[(0, active(0, 1))]);
+        f.r.tick = 90;
+        message(&mut f.r, &mut f.c, (2, 1, 2, 99));
+        f.packet(90, &[]);
+        f.packet(101, &[(0, active(0, 2))]);
+        assert_eq!(f.at(100).glyph_active, Some(true));
+        let history = &f.c.building_tracker.as_ref().unwrap().histories[0];
+        assert!(history.at_tick(101).is_none());
+    }
+
+    #[test]
+    fn reentry_requires_fresh_evidence_and_zero_closes_effects() {
+        let mut f = Fixture::new();
+        f.packet(1, &[(0, active(0, 1))]);
+        message(&mut f.r, &mut f.c, (1, 0, 0, 0));
+        f.packet(2, &[]);
+        message(&mut f.r, &mut f.c, (0, 0, 0, 45));
+        f.packet(3, &[]);
+        f.packet(4, &[(0, active(0, 1)), (0, active(1, 2))]);
+        message(&mut f.r, &mut f.c, (0, 0, 0, 0));
+        f.packet(5, &[]);
+        assert_eq!(f.at(3).glyph_active, None);
+        assert_eq!(f.at(4).glyph_active, Some(false));
+        assert_eq!(f.at(4).backdoor_applied_tick, Some(4));
+        assert_eq!(f.at(5).backdoor_active, Some(false));
+        assert_eq!(f.at(5).backdoor_applied_tick, None);
+    }
+}
+
+#[test]
+fn team_uses_are_causal_even_without_rules_or_recipients() {
+    use crate::proto::{CdotaUserMsgChatEvent, DotaChatMessage};
+    use crate::replay::{ChatEvent, ReplayMessage};
+    let mut c = EntityCollectors::new([], 1).with_building_state();
+    let mut r = replay();
+    c.on_schema(r.entity_manager.as_ref().unwrap().schema());
+    r.tick = 10;
+    c.on_packet_end(&r);
+    for (tick, team) in [(8, 3), (10, 9), (10, 2), (10, 2), (12, 3), (20, 2)] {
+        c.on_chat_event(&ChatEvent {
+            tick,
+            tick_start_raw_s: None,
+            message: ReplayMessage {
+                decoded: CdotaUserMsgChatEvent {
+                    r#type: Some(DotaChatMessage::ChatMessageGlyphUsed as i32),
+                    playerid_1: Some(team),
+                    ..Default::default()
+                },
+                payload: Vec::new(),
+            },
+        });
+    }
+    let h = c.finish_for_match(&r).glyph_history.unwrap();
+    assert!(h.at_tick(9).is_empty());
+    let radiant = GlyphState {
+        team: 2,
+        last_use_tick: Some(10),
+        observed_tick: 10,
+        charges: None,
+        cooldown_end_s: None,
+        active_end_s: None,
+    };
+    assert_eq!(h.at_tick(11), std::slice::from_ref(&radiant));
+    assert_eq!(
+        h.at_tick(12),
+        [
+            radiant.clone(),
+            GlyphState {
+                team: 3,
+                last_use_tick: Some(12),
+                observed_tick: 12,
+                ..radiant
+            }
+        ]
+    );
+    assert_eq!(h.at_tick(20)[0].last_use_tick, Some(20));
 }

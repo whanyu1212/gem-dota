@@ -23,7 +23,7 @@ def parse(path: str | Path, *, state: bool | StateConfig = False) -> ParsedMatch
 
 Parse a Dota 2 replay in Rust and assemble structured match data.
 
-Source: [src/gem/api.py:226](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L226)
+Source: [src/gem/api.py:227](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L227)
 
 ### `find_player`
 
@@ -33,7 +33,7 @@ def find_player(match: ParsedMatch, hero: str) -> ParsedPlayer | None
 
 Look up a player by hero name.
 
-Source: [src/gem/api.py:246](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L246)
+Source: [src/gem/api.py:247](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L247)
 
 ### `parse_to_json`
 
@@ -43,7 +43,7 @@ def parse_to_json(path: str | Path, *, analyze: bool = False, include_combat_log
 
 Parse a replay and return the result as JSON.
 
-Source: [src/gem/api.py:266](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L266)
+Source: [src/gem/api.py:267](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L267)
 
 ### `parse_to_dataframe`
 
@@ -53,7 +53,7 @@ def parse_to_dataframe(path: str | Path, *, include: Iterable[str] = (), tables:
 
 Parse a replay and return flat tabular projections as pandas DataFrames.
 
-Source: [src/gem/api.py:304](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L304)
+Source: [src/gem/api.py:305](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L305)
 
 ### `to_parquet`
 
@@ -63,7 +63,7 @@ def to_parquet(match: ParsedMatch, output_dir: str | Path, *, include: Iterable[
 
 Export DataFrame projections for a parsed match to parquet files.
 
-Source: [src/gem/api.py:353](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L353)
+Source: [src/gem/api.py:354](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L354)
 
 ### `parse_to_parquet`
 
@@ -73,4 +73,4 @@ def parse_to_parquet(path: str | Path, output_dir: str | Path, *, include: Itera
 
 Parse a replay and export DataFrame projections to parquet files.
 
-Source: [src/gem/api.py:399](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L399)
+Source: [src/gem/api.py:400](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/api.py#L400)

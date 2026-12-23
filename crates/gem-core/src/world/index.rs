@@ -5,8 +5,9 @@ use std::sync::Arc;
 
 use crate::collectors::{
     ActiveModifier, BuildingHistory, BuildingState, Cooldown, CourierHistory, CourierInventory,
-    CourierSnapshot, CourierStatus, HeroFacing, HeroInventory, HeroTimer, HeroVisibilityEvent,
-    InventoryHistory, PlayerSnapshot, Rune, Teleport, VisibilityState, WardEvent, WardType,
+    CourierSnapshot, CourierStatus, GlyphHistory, GlyphState, HeroFacing, HeroInventory, HeroTimer,
+    HeroVisibilityEvent, InventoryHistory, PlayerSnapshot, Rune, Teleport, VisibilityState,
+    WardEvent, WardType,
 };
 use crate::state::game_clock::{ClockError, GameClock, ParseTimestampError, parse_timestamp};
 
@@ -165,6 +166,7 @@ pub struct WorldState {
     pub runes: Vec<RuneState>,
     pub couriers: Vec<CourierState>,
     pub buildings: Vec<BuildingState>,
+    pub glyphs: Vec<GlyphState>,
 }
 
 #[derive(Debug, Clone)]
@@ -446,6 +448,7 @@ pub struct StateIndex {
     wards: Vec<WardRecord>,
     runes: Vec<RuneRecord>,
     buildings: Vec<BuildingHistory>,
+    glyphs: Option<GlyphHistory>,
     courier_histories: Option<Vec<CourierHistory>>,
     courier_frames: Vec<CourierFrame>,
     courier_entries: Vec<CourierSnapshot>,
@@ -563,10 +566,18 @@ impl StateIndex {
             wards,
             runes,
             buildings: Vec::new(),
+            glyphs: None,
             courier_histories: None,
             courier_frames,
             courier_entries,
         }
+    }
+
+    pub(crate) fn with_glyphs(mut self, glyphs: Option<GlyphHistory>) -> Self {
+        if self.config.layers.contains(StateLayers::BUILDINGS) {
+            self.glyphs = glyphs;
+        }
+        self
     }
 
     /// Move packet histories into an index with building tracking enabled.
@@ -697,6 +708,11 @@ impl StateIndex {
             wards,
             runes,
             couriers,
+            glyphs: self
+                .glyphs
+                .as_ref()
+                .map(|g| g.at_tick(tick))
+                .unwrap_or_default(),
             buildings: self
                 .buildings
                 .iter()

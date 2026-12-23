@@ -104,6 +104,18 @@ class TestWorldStateAPI:
         assert state.runes == ()
         assert state.couriers == ()
         assert state.buildings == ()
+        assert state.glyphs == ()
+        assert state.glyph(2) is None
+
+    def test_glyph_lookup_uses_team_number(self) -> None:
+        dire = gem.GlyphState(3, 12, 1, 400.0, 120.0, 12)
+        state = gem.GameState(
+            12, None, "--:--", frozenset({"buildings"}), (), (), (), (), glyphs=(dire,)
+        )
+        assert state.glyph(2) is None
+        assert state.glyph(3) is dire
+        with pytest.raises(FrozenInstanceError):
+            dire.charges = 0  # type: ignore[misc]
 
     def test_building_lookup_requires_a_unique_exact_name(self) -> None:
         state = gem.GameState(0, None, "--:--", frozenset({"buildings"}), (), (), (), ())
@@ -393,6 +405,21 @@ def test_world_state_matches_full_replay_timelines() -> None:
     assert match.game_clock is not None
     _check_courier_transfers(match)
     _check_buildings(match)
+    # Legacy glyph resets are observable later than the triggering tower death.
+    assert match.at(tick=1).glyph(2) is None
+    before = match.at(tick=36458).glyph(2)
+    after = match.at(tick=36488).glyph(2)
+    assert before and after
+    assert before.charges is before.active_end_s is None
+    assert before.last_use_tick == after.last_use_tick == 34264
+    assert before.cooldown_end_s == pytest.approx(1452.70007)
+    assert after.cooldown_end_s == pytest.approx(1226.86670)
+    assert after.observed_tick == 36488
+    # The recorded 7 s duration ends on the next observed packet here.
+    for tick, active in [(77665, False), (77666, True), (77876, True), (77877, False)]:
+        fort = match.at(tick=tick).building("dota_goodguys_fort")
+        assert fort and fort.glyph_active is active
+        assert fort.glyph_applied_tick == (77666 if active else None)
     assert match.at(300.0) == match.at("05:00")
 
     for ts in ("-00:30", "00:00", "05:00", "15:00", "25:00"):
@@ -623,6 +650,7 @@ def test_buildings_only_follow_ancient_and_postgame_recovery(short_replay_path: 
     assert not (opening.heroes or opening.wards or opening.runes or opening.couriers)
     assert len(opening.buildings) == len({b.name for b in opening.buildings}) == 40
     assert opening.building("npc_dota_lantern") is None
+    _check_protection(match)
     mid = opening.building("dota_goodguys_tower1_mid")
     assert mid and mid.position == (15150, 15152)
     for tick, hp, life in [(72239, 4500, 0), (72240, 0, 0), (72242, 0, 0), (72244, 0, 2)]:
@@ -635,3 +663,34 @@ def test_buildings_only_follow_ancient_and_postgame_recovery(short_replay_path: 
         rax = match.at(tick=tick).building("good_rax_melee_top")
         assert rax and (rax.kind, rax.barracks_type, rax.lane) == ("barracks", "melee", "top")
         assert (rax.health, rax.max_health) == (hp, 2200)
+
+
+def _check_protection(match: gem.ParsedMatch) -> None:
+    name = "dota_goodguys_tower2_bot"
+    for tick, start in [(24048, None), (24502, 24502), (49494, None), (50068, 50068)]:
+        b = match.at(tick=tick).building(name)
+        assert b and b.backdoor_ability == "backdoor_protection"
+        assert b.backdoor_active is (start is not None)
+        assert b.backdoor_applied_tick == start
+        assert b.protection_observed_tick == tick
+
+    before = match.at(tick=34421)
+    cast = match.at(tick=34422)
+    ready = before.glyph(2)
+    used = cast.glyph(2)
+    assert isinstance(used, gem.GlyphState)
+    assert ready and ready.charges == 1 and ready.last_use_tick is None
+    assert used.charges == 0 and used.last_use_tick == 34422
+    assert used.cooldown_end_s == ready.cooldown_end_s == pytest.approx(1444.03345)
+    assert used.active_end_s == pytest.approx(1166.76672)
+    assert cast.glyph(3) == before.glyph(3)
+    assert sum(b.glyph_active is True for b in cast.buildings) == 19
+    assert sum(b.backdoor_active is True for b in cast.buildings) == 30
+    assert all(b.glyph_active is False for b in match.at(tick=34632).buildings)
+    fort = cast.building("dota_goodguys_fort")
+    assert fort and fort.backdoor_ability == "backdoor_protection_in_base"
+    assert (fort.glyph_applied_tick, fort.backdoor_applied_tick) == (34422, 24502)
+    assert fort.protection_observed_tick == 34422 and fort.observed_tick < 34422
+    dead = match.at(tick=60144).building(name)
+    assert dead and dead.destroyed and dead.backdoor_active is False
+    assert dead.glyph_active is False
