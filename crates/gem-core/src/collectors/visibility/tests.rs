@@ -461,9 +461,11 @@ fn preserves_partial_resource_slots() {
     set(&mut pr, &[1, 0, 1], 0);
     set(&mut pr, &[0, 1, 0], 3);
     set(&mut pr, &[1, 1, 1], 4);
+    set(&mut pr, &[1, 1, 2], 3);
     players.observe_resource(&pr, EntityOp::CREATED_ENTERED);
     assert_eq!((players.resource_index(0), players.team_slot(0)), (0, 4));
     assert_eq!(players.resource_indices(), None);
+    assert_eq!(players.current_selection(1), None);
     assert_eq!(players.observed_team_slot(0, 3), None);
     for row in 2..=10 {
         set(&mut pr, &[0, row, 0], 3);
@@ -475,6 +477,7 @@ fn preserves_partial_resource_slots() {
         Some([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
     );
     assert_eq!(players.observed_team_slot(0, 3), Some(4));
+    assert_eq!(players.current_selection(0), Some(3));
     assert_eq!(players.observed_team_slot(0, 2), None);
 
     // Losing the last row does not move any earlier slots or hero handles.
@@ -483,6 +486,7 @@ fn preserves_partial_resource_slots() {
     set(&mut pr, &[0, 10, 0], 14);
     players.observe_resource(&pr, EntityOp::UPDATED);
     assert_eq!(players.observed_team_slot(9, 3), None);
+    assert_eq!(players.current_selection(0), None);
     assert_ne!(players.generation(), before);
     let gap = players.generation();
     set(&mut pr, &[0, 10, 0], 3);

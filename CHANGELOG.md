@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Inspect supported living summons, illusions, clones, projections, split units
+  and converted creeps with `match.at(tick=...).units` (HY-636). Enable
+  `state=True` or select the `units` layer. Each observation separates current
+  ownership, control and copied hero identity, and identifies the current life
+  even when an illusion reuses a handle.
+
 - Query tower, barracks, Ancient, fountain and outpost health, life state,
   position and team with `match.at(tick=...).buildings` (HY-636). Enable
   `state=True` or select the `buildings` layer. Destroyed buildings remain

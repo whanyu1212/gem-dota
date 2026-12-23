@@ -1305,6 +1305,8 @@ class ParsedMatch:
         Requires parsing with ``state=True`` or ``state=StateConfig(...)``.
         The heroes and couriers layers include packet-level inventory changes.
         Use ``inventory.observed_tick`` for their timing when available.
+        The units layer reports supported living summons, copies and converted
+        units separately from canonical heroes. A handle can span multiple lives.
         Hero ``active_modifiers`` reflect live table observations through the query
         tick, independently of the dense hero sample. Hero ``teleport`` reports the
         observed channel plan and a pause-aware nominal countdown when available.

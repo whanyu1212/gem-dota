@@ -211,6 +211,7 @@ from gem.results.state import (
     RuneState,
     StateConfig,
     Teleport,
+    UnitState,
     WardState,
 )
 from gem.state.game_clock import GameClock, GamePause, parse_timestamp
@@ -231,7 +232,7 @@ def parse(path: str | Path, *, state: bool | StateConfig = False) -> ParsedMatch
         path: Path to the ``.dem`` replay file.
         state: Opt-in point-in-time world-state reconstruction backing
             :meth:`ParsedMatch.at`. Pass ``True`` for the default layers
-            (``heroes``, ``wards``, ``runes``, ``couriers``, ``buildings``) or a
+            (``heroes``, ``wards``, ``runes``, ``couriers``, ``buildings``, ``units``) or a
             :class:`StateConfig` to pick specific layers. Defaults to
             ``False`` (zero extra memory or parse overhead).
 
@@ -455,6 +456,7 @@ __all__ = [
     "DEFAULT_STATE_LAYERS",
     "VALID_STATE_LAYERS",
     "GameState",
+    "UnitState",
     "BuildingState",
     "GlyphState",
     "HeroState",

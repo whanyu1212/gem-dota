@@ -20,9 +20,17 @@ impl StateLayers {
     pub const COURIERS: Self = Self(1 << 3);
     /// Map buildings, including observed destruction and outpost team changes.
     pub const BUILDINGS: Self = Self(1 << 4);
+    /// Living summons, hero copies and converted units.
+    pub const UNITS: Self = Self(1 << 5);
     /// Default layer set enabled by `state=True`.
-    pub const DEFAULT: Self =
-        Self(Self::HEROES.0 | Self::WARDS.0 | Self::RUNES.0 | Self::COURIERS.0 | Self::BUILDINGS.0);
+    pub const DEFAULT: Self = Self(
+        Self::HEROES.0
+            | Self::WARDS.0
+            | Self::RUNES.0
+            | Self::COURIERS.0
+            | Self::BUILDINGS.0
+            | Self::UNITS.0,
+    );
     /// Every layer currently implemented by the world-state index.
     pub const ALL: Self = Self::DEFAULT;
 
@@ -44,13 +52,14 @@ impl StateLayers {
         Self(self.0 | other.0)
     }
 
-    /// Parses one canonical layer name (`"heroes"`, `"wards"`, `"runes"`, `"couriers"`, `"buildings"`).
+    /// Parses one canonical layer name (`"heroes"`, `"wards"`, `"runes"`, `"couriers"`, `"buildings"`, `"units"`).
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
             "heroes" => Some(Self::HEROES),
             "wards" => Some(Self::WARDS),
             "runes" => Some(Self::RUNES),
+            "units" => Some(Self::UNITS),
             "buildings" => Some(Self::BUILDINGS),
             "couriers" => Some(Self::COURIERS),
             _ => None,
@@ -60,7 +69,7 @@ impl StateLayers {
     /// Returns canonical names for all enabled layers in deterministic order.
     #[must_use]
     pub fn names(self) -> Vec<&'static str> {
-        let mut out = Vec::with_capacity(5);
+        let mut out = Vec::with_capacity(6);
         if self.contains(Self::HEROES) {
             out.push("heroes");
         }
@@ -75,6 +84,9 @@ impl StateLayers {
         }
         if self.contains(Self::BUILDINGS) {
             out.push("buildings");
+        }
+        if self.contains(Self::UNITS) {
+            out.push("units");
         }
         out
     }
@@ -113,7 +125,7 @@ impl fmt::Display for StateConfigError {
             Self::EmptyLayers => f.write_str("state layers cannot be empty"),
             Self::UnknownLayer(name) => write!(
                 f,
-                "unknown state layer {name:?}; expected one of: heroes, wards, runes, couriers, buildings"
+                "unknown state layer {name:?}; expected one of: heroes, wards, runes, couriers, buildings, units"
             ),
         }
     }

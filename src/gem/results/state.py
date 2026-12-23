@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 #: Every world-state layer currently supported by :class:`StateConfig`.
 VALID_STATE_LAYERS: frozenset[str] = frozenset(
-    {"heroes", "wards", "runes", "couriers", "buildings"}
+    {"heroes", "wards", "runes", "couriers", "buildings", "units"}
 )
 
 #: Default layer set enabled when passing ``state=True`` to :func:`gem.parse`.
@@ -35,7 +35,7 @@ class StateConfig:
 
     Attributes:
         layers: Non-empty set of world-state layers to index. Valid names are
-            ``"heroes"``, ``"wards"``, ``"runes"``, ``"couriers"``, and ``"buildings"``.
+            ``"heroes"``, ``"wards"``, ``"runes"``, ``"couriers"``, ``"buildings"``, and ``"units"``.
     """
 
     layers: frozenset[str] = DEFAULT_STATE_LAYERS
@@ -451,6 +451,69 @@ class CourierState:
 
 
 @dataclass(frozen=True, slots=True)
+class UnitState:
+    """One supported unit observed alive at the query tick.
+
+    Attributes:
+        handle: Full entity handle including its serial. A handle can be reused
+            for another life. Pair it with ``life_start_tick`` within a match.
+        class_name: Network class, also available when no unit name is sent.
+        kind: Summon, illusion, clone, projection, split unit or converted creep.
+            A dominated summon retains its original kind.
+        unit_name: Replay UnitNames label when available (absent on 7.41).
+        first_seen_tick: First observation of the entity, possibly before conversion.
+        life_start_tick: First observed living tick of this life, not a predicted spawn.
+        summoned_flag: Raw summoned flag when present.
+        clone_flag: Raw clone flag when present.
+        illusion_flag: Raw illusion flag, often absent even on confirmed illusions.
+        team: Current team, 2 for Radiant or 3 for Dire.
+        owner_handle: Direct network owner, which may be a controller or hero.
+        owner_player_id: Player resolved from the current owner, if unambiguous.
+        owner_npc_handle: Optional separate NPC owner field.
+        player_owner_id: Raw player owner field. Can survive a transfer unchanged.
+        player_id: Raw hero player field. A reused copy can retain a previous ID.
+        control_mask: Player control bits, including zero and shared control.
+        dominated: Whether a live dominated marker was observed.
+        infested: Whether a live Life Stealer creep control marker was observed.
+        replicated_hero_handle: Reported model source, independent of ownership.
+        illusion_label: Nonempty label on the current illusion modifier, if sent.
+        illusion_caster_handle: Raw modifier caster, which may itself be a copy.
+        hp: Observed health, without clamping to maximum health.
+        max_hp: Observed maximum health.
+        status_tick: Latest change to the unit's non-position fields.
+        position: Latest observed world coordinates in this visible interval.
+        position_tick: Tick of the latest position change, when available.
+    """
+
+    handle: int
+    class_name: str
+    kind: Literal["summon", "illusion", "clone", "projection", "split", "converted"]
+    unit_name: str | None
+    first_seen_tick: int
+    life_start_tick: int
+    summoned_flag: bool | None
+    clone_flag: bool | None
+    illusion_flag: bool | None
+    team: int
+    owner_handle: int | None
+    owner_player_id: int | None
+    owner_npc_handle: int | None
+    player_owner_id: int | None
+    player_id: int | None
+    control_mask: int | None
+    dominated: bool
+    infested: bool
+    replicated_hero_handle: int | None
+    illusion_label: str | None
+    illusion_caster_handle: int | None
+    hp: int | None
+    max_hp: int | None
+    status_tick: int
+    position: tuple[float, float] | None
+    position_tick: int | None
+
+
+@dataclass(frozen=True, slots=True)
 class BuildingState:
     """One observed map building, including its terminal state after destruction.
 
@@ -557,6 +620,8 @@ class GameState:
         couriers: Courier entities present at ``tick``.
         buildings: Observed map buildings in first-seen order, including destroyed
             buildings. Empty before observation or when the layer is disabled.
+        units: Supported living summons, copies and converted units in first-tracked
+            order. Empty with the units layer disabled.
         glyphs: Observed team glyph records in team order with the buildings layer.
     """
 
@@ -570,6 +635,7 @@ class GameState:
     couriers: tuple[CourierState, ...]
     buildings: tuple[BuildingState, ...] = ()
     glyphs: tuple[GlyphState, ...] = ()
+    units: tuple[UnitState, ...] = ()
 
     def glyph(self, team: int) -> GlyphState | None:
         """Look up the latest glyph evidence for a team.
@@ -696,6 +762,7 @@ def _materialize_game_state(raw: tuple[Any, ...]) -> GameState:
         raw_couriers,
         raw_buildings,
         raw_glyphs,
+        raw_units,
     ) = raw
 
     heroes = tuple(
@@ -772,6 +839,10 @@ def _materialize_game_state(raw: tuple[Any, ...]) -> GameState:
             for identity, status, protection in raw_buildings
         ),
         glyphs=tuple(GlyphState(*row) for row in raw_glyphs),
+        units=tuple(
+            UnitState(*identity, *ownership, *copy, *vitals)
+            for identity, ownership, copy, vitals in raw_units
+        ),
     )
 
 

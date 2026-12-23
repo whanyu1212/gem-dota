@@ -6,8 +6,8 @@ use std::sync::Arc;
 use crate::collectors::{
     ActiveModifier, BuildingHistory, BuildingState, Cooldown, CourierHistory, CourierInventory,
     CourierSnapshot, CourierStatus, GlyphHistory, GlyphState, HeroFacing, HeroInventory, HeroTimer,
-    HeroVisibilityEvent, InventoryHistory, PlayerSnapshot, Rune, Teleport, VisibilityState,
-    WardEvent, WardType,
+    HeroVisibilityEvent, InventoryHistory, PlayerSnapshot, Rune, Teleport, UnitHistory, UnitState,
+    VisibilityState, WardEvent, WardType,
 };
 use crate::state::game_clock::{ClockError, GameClock, ParseTimestampError, parse_timestamp};
 
@@ -165,6 +165,7 @@ pub struct WorldState {
     pub wards: Vec<WardState>,
     pub runes: Vec<RuneState>,
     pub couriers: Vec<CourierState>,
+    pub units: Vec<UnitState>,
     pub buildings: Vec<BuildingState>,
     pub glyphs: Vec<GlyphState>,
 }
@@ -447,6 +448,7 @@ pub struct StateIndex {
     heroes: Vec<HeroTimeline>,
     wards: Vec<WardRecord>,
     runes: Vec<RuneRecord>,
+    units: Vec<UnitHistory>,
     buildings: Vec<BuildingHistory>,
     glyphs: Option<GlyphHistory>,
     courier_histories: Option<Vec<CourierHistory>>,
@@ -455,6 +457,15 @@ pub struct StateIndex {
 }
 
 impl StateIndex {
+    /// Attach sparse unit lives when the units layer was selected.
+    #[must_use]
+    pub fn with_units(mut self, histories: Option<Vec<UnitHistory>>) -> Self {
+        if self.config.layers.contains(StateLayers::UNITS) {
+            self.units = histories.unwrap_or_default();
+        }
+        self
+    }
+
     /// Builds a [`StateIndex`] from collected replay timelines for the layers enabled in `config`.
     ///
     /// Both dense and minute player snapshots are merged in tick order so minute
@@ -565,6 +576,7 @@ impl StateIndex {
             heroes,
             wards,
             runes,
+            units: Vec::new(),
             buildings: Vec::new(),
             glyphs: None,
             courier_histories: None,
@@ -713,6 +725,7 @@ impl StateIndex {
                 .as_ref()
                 .map(|g| g.at_tick(tick))
                 .unwrap_or_default(),
+            units: self.units.iter().filter_map(|u| u.at_tick(tick)).collect(),
             buildings: self
                 .buildings
                 .iter()
