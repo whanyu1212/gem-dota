@@ -36,9 +36,13 @@ class StateConfig:
     Attributes:
         layers: Non-empty set of world-state layers to index. Valid names are
             ``"heroes"``, ``"wards"``, ``"runes"``, ``"couriers"``, ``"buildings"``, and ``"units"``.
+        movement_hz: Optional integer from 5 through 30. Sample living heroes
+            and couriers in the selected layers at packet end. Defaults to None.
+            The recording limits the effective rate. Try 15 for current replays.
     """
 
     layers: frozenset[str] = DEFAULT_STATE_LAYERS
+    movement_hz: int | None = None
 
     def __post_init__(self) -> None:
         normalized = frozenset(self.layers)
@@ -50,17 +54,24 @@ class StateConfig:
             valid = ", ".join(sorted(VALID_STATE_LAYERS))
             raise ValueError(f"Unknown state layer(s): {', '.join(unknown)}; expected: {valid}")
 
+        if self.movement_hz is not None:
+            if type(self.movement_hz) is not int or not 5 <= self.movement_hz <= 30:
+                raise ValueError("movement_hz must be an integer from 5 to 30")
+            if normalized.isdisjoint({"heroes", "couriers"}):
+                raise ValueError("movement_hz requires the heroes or couriers layer")
+
     @classmethod
     def default(cls) -> StateConfig:
         """Return the default configuration with all supported layers enabled."""
         return cls()
 
     @classmethod
-    def from_layers(cls, *layers: str) -> StateConfig:
+    def from_layers(cls, *layers: str, movement_hz: int | None = None) -> StateConfig:
         """Build a :class:`StateConfig` from explicit layer names.
 
         Args:
             *layers: One or more layer names from :data:`VALID_STATE_LAYERS`.
+            movement_hz: Optional movement rate for heroes or couriers.
 
         Returns:
             A validated :class:`StateConfig`.
@@ -68,7 +79,7 @@ class StateConfig:
         Raises:
             ValueError: If no layers are given or any layer name is unknown.
         """
-        return cls(layers=frozenset(layers))
+        return cls(layers=frozenset(layers), movement_hz=movement_hz)
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +164,29 @@ class Cooldown:
     length_s: float | None
     observed_tick: int
     age_ticks: int
+
+
+@dataclass(frozen=True, slots=True)
+class Movement:
+    """Latest selected packet-end XY for one active, living entity.
+
+    Sampling uses replay ticks, including pauses. It never interpolates.
+    A sample can repeat unchanged coordinates. The first valid position
+    after a gap, new binding or respawn starts a fresh history.
+
+    Attributes:
+        handle: Full entity handle including the serial.
+        position: World (x, y) at the selected packet.
+        sample_tick: Actual packet tick selected at or before the query.
+        sample_age_ticks: Query tick minus sample_tick.
+        position_tick: Latest observed XY change or new binding as of that sample.
+    """
+
+    handle: int
+    position: tuple[float, float]
+    sample_tick: int
+    sample_age_ticks: int
+    position_tick: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -307,6 +341,8 @@ class HeroState:
             duplicates. None means unknown and an empty tuple means observed empty.
         teleport: Observed TP plan, or None when absent, ambiguous or unknown.
             Check active_modifiers to distinguish missing observations.
+        movement: Independent packet-end position if enabled and available.
+            Uses packet-level life state, which can differ from ``alive``.
         facing: Observed yaw, or None without a canonical rotation.
         respawn: Respawn timer using packet-level life state, or None if absent.
         buyback_cooldown: Timer from the player's team row, or None if unresolved.
@@ -344,6 +380,7 @@ class HeroState:
     buyback_cooldown: HeroTimer | None = None
     active_modifiers: tuple[ActiveModifier, ...] | None = None
     teleport: Teleport | None = None
+    movement: Movement | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -426,6 +463,7 @@ class CourierState:
         life_state: Raw ``m_lifeState``, distinct from the sampled action ``state``.
         status_tick: Last packet tick when owner, HP, max HP or life state changed.
         status_age_ticks: Ticks since that observation.
+        movement: Independent packet-end position if enabled and available.
         inventory: Carried items, or ``None`` if no slots could be read.
     """
 
@@ -443,6 +481,7 @@ class CourierState:
     status_tick: int | None = None
     status_age_ticks: int | None = None
     inventory: CourierInventory | None = None
+    movement: Movement | None = None
 
     @property
     def alive(self) -> bool | None:
@@ -710,8 +749,17 @@ def _materialize_inventory(raw: Any, tick: int) -> HeroInventory | None:
     )
 
 
+def _materialize_movement(
+    raw: tuple[int, tuple[float, float], int, int] | None, tick: int
+) -> Movement | None:
+    if raw is None:
+        return None
+    handle, position, sample, changed = raw
+    return Movement(handle, position, sample, tick - sample, changed)
+
+
 def _materialize_courier(raw: Any, tick: int) -> CourierState:
-    team, state, flying, position, sample_tick, sample_age, handle, status, cargo = raw
+    team, state, flying, position, sample_tick, sample_age, handle, status, cargo, movement = raw
     observed, owner, hp, max_hp, life = status or (None,) * 5
     inventory = None
     if cargo is not None:
@@ -734,6 +782,7 @@ def _materialize_courier(raw: Any, tick: int) -> CourierState:
         status_tick=observed,
         status_age_ticks=None if observed is None else tick - observed,
         inventory=inventory,
+        movement=_materialize_movement(movement, tick),
     )
 
 
@@ -800,6 +849,7 @@ def _materialize_game_state(raw: tuple[Any, ...]) -> GameState:
             buyback_cooldown=_materialize_timer(h[27], tick),
             active_modifiers=_materialize_modifiers(h[28]),
             teleport=Teleport(*h[29]) if h[29] is not None else None,
+            movement=_materialize_movement(h[30], tick),
         )
         for h in raw_heroes
     )

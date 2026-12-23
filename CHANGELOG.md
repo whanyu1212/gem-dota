@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Sample living heroes and couriers at packet end with
+  `gem.StateConfig(movement_hz=15)` (HY-636). Select 5–30 Hz up to the
+  recorded packet rate. The optional `movement` field on `match.at()` rows
+  reports XY, the full entity handle, sample age and last position change.
+  Existing positions and default sampling remain unchanged.
+
 - Inspect supported living summons, illusions, clones, projections, split units
   and converted creeps with `match.at(tick=...).units` (HY-636). Enable
   `state=True` or select the `units` layer. Each observation separates current

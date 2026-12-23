@@ -1303,6 +1303,9 @@ class ParsedMatch:
         """Reconstruct causal world state at a timestamp, game time, or replay tick.
 
         Requires parsing with ``state=True`` or ``state=StateConfig(...)``.
+        Set ``StateConfig(movement_hz=15)`` to access ``movement`` on existing hero
+        and courier rows. It has its own sample tick and remains None before a
+        valid living observation or while dead, inactive or unbound.
         The heroes and couriers layers include packet-level inventory changes.
         Use ``inventory.observed_tick`` for their timing when available.
         The units layer reports supported living summons, copies and converted

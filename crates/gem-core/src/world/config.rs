@@ -116,12 +116,16 @@ impl BitOrAssign for StateLayers {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StateConfigError {
     EmptyLayers,
+    InvalidMovementRate,
+    MissingMovementLayer,
     UnknownLayer(String),
 }
 
 impl fmt::Display for StateConfigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::InvalidMovementRate => f.write_str("movement_hz must be an integer from 5 to 30"),
+            Self::MissingMovementLayer => f.write_str("movement_hz requires heroes or couriers"),
             Self::EmptyLayers => f.write_str("state layers cannot be empty"),
             Self::UnknownLayer(name) => write!(
                 f,
@@ -137,12 +141,14 @@ impl std::error::Error for StateConfigError {}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StateConfig {
     pub layers: StateLayers,
+    movement_hz: Option<u8>,
 }
 
 impl Default for StateConfig {
     fn default() -> Self {
         Self {
             layers: StateLayers::DEFAULT,
+            movement_hz: None,
         }
     }
 }
@@ -162,7 +168,33 @@ impl StateConfig {
         if layers.is_empty() {
             return Err(StateConfigError::EmptyLayers);
         }
-        Ok(Self { layers })
+        Ok(Self {
+            layers,
+            movement_hz: None,
+        })
+    }
+
+    /// Add causal position samples to the enabled mobile layers.
+    ///
+    /// # Errors
+    /// Requires heroes or couriers and an integer rate of 5 through 30 Hz.
+    pub fn with_movement(mut self, hz: u8) -> Result<Self, StateConfigError> {
+        if !(5..=30).contains(&hz) {
+            return Err(StateConfigError::InvalidMovementRate);
+        }
+        if !self.layers.contains(StateLayers::HEROES)
+            && !self.layers.contains(StateLayers::COURIERS)
+        {
+            return Err(StateConfigError::MissingMovementLayer);
+        }
+        self.movement_hz = Some(hz);
+        Ok(self)
+    }
+
+    /// Requested movement rate, independent of the ordinary snapshot cadence.
+    #[must_use]
+    pub const fn movement_hz(self) -> Option<u8> {
+        self.movement_hz
     }
 
     /// Parses and validates layer names into a [`StateConfig`].

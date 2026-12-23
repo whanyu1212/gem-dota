@@ -369,6 +369,19 @@ impl CanonicalHeroes {
         })
     }
 
+    /// Require a unique live claim even when an old controller binding is retained.
+    pub(in crate::collectors) fn movement_handles(
+        &self,
+        manager: &EntityManager,
+    ) -> [Option<u32>; PLAYERS] {
+        let mut claims = self.unit_claims(manager);
+        let pairs: [_; PLAYERS] = std::array::from_fn(|_| claims.next().unwrap_or_default());
+        std::array::from_fn(|p| {
+            let handle = pairs[p].0.or(pairs[p].1)?;
+            (unique_claim(pairs.iter().copied(), handle) == Some(p)).then_some(handle)
+        })
+    }
+
     pub(in crate::collectors) fn is_assigned(&self, manager: &EntityManager, handle: u32) -> bool {
         self.unit_claims(manager)
             .any(|(a, b)| a == Some(handle) || b == Some(handle))

@@ -57,6 +57,14 @@ fn yaw(value: &FieldValue) -> Option<u32> {
 }
 
 impl StatusHistory {
+    pub(in crate::collectors) fn current_hero<'a>(
+        &self,
+        manager: &'a crate::state::entities::EntityManager,
+    ) -> Option<(&'a Entity, &Arc<str>)> {
+        let source = self.sources.last()?.1.as_ref()?;
+        Some((source.hero.resolve(manager)?, &source.name))
+    }
+
     pub(super) fn bind(
         &mut self,
         state: EntityReplayState<'_>,

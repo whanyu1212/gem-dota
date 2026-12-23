@@ -17,6 +17,46 @@ See also: [Full Match Data](../guides/04_match_data.md), [Time Series and DataFr
 | `HeroVisibilityEvent` / `EntityVisibilityEvent` | Authoritative per-team visibility transitions for player heroes and networked NPC entities |
 | `VisionModifierEvent` / `VisionModifierPairingIssue` | *(Experimental)* Evidence-preserving reveal modifier lifecycles and pairing diagnostics |
 
+## Hero and courier movement
+
+Pass `movement_hz` to sample living heroes and couriers at packet end.
+The ordinary `position` stays paired with the rest of the hero or courier
+snapshot. Use `movement.position` for a finer track.
+
+```python
+import gem
+
+config = gem.StateConfig.from_layers(
+    "heroes", "couriers", movement_hz=15
+)
+match = gem.parse("9097870389.dem", state=config)
+for tick in (51537, 51538):
+    hero = match.at(tick=tick).player(1)
+    if hero and hero.movement:
+        point = hero.movement
+        print(point.sample_tick, point.position)
+```
+
+Death Prophet moves from (12069.78125, 20804.65625) at tick 51536 to
+(10883.9375, 20843.5) at 51538. The query at 51537 still returns the
+earlier point. The ordinary hero sample remains at tick 51530.
+
+Choose an integer from 5 through 30 Hz. On the eight 7.41 and 7.42 fixtures,
+15 Hz captures every recorded packet position. Higher settings can only
+help when the replay supplies more frequent packets. Lower settings can
+miss a turn or show a blink one packet later.
+
+Gem selects the first entity packet in each sampling interval measured
+from replay tick zero. It never interpolates. `sample_age_ticks` counts
+replay ticks, including pauses. `position_tick` records the last observed
+change as of the sample, so it can be much older for a stationary unit.
+
+Movement is available on existing rows only. It is `None` when disabled
+(including plain `state=True`), dead, inactive or missing a reliable binding
+or position. The first living position after a gap or respawn is sampled
+immediately. Packet-level life can change before the ordinary hero
+snapshot catches up. The units layer keeps its own position history.
+
 ## Building health at a tick
 
 Radiant’s mid Tier 1 tower fell at tick 36458 in match 8974053011. Both
@@ -998,7 +1038,7 @@ Signature: `def ParsedMatch.duration_seconds(self) -> float`
 
 Game duration in seconds, derived from ``game_start_tick`` and ``game_end_tick``.
 
-Source: [src/gem/results/models.py:1340](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1340)
+Source: [src/gem/results/models.py:1343](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1343)
 
 ##### `duration_minutes`
 
@@ -1006,7 +1046,7 @@ Signature: `def ParsedMatch.duration_minutes(self) -> float`
 
 Game duration in minutes, derived from ``game_start_tick`` and ``game_end_tick``.
 
-Source: [src/gem/results/models.py:1346](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1346)
+Source: [src/gem/results/models.py:1349](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1349)
 
 #### Methods
 
@@ -1035,6 +1075,7 @@ Source: [src/gem/results/state.py:30](https://github.com/whanyu1212/gem-dota/blo
 | Name | Type | Default |
 |---|---|---|
 | `layers` | `frozenset[str]` | `DEFAULT_STATE_LAYERS` |
+| `movement_hz` | `int \| None` | `None` |
 
 #### Methods
 
@@ -1044,15 +1085,15 @@ Signature: `def StateConfig.default(cls) -> StateConfig`
 
 Return the default configuration with all supported layers enabled.
 
-Source: [src/gem/results/state.py:54](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L54)
+Source: [src/gem/results/state.py:64](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L64)
 
 ##### `from_layers`
 
-Signature: `def StateConfig.from_layers(cls, *layers: str) -> StateConfig`
+Signature: `def StateConfig.from_layers(cls, *layers: str, movement_hz: int | None = None) -> StateConfig`
 
 Build a :class:`StateConfig` from explicit layer names.
 
-Source: [src/gem/results/state.py:59](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L59)
+Source: [src/gem/results/state.py:69](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L69)
 
 ## `gem.results.state.GameState`
 
@@ -1064,7 +1105,7 @@ class GameState
 
 Immutable point-in-time match snapshot returned by :meth:`gem.ParsedMatch.at`.
 
-Source: [src/gem/results/state.py:605](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L605)
+Source: [src/gem/results/state.py:644](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L644)
 
 #### Dataclass fields
 
@@ -1090,7 +1131,7 @@ Signature: `def GameState.glyph(self, team: int) -> GlyphState | None`
 
 Look up the latest glyph evidence for a team.
 
-Source: [src/gem/results/state.py:640](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L640)
+Source: [src/gem/results/state.py:679](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L679)
 
 ##### `building`
 
@@ -1098,7 +1139,7 @@ Signature: `def GameState.building(self, name: str) -> BuildingState | None`
 
 Look up a building by its exact map entity name.
 
-Source: [src/gem/results/state.py:651](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L651)
+Source: [src/gem/results/state.py:690](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L690)
 
 ##### `hero`
 
@@ -1106,7 +1147,7 @@ Signature: `def GameState.hero(self, hero: str) -> HeroState | None`
 
 Look up a hero snapshot by display name, NPC name, or bare suffix.
 
-Source: [src/gem/results/state.py:663](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L663)
+Source: [src/gem/results/state.py:702](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L702)
 
 ##### `player`
 
@@ -1114,7 +1155,7 @@ Signature: `def GameState.player(self, player_id: int) -> HeroState | None`
 
 Look up a hero snapshot by player slot (``0``-``9``).
 
-Source: [src/gem/results/state.py:680](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L680)
+Source: [src/gem/results/state.py:719](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L719)
 
 ## `gem.results.state.UnitState`
 
@@ -1126,7 +1167,7 @@ class UnitState
 
 One supported unit observed alive at the query tick.
 
-Source: [src/gem/results/state.py:454](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L454)
+Source: [src/gem/results/state.py:493](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L493)
 
 #### Dataclass fields
 
@@ -1169,7 +1210,7 @@ class BuildingState
 
 One observed map building, including its terminal state after destruction.
 
-Source: [src/gem/results/state.py:517](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L517)
+Source: [src/gem/results/state.py:556](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L556)
 
 #### Dataclass fields
 
@@ -1209,7 +1250,7 @@ class GlyphState
 
 Team glyph observations from chat events and GameRules.
 
-Source: [src/gem/results/state.py:579](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L579)
+Source: [src/gem/results/state.py:618](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L618)
 
 #### Dataclass fields
 
@@ -1232,7 +1273,7 @@ class HeroState
 
 Causal snapshot of one canonical player hero at a queried tick.
 
-Source: [src/gem/results/state.py:277](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L277)
+Source: [src/gem/results/state.py:311](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L311)
 
 #### Dataclass fields
 
@@ -1268,6 +1309,7 @@ Source: [src/gem/results/state.py:277](https://github.com/whanyu1212/gem-dota/bl
 | `buyback_cooldown` | `HeroTimer \| None` | `None` |
 | `active_modifiers` | `tuple[ActiveModifier, ...] \| None` | `None` |
 | `teleport` | `Teleport \| None` | `None` |
+| `movement` | `Movement \| None` | `None` |
 
 ## `gem.results.state.ActiveModifier`
 
@@ -1279,7 +1321,7 @@ class ActiveModifier
 
 One instance reported on a canonical hero by the ActiveModifiers table.
 
-Source: [src/gem/results/state.py:195](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L195)
+Source: [src/gem/results/state.py:229](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L229)
 
 #### Dataclass fields
 
@@ -1312,7 +1354,7 @@ class Teleport
 
 One observed ``modifier_teleporting`` on a canonical hero.
 
-Source: [src/gem/results/state.py:236](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L236)
+Source: [src/gem/results/state.py:270](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L270)
 
 #### Dataclass fields
 
@@ -1343,7 +1385,7 @@ class HeroFacing
 
 Last packet observation of hero yaw.
 
-Source: [src/gem/results/state.py:159](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L159)
+Source: [src/gem/results/state.py:193](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L193)
 
 #### Dataclass fields
 
@@ -1352,6 +1394,28 @@ Source: [src/gem/results/state.py:159](https://github.com/whanyu1212/gem-dota/bl
 | `yaw_degrees` | `float` | `-` |
 | `observed_tick` | `int` | `-` |
 | `age_ticks` | `int` | `-` |
+
+## `gem.results.state.Movement`
+
+### `Movement`
+
+```python
+class Movement
+```
+
+Latest selected packet-end XY for one active, living entity.
+
+Source: [src/gem/results/state.py:170](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L170)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `handle` | `int` | `-` |
+| `position` | `tuple[float, float]` | `-` |
+| `sample_tick` | `int` | `-` |
+| `sample_age_ticks` | `int` | `-` |
+| `position_tick` | `int` | `-` |
 
 ## `gem.results.state.HeroTimer`
 
@@ -1363,7 +1427,7 @@ class HeroTimer
 
 Observed hero timer and its derived countdown at the query tick.
 
-Source: [src/gem/results/state.py:174](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L174)
+Source: [src/gem/results/state.py:208](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L208)
 
 #### Dataclass fields
 
@@ -1384,7 +1448,7 @@ class Cooldown
 
 Last packet observation of a learned ability or occupied item slot.
 
-Source: [src/gem/results/state.py:131](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L131)
+Source: [src/gem/results/state.py:142](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L142)
 
 #### Dataclass fields
 
@@ -1409,7 +1473,7 @@ class HeroInventory
 
 Last observed inventory change at or before the query tick.
 
-Source: [src/gem/results/state.py:110](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L110)
+Source: [src/gem/results/state.py:121](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L121)
 
 #### Dataclass fields
 
@@ -1430,7 +1494,7 @@ class InventoryItem
 
 An occupied hero slot at a replay packet boundary.
 
-Source: [src/gem/results/state.py:75](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L75)
+Source: [src/gem/results/state.py:86](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L86)
 
 #### Dataclass fields
 
@@ -1450,7 +1514,7 @@ Signature: `def InventoryItem.location(self) -> Literal['main', 'backpack', 'sta
 
 Return the inventory area for this slot.
 
-Source: [src/gem/results/state.py:94](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L94)
+Source: [src/gem/results/state.py:105](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L105)
 
 ## `gem.results.state.WardState`
 
@@ -1462,7 +1526,7 @@ class WardState
 
 Causal snapshot of one active ward at a queried tick.
 
-Source: [src/gem/results/state.py:350](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L350)
+Source: [src/gem/results/state.py:387](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L387)
 
 #### Dataclass fields
 
@@ -1486,7 +1550,7 @@ class RuneState
 
 Snapshot of one active map rune at a queried tick (half-open lifetime).
 
-Source: [src/gem/results/state.py:369](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L369)
+Source: [src/gem/results/state.py:406](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L406)
 
 #### Dataclass fields
 
@@ -1507,7 +1571,7 @@ class CourierState
 
 One courier entity as of the query tick.
 
-Source: [src/gem/results/state.py:415](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L415)
+Source: [src/gem/results/state.py:452](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L452)
 
 #### Dataclass fields
 
@@ -1527,6 +1591,7 @@ Source: [src/gem/results/state.py:415](https://github.com/whanyu1212/gem-dota/bl
 | `status_tick` | `int \| None` | `None` |
 | `status_age_ticks` | `int \| None` | `None` |
 | `inventory` | `CourierInventory \| None` | `None` |
+| `movement` | `Movement \| None` | `None` |
 
 #### Properties
 
@@ -1536,7 +1601,7 @@ Signature: `def CourierState.alive(self) -> bool | None`
 
 Derive aliveness from life state alone, preserving unknown readings.
 
-Source: [src/gem/results/state.py:448](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L448)
+Source: [src/gem/results/state.py:487](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L487)
 
 ## `gem.results.state.CourierInventory`
 
@@ -1548,7 +1613,7 @@ class CourierInventory
 
 Packet-end contents of raw courier slots 0–24 on patches 7.41 and 7.42.
 
-Source: [src/gem/results/state.py:398](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L398)
+Source: [src/gem/results/state.py:435](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L435)
 
 #### Dataclass fields
 
@@ -1569,7 +1634,7 @@ class CourierItem
 
 One occupied raw courier slot, without hero inventory area labels.
 
-Source: [src/gem/results/state.py:379](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L379)
+Source: [src/gem/results/state.py:416](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L416)
 
 #### Dataclass fields
 

@@ -106,6 +106,7 @@ pub struct EntityManager {
     fields: FieldReader,
     class_info_ready: bool,
     full_packet_seen: bool,
+    packet_sequence: u64,
     class_id_size: u32,
     game_build: i32,
 }
@@ -123,6 +124,7 @@ impl EntityManager {
             fields: FieldReader::new(),
             class_info_ready: false,
             full_packet_seen: false,
+            packet_sequence: 0,
             class_id_size: 0,
             game_build: 0,
         }
@@ -163,6 +165,7 @@ impl EntityManager {
             + 1;
         self.class_id_size = width;
         self.slot_epoch = self.slot_epoch.wrapping_add(1);
+        self.packet_sequence = 0;
         self.slots.clear();
         self.slots.resize_with(SLOT_COUNT, || None);
         let build = game_build_from_game_dir(msg.game_dir());
@@ -308,7 +311,13 @@ impl EntityManager {
                 .expect("the applied operation retained its slot");
             notify(self, entity, op, displaced)?;
         }
+        self.packet_sequence += 1;
         Ok(())
+    }
+
+    /// Counts applied entity packets, including empty deltas but excluding redundant full frames.
+    pub(crate) fn packet_sequence(&self) -> u64 {
+        self.packet_sequence
     }
 
     fn create(

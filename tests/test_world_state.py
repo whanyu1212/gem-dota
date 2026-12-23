@@ -77,6 +77,7 @@ class TestWorldStateAPI:
 
         for hero in state.heroes:
             assert isinstance(hero, HeroState)
+            assert hero.movement is None
             assert hero.sample_tick <= state.tick
             assert hero.sample_age_ticks == state.tick - hero.sample_tick
             assert hero.alive == (hero.life_state == 0)
@@ -91,6 +92,7 @@ class TestWorldStateAPI:
 
         for courier in state.couriers:
             assert isinstance(courier, CourierState)
+            assert courier.movement is None
             assert courier.sample_tick <= state.tick
 
     def test_layer_subsetting_omits_disabled_layers(self) -> None:
@@ -600,12 +602,12 @@ def test_courier_unknown_readings_are_distinct_from_zero() -> None:
     from gem.results.state import _materialize_courier
 
     sample = (2, 4, False, None, 10, 15, 16389)
-    unknown = _materialize_courier((*sample, None, None), 25)
+    unknown = _materialize_courier((*sample, None, None, None), 25)
     assert unknown.status_tick is unknown.status_age_ticks is None
     assert unknown.hp is unknown.alive is unknown.inventory is None
     cargo = (18, [(6, 42, None, 0, None)], [1, 2])
     status = (21, 0, 0, 6, 1)
-    courier = _materialize_courier((*sample, status, cargo), 25)
+    courier = _materialize_courier((*sample, status, cargo, None), 25)
     assert courier.owner_player_id == courier.hp == 0
     assert courier.alive is False
     assert (courier.status_tick, courier.status_age_ticks) == (21, 4)
