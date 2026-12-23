@@ -109,7 +109,7 @@ They use the same settings for [single replays and batches](../reference/batch.m
   <a class="guide-card" href="/cookbook/fight-cooldowns">
     <span class="guide-card-kicker guide-card-kicker--script">Script + DataFrame</span>
     <span class="guide-card-title">Which spells were on cooldown at fight start?</span>
-    <span class="guide-card-desc">Follow selected spells across fights and see when the replay last updated each timer.</span>
+    <span class="guide-card-desc">Play through three fights and compare opening timers with the spells cast during each fight.</span>
   </a>
 </div>
 

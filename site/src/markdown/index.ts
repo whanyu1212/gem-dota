@@ -7,6 +7,7 @@ import rehypeRaw from "rehype-raw";
 import type { Processor } from "unified";
 import type { VFile } from "vfile";
 import { bkbFigure } from "../figures/bkb";
+import { cooldownsFigure } from "../figures/cooldowns";
 import { couriersFigure } from "../figures/couriers";
 import { fightsFigure } from "../figures/fights";
 import { lanesFigure } from "../figures/lanes";
@@ -45,6 +46,7 @@ export function docsMarkdown(options: DocsMarkdownOptions) {
           importRoot: options.repoRoot,
           figures: {
             bkb: () => bkbFigure(options.base),
+            cooldowns: () => cooldownsFigure(options.base),
             couriers: () => couriersFigure(options.base),
             wards: () => wardsFigure(options.base),
             fights: () => fightsFigure(options.base),

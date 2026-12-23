@@ -14,7 +14,12 @@ from examples.cookbook import bkb_deaths, courier_deaths, fight_cooldowns, fight
 from gem.combat.log import CombatLogEntry, CombatLogType
 from gem.extractors.objectives import CourierDeath
 from gem.state.game_clock import GameClock, GamePause
-from scripts import export_site_bkb, export_site_couriers, export_site_readiness
+from scripts import (
+    export_site_bkb,
+    export_site_cooldowns,
+    export_site_couriers,
+    export_site_readiness,
+)
 
 AXE = "npc_dota_hero_axe"
 BKB = "item_black_king_bar"
@@ -115,6 +120,52 @@ def test_cooldowns_filter_by_name_and_kind_and_keep_unknown_values():
     assert (row.ability, row.remaining_s, row.observed_tick) == (SPELL, 12.25, 96)
     other = fight_cooldowns.cooldown_table(Replay(hero), abilities={"other", BKB})
     assert list(other.ability) == ["other"] and pd.isna(other.iloc[0].remaining_s)
+
+
+@pytest.mark.parametrize(
+    "change", [{"remaining_s": None}, {"handle": 8}, {"slot": 4}, {"kind": "item"}]
+)
+def test_cooldown_export_rejects_missing_or_replaced_slot(change):
+    timer = gem.Cooldown("ability", 5, 7, SPELL, 0.001, 100, 96, 3)
+    match = Replay(replace(HERO, cooldowns=(timer,)))
+    row = fight_cooldowns.cooldown_table(match).to_dict("records")[0]
+    assert export_site_cooldowns._reading(match.at(tick=99), row) == 0.001
+    other = Replay(replace(HERO, cooldowns=(replace(timer, **change),)))
+    with pytest.raises(ValueError, match="enigma_black_hole slot at tick 99"):
+        export_site_cooldowns._reading(other.at(tick=99), row)
+
+
+def test_cooldown_export_requires_an_unpaused_window_and_all_four_spells():
+    match = Replay()
+    fight = match.fights[0]
+    match.game_clock = GameClock(game_start_tick=0, pauses=[GamePause(110, 120)])
+    with pytest.raises(ValueError, match="crosses a pause"):
+        export_site_cooldowns._window(match, 20, fight, [])
+    match.game_clock = GameClock(game_start_tick=0)
+    with pytest.raises(ValueError, match="four Dire opening readings"):
+        export_site_cooldowns._window(match, 20, fight, [])
+
+
+def test_cooldown_cast_history_excludes_illusions_and_rejects_opening_cast():
+    timer = gem.Cooldown("ability", 5, 7, SPELL, 0, 100, 96, 3)
+    match = Replay(replace(HERO, cooldowns=(timer,)))
+    clock = GameClock(game_start_tick=0)
+    cast = replace(USE, log_type=CombatLogType.ABILITY, inflictor_name=SPELL)
+    match.combat_log = [
+        cast,
+        replace(cast, tick=99, attacker_is_illusion=True),
+        replace(cast, tick=110, attacker_name="npc_dota_hero_rubick"),
+        replace(cast, tick=150),
+        replace(cast, tick=156),
+    ]
+    row = fight_cooldowns.cooldown_table(match).to_dict("records")[0]
+    lane = export_site_cooldowns._lane(match, clock, row, 150)
+    assert lane["previous"] == clock.format_tick(70)
+    assert lane["next"] == clock.format_tick(150)
+    assert lane["casts"] == [150]
+    match.combat_log.append(replace(cast, tick=99))
+    with pytest.raises(ValueError, match="Ambiguous opening cast"):
+        export_site_cooldowns._lane(match, clock, row, 150)
 
 
 def test_upgraded_blink_requires_a_main_slot_and_matching_timer():
@@ -300,6 +351,9 @@ def test_state_recipes_on_full_replay(patch_741_replay_path):
             assert row["hero"] == export_site_readiness._opening(hero)
     spells = fight_cooldowns.cooldown_table(match)
     assert len(spells) and (spells.observed_tick <= spells.start_tick).all()
+    assert export_site_cooldowns.snapshot(match) == json.loads(
+        export_site_cooldowns.OUTPUT.read_text()
+    )
     bkb = bkb_deaths.bkb_death_table(match).set_index("death_tick")
     assert bkb.loc[77722, "remaining_s"] == 0
     assert bkb.loc[78736, "remaining_s"] == pytest.approx(74.6, abs=0.01)

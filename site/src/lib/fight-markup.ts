@@ -4,14 +4,20 @@
  * copy, so the two can't drift.
  */
 
+export function playButton(): string {
+  return (
+    `<button type="button" class="playback-button" data-play aria-label="Play the fight">` +
+    `<svg class="icon-play" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"></path></svg>` +
+    `<svg class="icon-pause" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z"></path></svg>` +
+    `</button>`
+  );
+}
+
 /** Play/pause, the clock and the speed chips (filled in by the player). */
 export function playbackControls(clock: string): string {
   return (
     `<div class="playback" data-playback hidden>` +
-    `<button type="button" class="playback-button" data-play aria-label="Play the fight">` +
-    `<svg class="icon-play" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"></path></svg>` +
-    `<svg class="icon-pause" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z"></path></svg>` +
-    `</button>` +
+    playButton() +
     `<output data-clock>${clock}</output>` +
     `<span class="playback-speeds" data-speeds></span>` +
     `</div>`
