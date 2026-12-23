@@ -14,6 +14,9 @@ mod objectives;
 mod players;
 mod postgame;
 mod runes;
+#[cfg(test)]
+mod test_entities;
+mod units;
 mod visibility;
 mod wards;
 
@@ -55,6 +58,8 @@ pub use players::{
 };
 pub use postgame::{BuildingStatus, PermanentBuffFlags, PostgameRecords};
 pub use runes::{Rune, RuneCollector, RuneOutcome};
+use units::UnitTracker;
+pub use units::{UnitHistory, UnitKind, UnitState, UnitStatus};
 use visibility::{CanonicalHeroes, VisibilityCollector};
 pub use visibility::{
     EntityVisibilityEvent, HeroVisibilityEvent, VisibilityRecords, VisibilityState,
@@ -67,6 +72,7 @@ pub struct CollectedRecords {
     pub draft: Vec<DraftEvent>,
     pub courier: Vec<CourierSnapshot>,
     pub glyph_history: Option<GlyphHistory>,
+    pub unit_histories: Option<Vec<UnitHistory>>,
     pub building_histories: Option<Vec<BuildingHistory>>,
     pub courier_histories: Option<Vec<CourierHistory>>,
     pub runes: Vec<Rune>,
@@ -91,6 +97,7 @@ pub struct MatchCollectorRecords {
     pub draft: Vec<DraftEvent>,
     pub courier: Vec<CourierSnapshot>,
     pub glyph_history: Option<GlyphHistory>,
+    pub unit_histories: Option<Vec<UnitHistory>>,
     pub building_histories: Option<Vec<BuildingHistory>>,
     pub courier_histories: Option<Vec<CourierHistory>>,
     pub runes: Vec<Rune>,
@@ -134,6 +141,7 @@ pub struct EntityCollectors {
     draft: DraftCollector,
     courier: CourierCollector,
     modifier_batch: Option<Box<modifiers::ModifierBatch>>,
+    unit_tracker: Option<Box<UnitTracker>>,
     building_tracker: Option<Box<BuildingTracker>>,
     courier_tracker: Option<Box<CourierTracker>>,
     runes: RuneCollector,
@@ -155,6 +163,7 @@ impl EntityCollectors {
             draft: DraftCollector::new(catalog),
             courier: CourierCollector::new(courier_interval),
             modifier_batch: None,
+            unit_tracker: None,
             building_tracker: None,
             courier_tracker: None,
             runes: RuneCollector::default(),
@@ -173,6 +182,14 @@ impl EntityCollectors {
     pub fn with_hero_inventory(mut self) -> Self {
         self.modifier_batch.get_or_insert_with(Box::default);
         self.players.enable_inventory();
+        self
+    }
+
+    /// Collect supported living units independently of hero state.
+    #[must_use]
+    pub fn with_unit_state(mut self) -> Self {
+        self.modifier_batch.get_or_insert_with(Box::default);
+        self.unit_tracker = Some(Box::default());
         self
     }
 
@@ -224,6 +241,7 @@ impl EntityCollectors {
             draft: self.draft.finish(),
             courier: self.courier.finish(),
             glyph_history,
+            unit_histories: self.unit_tracker.map(|t| t.histories),
             building_histories,
             courier_histories: self.courier_tracker.map(|t| t.histories),
             runes: self.runes.finish(&replay.messages.chat_events),
@@ -264,6 +282,7 @@ impl EntityCollectors {
             draft: self.draft.finish(),
             courier: self.courier.finish(),
             glyph_history,
+            unit_histories: self.unit_tracker.map(|t| t.histories),
             building_histories,
             courier_histories: self.courier_tracker.map(|t| t.histories),
             runes: self.runes.finish(&replay.messages.chat_events),
@@ -285,6 +304,9 @@ impl EntityCollectors {
     #[inline]
     fn begin_entity(&mut self, entity: &Entity, op: EntityOp) -> DispatchEntry {
         if let Some(tracker) = &mut self.building_tracker {
+            tracker.on_entity(entity, op);
+        }
+        if let Some(tracker) = &mut self.unit_tracker {
             tracker.on_entity(entity, op);
         }
         let entry = entity
@@ -437,6 +459,9 @@ impl ReplayObserver for EntityCollectors {
         if let Some(tracker) = &mut self.building_tracker {
             tracker.on_schema(schema);
         }
+        if let Some(tracker) = &mut self.unit_tracker {
+            tracker.on_schema(schema);
+        }
         self.canonical.on_schema(schema);
         self.courier.on_schema();
         if let Some(tracker) = &mut self.courier_tracker {
@@ -467,6 +492,11 @@ impl ReplayObserver for EntityCollectors {
             } else if let Some(previous) = displaced.as_deref().filter(|e| e.active) {
                 tracker.on_departure(state, previous);
             }
+        }
+        if displaced.is_some()
+            && let Some(tracker) = &mut self.unit_tracker
+        {
+            tracker.on_displacement();
         }
         let entry = self.begin_entity(entity, op);
         let path_sig = if op == EntityOp::UPDATED && entry.mask != 0 {
@@ -634,6 +664,11 @@ impl ReplayObserver for EntityCollectors {
         self.visibility.on_packet_end(replay, &self.canonical);
         if let Some(batch) = &mut self.modifier_batch {
             batch.finish(&replay.string_tables);
+            if let Some(tracker) = &mut self.unit_tracker
+                && let Some(state) = replay.entity_state()
+            {
+                tracker.on_packet_end(state, &self.canonical, batch);
+            }
             if let Some(tracker) = &mut self.building_tracker
                 && let Some(state) = replay.entity_state()
             {

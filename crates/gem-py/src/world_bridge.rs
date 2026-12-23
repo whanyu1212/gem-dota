@@ -224,6 +224,39 @@ fn world_state_to_py<'py>(
         couriers.append(item)?;
     }
 
+    let units = PyList::empty(py);
+    for u in state.units {
+        let s = u.status;
+        let identity = (
+            u.handle,
+            u.class_name.as_ref(),
+            s.kind.as_str(),
+            s.unit_name.as_deref(),
+            u.first_seen_tick,
+            s.life_start_tick,
+            s.summoned_flag,
+            s.clone_flag,
+            s.illusion_flag,
+        );
+        let ownership = (
+            s.team,
+            s.owner_handle,
+            s.owner_player_id,
+            s.owner_npc_handle,
+            s.player_owner_id,
+            s.player_id,
+            s.control_mask,
+            s.dominated,
+            s.infested,
+        );
+        let copy = (
+            s.replicated_hero_handle,
+            s.illusion_label.as_deref(),
+            s.illusion_caster_handle,
+        );
+        let vitals = (s.hp, s.max_hp, u.status_tick, u.position, u.position_tick);
+        units.append((identity, ownership, copy, vitals))?;
+    }
     let buildings = PyList::empty(py);
     for b in state.buildings {
         let identity = (
@@ -283,6 +316,7 @@ fn world_state_to_py<'py>(
             couriers.into_any(),
             buildings.into_any(),
             glyphs.into_any(),
+            units.into_any(),
         ],
     )
 }

@@ -90,6 +90,42 @@ absolute engine timestamps. A team can have a charge while the next one
 recharges. On 7.41 the replay omits charges and the team active deadline.
 Check individual buildings for glyph coverage on either patch.
 
+## Summons and illusions at a tick
+
+Enable `units` to follow supported living units separately from the ten
+heroes. In match 9097870389, a wolf changed teams at 12:25. Its original
+player field stayed at 5 even after player 3 took ownership.
+
+```python
+import gem
+
+config = gem.StateConfig.from_layers("units")
+match = gem.parse("9097870389.dem", state=config)
+for tick in (49095, 49096):
+    units = match.at(tick=tick).units
+    wolf = next(u for u in units if u.handle == 6473955)
+    print(wolf.life_start_tick, wolf.team, wolf.owner_player_id)
+# 48976 3 5
+# 48976 2 3
+```
+
+Use `owner_player_id` for the player identified by the current owner
+handle. It can be `None`. The control mask can have zero or several bits
+set. An illusion can copy an enemy hero, so its `replicated_hero_handle`
+and `illusion_caster_handle` answer separate questions.
+
+Within a match, group observations by `(handle, life_start_tick)`. A Chaos
+Knight illusion can return with the same handle after death. The first
+observed living tick may precede conversion. Absence from a query can also
+mean the entity left observation or lost its qualifying modifier.
+
+The layer covers the observed summons of Beastmaster, Enigma, Invoker,
+Lycan and Warlock, Necronomicon units, controlled skeletons, illusions,
+Meepo clones, Dazzle projections, Brewmaster and controlled mud golem
+splits, and creeps with live domination or Infest evidence. Ordinary lane
+creeps, wards and temporary map objects are excluded. On 7.41, use
+`class_name` when the replay omits `unit_name`.
+
 ## Inventory at a fight
 
 Enable the heroes layer and query the opening tick of the fight window. A purchase can
@@ -962,7 +998,7 @@ Signature: `def ParsedMatch.duration_seconds(self) -> float`
 
 Game duration in seconds, derived from ``game_start_tick`` and ``game_end_tick``.
 
-Source: [src/gem/results/models.py:1338](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1338)
+Source: [src/gem/results/models.py:1340](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1340)
 
 ##### `duration_minutes`
 
@@ -970,7 +1006,7 @@ Signature: `def ParsedMatch.duration_minutes(self) -> float`
 
 Game duration in minutes, derived from ``game_start_tick`` and ``game_end_tick``.
 
-Source: [src/gem/results/models.py:1344](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1344)
+Source: [src/gem/results/models.py:1346](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1346)
 
 #### Methods
 
@@ -1028,7 +1064,7 @@ class GameState
 
 Immutable point-in-time match snapshot returned by :meth:`gem.ParsedMatch.at`.
 
-Source: [src/gem/results/state.py:542](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L542)
+Source: [src/gem/results/state.py:605](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L605)
 
 #### Dataclass fields
 
@@ -1044,6 +1080,7 @@ Source: [src/gem/results/state.py:542](https://github.com/whanyu1212/gem-dota/bl
 | `couriers` | `tuple[CourierState, ...]` | `-` |
 | `buildings` | `tuple[BuildingState, ...]` | `()` |
 | `glyphs` | `tuple[GlyphState, ...]` | `()` |
+| `units` | `tuple[UnitState, ...]` | `()` |
 
 #### Methods
 
@@ -1053,7 +1090,7 @@ Signature: `def GameState.glyph(self, team: int) -> GlyphState | None`
 
 Look up the latest glyph evidence for a team.
 
-Source: [src/gem/results/state.py:574](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L574)
+Source: [src/gem/results/state.py:640](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L640)
 
 ##### `building`
 
@@ -1061,7 +1098,7 @@ Signature: `def GameState.building(self, name: str) -> BuildingState | None`
 
 Look up a building by its exact map entity name.
 
-Source: [src/gem/results/state.py:585](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L585)
+Source: [src/gem/results/state.py:651](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L651)
 
 ##### `hero`
 
@@ -1069,7 +1106,7 @@ Signature: `def GameState.hero(self, hero: str) -> HeroState | None`
 
 Look up a hero snapshot by display name, NPC name, or bare suffix.
 
-Source: [src/gem/results/state.py:597](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L597)
+Source: [src/gem/results/state.py:663](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L663)
 
 ##### `player`
 
@@ -1077,7 +1114,50 @@ Signature: `def GameState.player(self, player_id: int) -> HeroState | None`
 
 Look up a hero snapshot by player slot (``0``-``9``).
 
-Source: [src/gem/results/state.py:614](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L614)
+Source: [src/gem/results/state.py:680](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L680)
+
+## `gem.results.state.UnitState`
+
+### `UnitState`
+
+```python
+class UnitState
+```
+
+One supported unit observed alive at the query tick.
+
+Source: [src/gem/results/state.py:454](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L454)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `handle` | `int` | `-` |
+| `class_name` | `str` | `-` |
+| `kind` | `Literal['summon', 'illusion', 'clone', 'projection', 'split', 'converted']` | `-` |
+| `unit_name` | `str \| None` | `-` |
+| `first_seen_tick` | `int` | `-` |
+| `life_start_tick` | `int` | `-` |
+| `summoned_flag` | `bool \| None` | `-` |
+| `clone_flag` | `bool \| None` | `-` |
+| `illusion_flag` | `bool \| None` | `-` |
+| `team` | `int` | `-` |
+| `owner_handle` | `int \| None` | `-` |
+| `owner_player_id` | `int \| None` | `-` |
+| `owner_npc_handle` | `int \| None` | `-` |
+| `player_owner_id` | `int \| None` | `-` |
+| `player_id` | `int \| None` | `-` |
+| `control_mask` | `int \| None` | `-` |
+| `dominated` | `bool` | `-` |
+| `infested` | `bool` | `-` |
+| `replicated_hero_handle` | `int \| None` | `-` |
+| `illusion_label` | `str \| None` | `-` |
+| `illusion_caster_handle` | `int \| None` | `-` |
+| `hp` | `int \| None` | `-` |
+| `max_hp` | `int \| None` | `-` |
+| `status_tick` | `int` | `-` |
+| `position` | `tuple[float, float] \| None` | `-` |
+| `position_tick` | `int \| None` | `-` |
 
 ## `gem.results.state.BuildingState`
 
@@ -1089,7 +1169,7 @@ class BuildingState
 
 One observed map building, including its terminal state after destruction.
 
-Source: [src/gem/results/state.py:454](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L454)
+Source: [src/gem/results/state.py:517](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L517)
 
 #### Dataclass fields
 
@@ -1129,7 +1209,7 @@ class GlyphState
 
 Team glyph observations from chat events and GameRules.
 
-Source: [src/gem/results/state.py:516](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L516)
+Source: [src/gem/results/state.py:579](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L579)
 
 #### Dataclass fields
 

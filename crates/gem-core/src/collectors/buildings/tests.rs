@@ -1,14 +1,8 @@
 use super::*;
 use crate::binary::test_bits::Bits;
 use crate::collectors::EntityCollectors;
-use crate::proto::{
-    CDemoClassInfo, CDemoSendTables, CsvcMsgCreateStringTable, CsvcMsgFlattenedSerializer,
-    CsvcMsgPacketEntities, CsvcMsgServerInfo, ProtoFlattenedSerializerFieldT,
-    ProtoFlattenedSerializerT, c_demo_class_info::ClassT,
-};
+use crate::proto::CsvcMsgCreateStringTable;
 use crate::replay::{Replay, ReplayObserver};
-use crate::schema::parse_send_tables;
-use crate::state::entities::{EntityError, EntityManager};
 use prost::Message;
 
 fn reading(hp: i64, life: i64) -> Option<Reading> {
@@ -116,72 +110,7 @@ fn only_the_five_map_classes_are_supported() {
 
 // A tower and an unrelated unit share a slot. Only health is in the test schema.
 fn replay() -> Replay {
-    let mut replay = Replay::default();
-    let classes = ["CDOTA_BaseNPC_Tower", "Other"];
-    let flat = CsvcMsgFlattenedSerializer {
-        symbols: classes
-            .into_iter()
-            .chain(["m_iHealth", "uint32"])
-            .map(str::to_owned)
-            .collect(),
-        serializers: (0..2)
-            .map(|i| ProtoFlattenedSerializerT {
-                serializer_name_sym: Some(i),
-                fields_index: vec![0],
-                ..Default::default()
-            })
-            .collect(),
-        fields: vec![ProtoFlattenedSerializerFieldT {
-            var_name_sym: Some(2),
-            var_type_sym: Some(3),
-            ..Default::default()
-        }],
-        ..Default::default()
-    };
-    let tables = CDemoSendTables {
-        data: Some(flat.encode_length_delimited_to_vec()),
-    };
-    let mut manager =
-        EntityManager::new(parse_send_tables(&tables.encode_to_vec(), 7000, &[]).unwrap());
-    manager
-        .on_server_info(&CsvcMsgServerInfo {
-            max_classes: Some(2),
-            ..Default::default()
-        })
-        .unwrap();
-    let mut bits = Bits::default();
-    for id in b"01" {
-        bits.put(3, 3);
-        bits.put(u32::from(*id), 16);
-        bits.put(1, 1);
-        bits.put(1, 17);
-        bits.put(1, 8);
-    }
-    replay
-        .string_tables
-        .create(&CsvcMsgCreateStringTable {
-            name: Some("instancebaseline".into()),
-            num_entries: Some(2),
-            string_data: Some(bits.bytes),
-            ..Default::default()
-        })
-        .unwrap();
-    manager.on_class_info(
-        &CDemoClassInfo {
-            classes: classes
-                .into_iter()
-                .enumerate()
-                .map(|(i, n)| ClassT {
-                    class_id: Some(i as i32),
-                    network_name: Some(n.into()),
-                    ..Default::default()
-                })
-                .collect(),
-        },
-        &replay.string_tables,
-    );
-    replay.entity_manager = Some(manager);
-    replay
+    crate::collectors::test_entities::replay(&["CDOTA_BaseNPC_Tower", "Other"], &["m_iHealth"])
 }
 
 fn message(
@@ -189,42 +118,7 @@ fn message(
     collectors: &mut EntityCollectors,
     (command, class, serial, hp): (u32, u32, u32, u32),
 ) {
-    let mut bits = Bits::default();
-    bits.put(1, 6);
-    bits.put(command, 2);
-    if command == 2 {
-        bits.put(class, 2);
-        bits.put(serial, 17);
-        bits.put(0, 8);
-    }
-    if command == 0 || command == 2 {
-        bits.put(0, 1); // PlusOne
-        bits.put(1, 2); // Finish
-        bits.put(hp, 8);
-    }
-    replay
-        .entity_manager
-        .as_mut()
-        .unwrap()
-        .try_on_packet_entities(
-            &CsvcMsgPacketEntities {
-                updated_entries: Some(1),
-                legacy_is_delta: Some(true),
-                entity_data: Some(bits.bytes),
-                ..Default::default()
-            },
-            |manager, e, op, displaced| {
-                let state = EntityReplayState {
-                    tick: replay.tick,
-                    clock: &replay.clock,
-                    manager,
-                    string_tables: &replay.string_tables,
-                };
-                collectors.on_entity_in_replay(state, e, op, displaced);
-                Ok::<_, EntityError>(())
-            },
-        )
-        .unwrap();
+    crate::collectors::test_entities::message(replay, collectors, 1, command, class, serial, &[hp]);
 }
 
 #[test]

@@ -105,6 +105,7 @@ class TestWorldStateAPI:
         assert state.couriers == ()
         assert state.buildings == ()
         assert state.glyphs == ()
+        assert state.units == ()
         assert state.glyph(2) is None
 
     def test_glyph_lookup_uses_team_number(self) -> None:
@@ -403,6 +404,11 @@ def test_world_state_matches_full_replay_timelines() -> None:
 
     match = gem.parse(path, state=True)
     assert match.game_clock is not None
+    (copy,) = [u for u in match.at(tick=38426).units if u.handle == 16402686]
+    assert copy.kind == "illusion" and copy.unit_name is None
+    assert copy.class_name == "CDOTA_Unit_Hero_Life_Stealer"
+    assert copy.owner_player_id == 7 and copy.replicated_hero_handle == 12633575
+    assert copy.illusion_caster_handle == 12633575
     _check_courier_transfers(match)
     _check_buildings(match)
     # Legacy glyph resets are observable later than the triggering tower death.

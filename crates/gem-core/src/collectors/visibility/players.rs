@@ -71,6 +71,7 @@ pub(in crate::collectors) struct CanonicalHeroes {
     extra_controllers: HashMap<usize, ControllerBinding>,
     controller_slots: Vec<Option<(u32, Option<usize>)>>,
     controller_paths: ControllerPaths,
+    resource_handle: Option<u32>,
     resource_handles: [Option<u32>; RESOURCE_ROWS],
     resource_indices: Option<[usize; PLAYERS]>,
     team_slots: [Option<usize>; PLAYERS],
@@ -87,6 +88,7 @@ impl Default for CanonicalHeroes {
             extra_controllers: HashMap::new(),
             controller_slots: Vec::new(),
             controller_paths: ControllerPaths::default(),
+            resource_handle: None,
             resource_handles: [None; RESOURCE_ROWS],
             resource_indices: None,
             team_slots: [None; PLAYERS],
@@ -114,17 +116,20 @@ impl CanonicalHeroes {
         let controller = schema.serializer_id("CDOTAPlayerController");
         self.controller_paths = ControllerPaths::resolve(schema, controller);
         self.controller_slots.clear();
+        self.resource_handle = None;
         self.current_teams.fill(0);
         self.generation = self.generation.wrapping_add(1);
     }
 
     pub fn observe_resource(&mut self, entity: &Entity, op: EntityOp) {
         if op.has(EntityOp::DELETED) {
+            self.resource_handle = None;
             self.resource_handles.fill(None);
             self.current_teams.fill(0);
             self.generation = self.generation.wrapping_add(1);
             return;
         }
+        self.resource_handle = Some(entity.handle());
         let valid = self.rows.iter().enumerate().filter_map(|(index, row)| {
             let team_slot = usize::try_from(read_integer(entity, &row.team_slot)?).ok()?;
             let team @ (2 | 3) = read_integer(entity, &row.team)? else {
@@ -298,6 +303,9 @@ impl CanonicalHeroes {
                 changed |= self.remove_controller(slot).is_some();
             }
         } else {
+            // An earlier slot can retain this binding even when the current
+            // player ID changed away and then back.
+            changed |= self.cached_slot(identity).is_some_and(|old| old != slot);
             self.set_cached_slot(identity, slot);
             if let Some(slot) = slot {
                 let prev = self.insert_controller(
@@ -318,6 +326,72 @@ impl CanonicalHeroes {
             self.generation = self.generation.wrapping_add(1);
         }
         (slot, changed)
+    }
+
+    fn live_controller(
+        &self,
+        manager: &EntityManager,
+        player: usize,
+    ) -> Option<&ControllerBinding> {
+        let binding = self.controller_binding(player)?;
+        let identity = binding.live_identity?;
+        let entity = manager.find(identity.0)?;
+        (entity.active
+            && entity.serial == identity.1
+            && entity.class_name.as_ref() == "CDOTAPlayerController"
+            && self.cached_slot(identity) == Some(Some(player)))
+        .then_some(binding)
+    }
+
+    // The economy sampler can retain a partial mapping or fall back to raw
+    // row numbers. Neither establishes a selected hero for ownership.
+    pub(super) fn current_selection(&self, player: usize) -> Option<u32> {
+        if self.current_teams[player] == 0 {
+            return None;
+        }
+        self.resource_handles[self.resource_indices?[player]]
+    }
+
+    fn unit_claims<'a>(
+        &'a self,
+        manager: &'a EntityManager,
+    ) -> impl Iterator<Item = (Option<u32>, Option<u32>)> + 'a {
+        let resource = self
+            .resource_handle
+            .and_then(|h| manager.find_by_handle(h))
+            .is_some_and(|e| e.active && e.class_name.as_ref() == "CDOTA_PlayerResource");
+        (0..PLAYERS).map(move |p| {
+            let assigned = self
+                .live_controller(manager, p)
+                .and_then(|b| b.assigned_hero);
+            let selected = resource.then(|| self.current_selection(p)).flatten();
+            (assigned, selected)
+        })
+    }
+
+    pub(in crate::collectors) fn is_assigned(&self, manager: &EntityManager, handle: u32) -> bool {
+        self.unit_claims(manager)
+            .any(|(a, b)| a == Some(handle) || b == Some(handle))
+    }
+
+    /// Resolve only live, unambiguous controller or canonical hero ownership.
+    pub(in crate::collectors) fn unit_owner(
+        &self,
+        manager: &EntityManager,
+        handle: u32,
+    ) -> Option<usize> {
+        let owner = manager.find_by_handle(handle).filter(|e| e.active)?;
+        if owner.class_name.as_ref() == "CDOTAPlayerController" {
+            let identity = (owner.index, owner.serial);
+            let player = self.cached_slot(identity)??;
+            return (player < PLAYERS
+                && self.live_controller(manager, player)?.live_identity == Some(identity))
+            .then_some(player);
+        }
+        if !owner.class_name.starts_with(HERO_PREFIX) {
+            return None;
+        }
+        unique_claim(self.unit_claims(manager), handle)
     }
 
     pub fn resource_indices(&self) -> Option<[usize; PLAYERS]> {
@@ -365,5 +439,36 @@ impl CanonicalHeroes {
     pub fn hero<'a>(&self, manager: &'a EntityManager, slot: usize) -> Option<&'a Entity> {
         let hero = manager.find_by_handle(self.handle(slot)?)?;
         hero.class_name.starts_with(HERO_PREFIX).then_some(hero)
+    }
+}
+
+/// Any contradictory claim for this hero invalidates its attribution.
+fn unique_claim(
+    claims: impl Iterator<Item = (Option<u32>, Option<u32>)>,
+    handle: u32,
+) -> Option<usize> {
+    let mut player = None;
+    for (p, (assigned, selected)) in claims.enumerate() {
+        if assigned != Some(handle) && selected != Some(handle) {
+            continue;
+        }
+        if player.is_some() || matches!((assigned,selected),(Some(a),Some(b)) if a!=b) {
+            return None;
+        }
+        player = Some(p);
+    }
+    player
+}
+
+#[cfg(test)]
+#[test]
+fn contradictory_assignments_are_ambiguous() {
+    for (claims, expected) in [
+        ([(Some(3), Some(3)), (None, None)], Some(0)),
+        ([(Some(3), Some(4)), (None, Some(3))], None),
+        ([(Some(3), None), (None, Some(3))], None),
+        ([(Some(5), Some(4)), (None, Some(3))], Some(1)),
+    ] {
+        assert_eq!(unique_claim(claims.into_iter(), 3), expected);
     }
 }
