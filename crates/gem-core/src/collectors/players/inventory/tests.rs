@@ -832,6 +832,232 @@ mod modifiers {
         }
     }
 
+    fn teleport_fixture() -> Fixture {
+        let mut f = Fixture::new();
+        f.table("ActiveModifiers", "0");
+        let mut names = Bits::default();
+        for key in [
+            "modifier_teleporting",
+            "modifier_boots_of_travel_incoming",
+            "modifier_teleporting_root_logic",
+        ] {
+            names.key(key);
+            names.put(0, 1);
+        }
+        f.replay
+            .string_tables
+            .create(&CsvcMsgCreateStringTable {
+                name: Some("ModifierNames".into()),
+                num_entries: Some(3),
+                string_data: Some(names.bytes),
+                ..Default::default()
+            })
+            .unwrap();
+        f
+    }
+
+    fn channel() -> Buff {
+        Buff {
+            ability: Some(ITEM),
+            creation_time: Some(10.0),
+            channel_time: Some(3.0),
+            v_start: Some(crate::proto::CMsgVector {
+                x: Some(-24.5),
+                y: Some(0.0),
+                ..Default::default()
+            }),
+            ..active(1)
+        }
+    }
+
+    fn incoming(parent: u32) -> Buff {
+        Buff {
+            parent: Some(parent),
+            modifier_class: Some(1),
+            ability: Some(ITEM),
+            creation_time: Some(10.0),
+            ..active(2)
+        }
+    }
+
+    impl Fixture {
+        fn teleport(&self, tick: u32, now: Option<f64>) -> Option<Teleport> {
+            let modifiers = &self
+                .collectors
+                .players
+                .records
+                .inventories
+                .as_ref()
+                .unwrap()[0]
+                .modifiers;
+            modifiers.teleport_at(tick, &self.modifiers(tick)?, now)
+        }
+    }
+
+    #[test]
+    fn teleport_countdown_freezes_and_never_controls_membership() {
+        use crate::state::game_clock::{GameClock, GamePause};
+        let mut f = teleport_fixture();
+        let clock = GameClock {
+            game_start_time_s: Some(5.0),
+            pauses: vec![GamePause {
+                start_tick: 330,
+                end_tick: Some(630),
+            }],
+            ..Default::default()
+        };
+        f.replay.tick = 300;
+        f.write_modifiers(&[
+            channel(),
+            Buff {
+                modifier_class: Some(2),
+                ..active(2)
+            },
+        ]);
+        f.end();
+        f.replay.tick = 600;
+        f.write_modifiers(&[channel()]);
+        f.end();
+        f.replay.tick = 750;
+        f.write_modifiers(&[removed(1)]);
+        f.end();
+
+        let at = |t| f.teleport(t, clock.game_time_at(i64::from(t)).map(|v| v + 5.0));
+        assert_eq!(at(750), None);
+        let overdue = at(749).unwrap();
+        assert_eq!(overdue.remaining_s, Some(0.0));
+        assert!(overdue.elapsed_s.unwrap() > 3.0);
+        assert_eq!(at(660).unwrap().remaining_s, Some(1.0));
+        for tick in [330, 450, 630] {
+            assert_eq!(at(tick).unwrap().remaining_s, Some(2.0));
+        }
+        let repeated = at(600).unwrap();
+        assert_eq!(
+            (repeated.first_observed_tick, repeated.observed_tick),
+            (300, 600)
+        );
+        assert_eq!(repeated.reported_start, Some((16359.5, 16384.0)));
+        assert_eq!(repeated.planned_destination, None);
+        let unknown = f.teleport(300, None).unwrap();
+        assert_eq!((unknown.elapsed_s, unknown.remaining_s), (None, None));
+        assert_eq!(f.teleport(300, Some(9.9999)).unwrap().elapsed_s, Some(0.0));
+        assert_eq!(at(299), None);
+    }
+
+    #[test]
+    fn teleport_requires_a_unique_instance_and_uses_only_latest_fields() {
+        let mut f = teleport_fixture();
+        f.write_modifiers(&[channel(), active(2)]);
+        f.end();
+        f.write_modifiers(&[channel(), removed(2)]);
+        f.end();
+        let mut changed = channel();
+        changed.v_start.as_mut().unwrap().x = Some(f32::INFINITY);
+        changed.v_end = Some(crate::proto::CMsgVector {
+            y: Some(5.0),
+            ..Default::default()
+        });
+        changed.duration = Some(8.0);
+        changed.creation_time = None;
+        for value in [
+            None,
+            Some(0.0),
+            Some(-1.0),
+            Some(f32::NAN),
+            Some(f32::INFINITY),
+        ] {
+            changed.channel_time = value;
+            f.write_modifiers(&[changed.clone()]);
+            let tick = f.replay.tick;
+            f.end();
+            let tp = f.teleport(tick, Some(12.)).unwrap();
+            assert_eq!(tp.first_observed_tick, 0);
+            assert_eq!((tp.reported_start, tp.planned_destination), (None, None));
+            assert_eq!(
+                (tp.channel_time_s, tp.elapsed_s, tp.remaining_s),
+                (None, None, None)
+            );
+        }
+        assert_eq!(f.teleport(1, Some(12.)).unwrap().remaining_s, Some(1.0));
+        assert_eq!(f.teleport(0, Some(12.)), None);
+    }
+
+    #[test]
+    fn teleport_target_is_causal_and_requires_matching_full_handles_and_start() {
+        for target_first in [true, false] {
+            let mut f = teleport_fixture();
+            let write = |f: &mut Fixture, marker: Buff| {
+                let mut rows = [marker, channel()];
+                if !target_first {
+                    rows.reverse();
+                }
+                f.write_modifiers(&rows);
+                f.end();
+            };
+            write(&mut f, incoming(OTHER_HERO));
+            for marker in [
+                Buff {
+                    caster: Some(HERO | 1 << 14),
+                    ..incoming(OTHER_HERO)
+                },
+                Buff {
+                    ability: Some(ITEM | 1 << 14),
+                    ..incoming(OTHER_HERO)
+                },
+                Buff {
+                    creation_time: Some(11.),
+                    ..incoming(OTHER_HERO)
+                },
+                incoming(HERO),
+                removed(2),
+            ] {
+                write(&mut f, marker);
+            }
+            let target = |tick| f.teleport(tick, None).unwrap().target_handle;
+            for tick in 1..=5 {
+                assert_eq!(target(tick), None);
+            }
+            assert_eq!(target(0), Some(OTHER_HERO));
+        }
+    }
+
+    #[test]
+    fn teleport_target_ignores_older_markers_from_the_same_caster() {
+        let mut f = teleport_fixture();
+        f.write_modifiers(&[
+            incoming(OTHER_HERO),
+            Buff {
+                creation_time: Some(9.),
+                ..incoming(COURIER)
+            },
+            channel(),
+        ]);
+        f.end();
+        assert_eq!(f.teleport(0, None).unwrap().target_handle, Some(OTHER_HERO));
+    }
+
+    #[test]
+    fn teleport_target_updates_without_rewriting_the_channel() {
+        let mut f = teleport_fixture();
+        f.write_modifiers(&[incoming(OTHER_HERO), incoming(COURIER), channel()]);
+        f.end();
+        f.write_modifiers(&[removed(2)]);
+        f.end();
+        f.write_modifiers(&[
+            removed(2),
+            Buff {
+                modifier_class: Some(2),
+                ..active(3)
+            },
+        ]);
+        f.end();
+        let at = |tick| f.teleport(tick, None).unwrap();
+        assert_eq!(at(2).target_handle, None);
+        assert_eq!(at(1).target_handle, Some(COURIER));
+        assert_eq!(at(1).observed_tick, 0);
+        assert_eq!(at(0).target_handle, None);
+    }
+
     #[test]
     fn writes_without_entity_state_do_not_carry_into_later_packets() {
         let mut f = Fixture::new();

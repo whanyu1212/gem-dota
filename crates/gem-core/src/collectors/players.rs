@@ -14,7 +14,7 @@ pub use cells::od_cell_index;
 use inventory::InventoryTracker;
 pub use inventory::{
     ActiveModifier, Cooldown, CooldownKind, HeroFacing, HeroInventory, HeroTimer, InventoryHistory,
-    InventoryItem,
+    InventoryItem, Teleport,
 };
 pub use scoreboard::{CounterRise, ScoreboardRow};
 pub use snapshot::PlayerSnapshot;

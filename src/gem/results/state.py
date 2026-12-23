@@ -231,6 +231,47 @@ class ActiveModifier:
 
 
 @dataclass(frozen=True, slots=True)
+class Teleport:
+    """One observed ``modifier_teleporting`` on a canonical hero.
+
+    Coordinates use the same world frame as ``HeroState.position``. A channel
+    may end early or land elsewhere, especially when targeting a moving unit.
+    Membership follows the live modifier row even if the item disappears first.
+
+    Attributes:
+        parent_handle: Full hero handle, including the entity serial.
+        index: Modifier index on the hero.
+        serial_num: Instance serial. Use with parent_handle and index.
+        first_observed_tick: First live observation of this instance.
+        observed_tick: Latest modifier payload through the query tick.
+        ability_handle: Full source handle, if reported.
+        ability_name: Source resolved at observation. Travel boots also use item_tpscroll.
+        creation_time_s: Reported start in engine game seconds, if available.
+        channel_time_s: Positive reported channel length in seconds, if available.
+        reported_start: Reported world (x, y) at cast, if available.
+        planned_destination: Reported world (x, y) for the channel, if available.
+        target_handle: Full unit handle from a matching live Travel marker, if unique.
+        elapsed_s: Pause-aware seconds since creation, or None without a usable clock or start.
+        remaining_s: Nominal seconds left if uninterrupted, or None without timing evidence.
+    """
+
+    parent_handle: int
+    index: int
+    serial_num: int
+    first_observed_tick: int
+    observed_tick: int
+    ability_handle: int | None
+    ability_name: str | None
+    creation_time_s: float | None
+    channel_time_s: float | None
+    reported_start: tuple[float, float] | None
+    planned_destination: tuple[float, float] | None
+    target_handle: int | None
+    elapsed_s: float | None
+    remaining_s: float | None
+
+
+@dataclass(frozen=True, slots=True)
 class HeroState:
     """Causal snapshot of one canonical player hero at a queried tick.
 
@@ -262,6 +303,8 @@ class HeroState:
             occupied hero item slots. Absence of an entry gives no cooldown evidence.
         active_modifiers: Observed instances at the query tick, including passives and
             duplicates. None means unknown and an empty tuple means observed empty.
+        teleport: Observed TP plan, or None when absent, ambiguous or unknown.
+            Check active_modifiers to distinguish missing observations.
         facing: Observed yaw, or None without a canonical rotation.
         respawn: Respawn timer using packet-level life state, or None if absent.
         buyback_cooldown: Timer from the player's team row, or None if unresolved.
@@ -298,6 +341,7 @@ class HeroState:
     respawn: HeroTimer | None = None
     buyback_cooldown: HeroTimer | None = None
     active_modifiers: tuple[ActiveModifier, ...] | None = None
+    teleport: Teleport | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -568,6 +612,7 @@ def _materialize_game_state(raw: tuple[Any, ...]) -> GameState:
             respawn=_materialize_timer(h[26], tick),
             buyback_cooldown=_materialize_timer(h[27], tick),
             active_modifiers=_materialize_modifiers(h[28]),
+            teleport=Teleport(*h[29]) if h[29] is not None else None,
         )
         for h in raw_heroes
     )

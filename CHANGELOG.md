@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- With the heroes layer enabled, `match.at()` now exposes `HeroState.teleport`
+  (HY-636). Inspect the reported start, planned destination, Travel target
+  handle when available, and pause-aware time left on an observed TP channel.
+
 - `match.at()` now reports `HeroState.active_modifiers` with the opt-in heroes
   layer (HY-636). Inspect individual instances, stacks, sources and observation
   ticks, including duplicates. Reported durations never trigger inferred expiry.

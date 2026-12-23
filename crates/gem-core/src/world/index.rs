@@ -6,7 +6,7 @@ use std::sync::Arc;
 use crate::collectors::{
     ActiveModifier, Cooldown, CourierHistory, CourierInventory, CourierSnapshot, CourierStatus,
     HeroFacing, HeroInventory, HeroTimer, HeroVisibilityEvent, InventoryHistory, PlayerSnapshot,
-    Rune, VisibilityState, WardEvent, WardType,
+    Rune, Teleport, VisibilityState, WardEvent, WardType,
 };
 use crate::state::game_clock::{ClockError, GameClock, ParseTimestampError, parse_timestamp};
 
@@ -90,6 +90,8 @@ pub struct HeroState {
     pub cooldowns: Vec<Cooldown>,
     /// Last observed live instances, independent of the dense sample cadence.
     pub active_modifiers: Option<Vec<ActiveModifier>>,
+    /// Unique observed teleport modifier with a nominal countdown at this tick.
+    pub teleport: Option<Teleport>,
     pub facing: Option<HeroFacing>,
     pub respawn: Option<HeroTimer>,
     pub buyback_cooldown: Option<HeroTimer>,
@@ -356,6 +358,11 @@ impl HeroTimeline {
             self.inventory
                 .status
                 .at_tick(tick, &self.hero_name[i], engine_s);
+        let modifiers = &self.inventory.modifiers;
+        let active_modifiers = modifiers.at_tick(tick, &self.hero_name[i]);
+        let teleport = active_modifiers
+            .as_deref()
+            .and_then(|rows| modifiers.teleport_at(tick, rows, engine_s));
         Some(HeroState {
             facing,
             respawn,
@@ -382,7 +389,8 @@ impl HeroTimeline {
             dire_visibility,
             ability_levels,
             inventory: self.inventory.at_tick(tick, &self.hero_name[i]),
-            active_modifiers: self.inventory.modifiers.at_tick(tick, &self.hero_name[i]),
+            active_modifiers,
+            teleport,
             cooldowns: self.inventory.cooldowns.at_tick(tick, &self.hero_name[i]),
             sample_tick,
             sample_age_ticks: tick - sample_tick,

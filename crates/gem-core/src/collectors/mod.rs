@@ -46,7 +46,8 @@ use players::PlayerCollector;
 pub use players::{
     ActiveModifier, CombatNameUpdate, Cooldown, CooldownKind, CounterRise, HeroFacing,
     HeroInventory, HeroTimer, IntervalSample, InventoryHistory, InventoryItem, LaneSample,
-    PlayerRecords, PlayerSnapshot, ScoreboardRow, StartingItem, TerminalHero, od_cell_index,
+    PlayerRecords, PlayerSnapshot, ScoreboardRow, StartingItem, Teleport, TerminalHero,
+    od_cell_index,
 };
 pub use postgame::{BuildingStatus, PermanentBuffFlags, PostgameRecords};
 pub use runes::{Rune, RuneCollector, RuneOutcome};
