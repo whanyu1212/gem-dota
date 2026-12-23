@@ -4,9 +4,12 @@
 
 mod cooldowns;
 mod dirty;
+mod modifiers;
 mod status;
 pub use cooldowns::{Cooldown, CooldownKind};
 use cooldowns::{CooldownHistory, CooldownReader};
+pub use modifiers::ActiveModifier;
+use modifiers::{ModifierHistory, ModifierTracker};
 use status::StatusHistory;
 pub use status::{HeroFacing, HeroTimer};
 
@@ -52,6 +55,7 @@ pub struct InventoryHistory {
     inventories: Vec<(u32, Option<HeroInventory>)>,
     pub(crate) cooldowns: CooldownHistory,
     pub(crate) status: StatusHistory,
+    pub(crate) modifiers: ModifierHistory,
 }
 
 impl InventoryHistory {
@@ -90,6 +94,7 @@ impl InventoryHistory {
 #[derive(Default)]
 pub(super) struct InventoryTracker {
     dirty: DirtyHeroes,
+    pub(super) modifiers: ModifierTracker,
     reader: InventoryReader,
     cooldowns: CooldownReader,
     last_tick: u32,
@@ -99,6 +104,7 @@ impl InventoryTracker {
     pub(super) fn on_schema(&mut self, schema: &SendTableSchema) {
         // The histories survive a schema replacement, so their tick guard must too.
         self.dirty = DirtyHeroes::new(schema);
+        self.modifiers.invalidate_all();
         self.reader = InventoryReader::default();
         self.cooldowns = CooldownReader::default();
     }
@@ -106,6 +112,9 @@ impl InventoryTracker {
     #[inline]
     pub(super) fn on_entity(&mut self, entity: &Entity, op: EntityOp, hero: bool) {
         self.dirty.on_entity(entity, op, hero);
+        if op.has(EntityOp::CREATED) || op.has(EntityOp::DELETED) {
+            self.modifiers.invalidate_slot(entity.index);
+        }
     }
 
     pub(super) fn on_packet_end(
@@ -124,6 +133,7 @@ impl InventoryTracker {
         // A regressing packet must not backdate even a cooldown-only change.
         if state.tick < self.last_tick {
             self.dirty.cooldowns.clear();
+            self.modifiers.invalidate_all();
             for pid in 0..PLAYERS {
                 self.dirty.defer(pid);
             }
@@ -145,15 +155,12 @@ impl InventoryTracker {
             changed &= changed - 1;
             histories[pid].status.update(state, &self.dirty);
         }
-        if pending == 0 {
-            return;
-        }
-        let heroes = identity.canonical_selection(state.manager, canonical);
+        let heroes = (pending != 0).then(|| identity.canonical_selection(state.manager, canonical));
         for (pid, history) in histories.iter_mut().enumerate() {
             if pending & (1 << pid) == 0 {
                 continue;
             }
-            let hero = heroes.slots[pid];
+            let hero = heroes.as_ref().and_then(|h| h.slots[pid]);
             let inventory = hero.and_then(|h| self.reader.read(snapshots, state, names, h));
             if history.observe(state.tick, inventory) {
                 let abilities = hero.map_or([None; ABILITY_SLOTS], |h| {
@@ -161,6 +168,7 @@ impl InventoryTracker {
                 });
                 let hero_name =
                     hero.map(|h| snapshots.snapshot_name(state.manager.schema(), names, h));
+                self.modifiers.bind(pid, hero.zip(hero_name.clone()));
                 let team = hero.and_then(|h| snapshots.team(state.manager.schema(), h));
                 let row = identity.live_team_row(state.manager, canonical, pid, team);
                 history
@@ -180,6 +188,7 @@ impl InventoryTracker {
                 self.dirty.defer(pid);
             }
         }
+        self.modifiers.finish_packet(state, snapshots, histories);
     }
 }
 

@@ -13,7 +13,8 @@ use std::collections::{BTreeMap, HashMap};
 pub use cells::od_cell_index;
 use inventory::InventoryTracker;
 pub use inventory::{
-    Cooldown, CooldownKind, HeroFacing, HeroInventory, HeroTimer, InventoryHistory, InventoryItem,
+    ActiveModifier, Cooldown, CooldownKind, HeroFacing, HeroInventory, HeroTimer, InventoryHistory,
+    InventoryItem,
 };
 pub use scoreboard::{CounterRise, ScoreboardRow};
 pub use snapshot::PlayerSnapshot;
@@ -25,6 +26,7 @@ use crate::schema::SendTableSchema;
 use crate::state::{
     combat_log::{CombatLogEntry, CombatLogType},
     entities::{Entity, EntityOp},
+    string_table::{StringTable, TableEntry},
 };
 
 use identity::PlayerIdentity;
@@ -126,11 +128,26 @@ impl PlayerCollector {
         }
     }
 
+    pub(super) fn on_string_table_update(
+        &mut self,
+        epoch: u64,
+        table: &StringTable,
+        changes: &[TableEntry],
+    ) {
+        if let Some(tracker) = &mut self.inventory {
+            tracker.modifiers.queue(epoch, table, changes);
+        }
+    }
+
     pub(super) fn observe_inventory(&mut self, replay: &Replay, canonical: &CanonicalHeroes) {
         if let (Some(tracker), Some(histories)) =
             (&mut self.inventory, &mut self.records.inventories)
-            && let Some(state) = replay.entity_state()
         {
+            let Some(state) = replay.entity_state() else {
+                // A missing schema must not accumulate pending rows across packets.
+                tracker.modifiers.invalidate_all();
+                return;
+            };
             tracker.on_packet_end(
                 state,
                 canonical,

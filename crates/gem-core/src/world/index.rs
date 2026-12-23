@@ -4,9 +4,9 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::collectors::{
-    Cooldown, CourierHistory, CourierInventory, CourierSnapshot, CourierStatus, HeroFacing,
-    HeroInventory, HeroTimer, HeroVisibilityEvent, InventoryHistory, PlayerSnapshot, Rune,
-    VisibilityState, WardEvent, WardType,
+    ActiveModifier, Cooldown, CourierHistory, CourierInventory, CourierSnapshot, CourierStatus,
+    HeroFacing, HeroInventory, HeroTimer, HeroVisibilityEvent, InventoryHistory, PlayerSnapshot,
+    Rune, VisibilityState, WardEvent, WardType,
 };
 use crate::state::game_clock::{ClockError, GameClock, ParseTimestampError, parse_timestamp};
 
@@ -88,6 +88,8 @@ pub struct HeroState {
     pub inventory: Option<(u32, HeroInventory)>,
     /// Latest packet-level cooldown readings for learned abilities and held items.
     pub cooldowns: Vec<Cooldown>,
+    /// Last observed live instances, independent of the dense sample cadence.
+    pub active_modifiers: Option<Vec<ActiveModifier>>,
     pub facing: Option<HeroFacing>,
     pub respawn: Option<HeroTimer>,
     pub buyback_cooldown: Option<HeroTimer>,
@@ -380,6 +382,7 @@ impl HeroTimeline {
             dire_visibility,
             ability_levels,
             inventory: self.inventory.at_tick(tick, &self.hero_name[i]),
+            active_modifiers: self.inventory.modifiers.at_tick(tick, &self.hero_name[i]),
             cooldowns: self.inventory.cooldowns.at_tick(tick, &self.hero_name[i]),
             sample_tick,
             sample_age_ticks: tick - sample_tick,

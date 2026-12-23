@@ -1,6 +1,6 @@
 //! PyO3 bridge exposing `gem_core::world::StateIndex` for lazy `match.at()` queries.
 
-use gem_core::collectors::{CooldownKind, HeroTimer, InventoryItem};
+use gem_core::collectors::{ActiveModifier, CooldownKind, HeroTimer, InventoryItem};
 use gem_core::world::{HeroState, StateIndex, StateQueryError, WorldState};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -24,6 +24,40 @@ fn items_to_py(py: Python<'_>, inventory: Vec<InventoryItem>) -> PyResult<Bound<
         ))?;
     }
     Ok(items)
+}
+
+fn modifiers_to_py(
+    py: Python<'_>,
+    modifiers: Option<Vec<ActiveModifier>>,
+) -> PyResult<Option<Bound<'_, PyList>>> {
+    let Some(modifiers) = modifiers else {
+        return Ok(None);
+    };
+    let rows = PyList::empty(py);
+    for m in modifiers {
+        rows.append(PyTuple::new(
+            py,
+            [
+                m.name.as_deref().into_pyobject(py)?.into_any(),
+                m.parent_handle.into_pyobject(py)?.into_any(),
+                m.index.into_pyobject(py)?.into_any(),
+                m.serial_num.into_pyobject(py)?.into_any(),
+                m.first_observed_tick.into_pyobject(py)?.into_any(),
+                m.observed_tick.into_pyobject(py)?.into_any(),
+                m.stack_count.into_pyobject(py)?.into_any(),
+                m.caster_handle.into_pyobject(py)?.into_any(),
+                m.caster_player_id.into_pyobject(py)?.into_any(),
+                m.ability_handle.into_pyobject(py)?.into_any(),
+                m.ability_name.as_deref().into_pyobject(py)?.into_any(),
+                m.ability_level.into_pyobject(py)?.into_any(),
+                m.creation_time_s().into_pyobject(py)?.into_any(),
+                m.duration_s().into_pyobject(py)?.into_any(),
+                m.aura_owner_handle.into_pyobject(py)?.into_any(),
+                m.aura_within_range.into_pyobject(py)?.into_any(),
+            ],
+        )?)?;
+    }
+    Ok(Some(rows))
 }
 
 fn hero_state_to_py<'py>(
@@ -92,6 +126,9 @@ fn hero_state_to_py<'py>(
                 .into_any(),
             h.respawn.map(timer).into_pyobject(py)?.into_any(),
             h.buyback_cooldown.map(timer).into_pyobject(py)?.into_any(),
+            modifiers_to_py(py, h.active_modifiers)?
+                .into_pyobject(py)?
+                .into_any(),
         ],
     )
 }

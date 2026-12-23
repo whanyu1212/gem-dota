@@ -301,7 +301,12 @@ Removal association uses modifier elapsed time or the pause-aware game clock;
 raw replay ticks continue during pauses and are only a fallback when neither
 pause-aware source is available.
 
-Alternative approach (refs): read the `ActiveModifiers` string table directly — each entry is a `CDOTAModifierBuffTableEntry` protobuf with a `player_ids` field (comma-separated player slots). Would give the same result for empty-group cases. Not currently implemented; requires parsing an additional string table of protobufs.
+The opt-in hero state index reads live `ActiveModifiers` updates separately from
+smoke events. Resolve `CDOTAModifierBuffTableEntry.parent` against canonical full
+hero handles at packet end. The eight 7.41/7.42 fixtures omit `player_ids`.
+Sign-on and copied full-packet tables contain future rows. Track incremental
+row replacements, including writes for non-heroes, and use `entry_type` for
+membership. Neither the optional `active` field nor duration determines it.
 
 ### Point-vision evidence boundaries
 

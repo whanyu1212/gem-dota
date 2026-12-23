@@ -756,3 +756,220 @@ fn courier_partial_status_late_names_and_slot_reset_are_causal() {
     );
     assert!(h.sample_at(13).is_none());
 }
+
+mod modifiers {
+    use super::*;
+    use crate::proto::{CdotaModifierBuffTableEntry as Buff, DotaModifierEntryType};
+
+    fn active(serial: i32) -> Buff {
+        Buff {
+            parent: Some(HERO),
+            index: Some(serial + 10),
+            serial_num: Some(serial),
+            modifier_class: Some(0),
+            caster: Some(HERO),
+            active: Some(false),
+            ..Default::default()
+        }
+    }
+
+    fn removed(serial: i32) -> Buff {
+        Buff {
+            entry_type: Some(DotaModifierEntryType::Removed as i32),
+            parent: Some(HERO),
+            index: Some(serial + 10),
+            serial_num: Some(serial),
+            ..Default::default()
+        }
+    }
+
+    impl Fixture {
+        fn table(&mut self, name: &str, key: &str) {
+            self.replay
+                .string_tables
+                .create(&CsvcMsgCreateStringTable {
+                    name: Some(name.into()),
+                    num_entries: Some(1),
+                    string_data: Some(Bits::names(key)),
+                    ..Default::default()
+                })
+                .unwrap();
+        }
+
+        fn write_modifiers(&mut self, rows: &[Buff]) {
+            let mut bits = Bits::default();
+            for buff in rows {
+                bits.put(5, 3); // next row, no key, value present
+                bits.put(buff.encoded_len() as u32, 17);
+                for byte in buff.encode_to_vec() {
+                    bits.put(u32::from(byte), 8);
+                }
+            }
+            let tables = &mut self.replay.string_tables;
+            let epoch = tables.epoch();
+            let update = CsvcMsgUpdateStringTable {
+                table_id: Some(tables.by_name("ActiveModifiers").unwrap().index() as i32),
+                num_changed_entries: Some(rows.len() as i32),
+                string_data: Some(bits.bytes),
+            };
+            tables
+                .update_with(&update, |table, entries| {
+                    self.collectors
+                        .on_string_table_update(epoch, table, entries);
+                })
+                .unwrap();
+        }
+
+        fn modifiers(&self, tick: u32) -> Option<Vec<ActiveModifier>> {
+            self.collectors
+                .players
+                .records
+                .inventories
+                .as_ref()
+                .unwrap()[0]
+                .modifiers
+                .at_tick(tick, "npc_dota_hero_axe")
+        }
+    }
+
+    #[test]
+    fn writes_without_entity_state_do_not_carry_into_later_packets() {
+        let mut f = Fixture::new();
+        f.table("ActiveModifiers", "0");
+        let manager = f.replay.entity_manager.take();
+        f.write_modifiers(&[active(1)]);
+        f.end();
+        f.replay.entity_manager = manager;
+        f.end();
+        assert_eq!(f.modifiers(1), None);
+        f.write_modifiers(&[active(2)]);
+        f.end();
+        assert_eq!(f.modifiers(2).unwrap()[0].first_observed_tick, 2);
+    }
+
+    #[test]
+    fn refresh_preserves_duplicates_and_replaces_optional_fields() {
+        let mut f = Fixture::new();
+        f.table("ActiveModifiers", "0");
+        f.table("ModifierNames", "modifier_x");
+        f.table("EntityNames", "item_a");
+        let first = Buff {
+            stack_count: Some(0),
+            duration: Some(0.1),
+            creation_time: Some(5.0),
+            ability: Some(ITEM),
+            ability_level: Some(1),
+            aura_owner: Some(OTHER_HERO),
+            aura_within_range: Some(false),
+            ..active(1)
+        };
+        f.write_modifiers(&[first.clone(), active(2)]);
+        f.end();
+        f.replay.tick = 100;
+        f.write_modifiers(&[Buff {
+            creation_time: Some(10.0),
+            ..active(1)
+        }]);
+        f.end();
+        let before = f.modifiers(99).unwrap();
+        assert_eq!(before.len(), 2);
+        let a = &before[0];
+        assert_eq!(a.name.as_deref(), Some("modifier_x"));
+        assert_eq!(a.name, before[1].name);
+        assert_eq!(a.caster_player_id, Some(0));
+        assert_eq!(a.stack_count, Some(0));
+        assert_eq!(a.duration_s(), Some(0.1));
+        assert_eq!(a.creation_time_s(), Some(5.0));
+        assert_eq!(a.ability_name.as_deref(), Some("item_a"));
+        assert_eq!(a.aura_owner_handle, Some(OTHER_HERO));
+        assert_eq!(a.aura_within_range, Some(false));
+        let after = f.modifiers(100).unwrap();
+        assert_eq!(after[1], before[1]);
+        let a = &after[0];
+        assert_eq!((a.first_observed_tick, a.observed_tick), (0, 100));
+        assert_eq!(a.creation_time_s(), Some(10.0));
+        assert_eq!(
+            (a.stack_count, a.duration_s(), a.ability_handle),
+            (None, None, None)
+        );
+    }
+
+    #[test]
+    fn replacement_by_another_parent_or_unmatched_removal_vacates_only_its_row() {
+        let mut f = Fixture::new();
+        f.table("ActiveModifiers", "0");
+        f.end();
+        assert_eq!(f.modifiers(0), None);
+        f.write_modifiers(&[active(1), active(2)]);
+        f.end();
+        f.write_modifiers(&[removed(99)]);
+        f.end();
+        assert_eq!(f.modifiers(2).unwrap()[0].serial_num, 2);
+        f.delta(OTHER_HERO, Some((0, 0)), 7, 4, &[0]);
+        f.write_modifiers(&[
+            removed(1),
+            Buff {
+                parent: Some(OTHER_HERO),
+                ..active(3)
+            },
+        ]);
+        f.end();
+        assert_eq!(f.modifiers(3), Some(vec![]));
+        assert_eq!(f.modifiers(1).unwrap().len(), 2);
+        f.delta(CONTROLLER, None, 7, 4, &[OTHER_HERO]);
+        f.end();
+        assert_eq!(f.modifiers(4), None);
+    }
+
+    #[test]
+    fn final_same_tick_write_wins_and_reuse_starts_new_lifetime() {
+        let mut f = Fixture::new();
+        f.table("ActiveModifiers", "0");
+        f.write_modifiers(&[active(1)]);
+        f.end();
+        f.write_modifiers(&[removed(1)]);
+        f.write_modifiers(&[active(1)]);
+        f.end();
+        assert_eq!(f.modifiers(1).unwrap()[0].first_observed_tick, 1);
+        f.replay.tick = 1;
+        f.write_modifiers(&[removed(1)]);
+        f.end();
+        assert_eq!(f.modifiers(1), Some(vec![]));
+        assert_eq!(f.modifiers(0).unwrap()[0].first_observed_tick, 0);
+    }
+
+    #[test]
+    fn missing_names_recycled_handles_corrupt_rows_and_table_reset() {
+        let mut f = Fixture::new();
+        f.table("ActiveModifiers", "0");
+        f.table("EntityNames", "item_a");
+        f.write_modifiers(&[Buff {
+            ability: Some(ITEM),
+            caster: Some(HERO | 1 << 14),
+            duration: Some(f32::NAN),
+            ..active(1)
+        }]);
+        f.item(1, 7);
+        f.end();
+        let row = &f.modifiers(0).unwrap()[0];
+        assert_eq!(row.name, None);
+        assert_eq!(row.ability_handle, Some(ITEM));
+        assert_eq!(row.ability_name, None);
+        assert_eq!(row.caster_player_id, None);
+        assert_eq!(row.duration_s(), None);
+        f.write_modifiers(&[Buff {
+            entry_type: Some(99),
+            ..active(2)
+        }]);
+        f.end();
+        assert_eq!(f.modifiers(1), None);
+        f.write_modifiers(&[active(3)]);
+        f.end();
+        assert_eq!(f.modifiers(2).unwrap()[0].serial_num, 3);
+        f.replay.string_tables.clear();
+        f.table("other", "0");
+        f.table("ActiveModifiers", "0");
+        f.end();
+        assert_eq!(f.modifiers(3), None);
+    }
+}

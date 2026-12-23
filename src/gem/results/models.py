@@ -1305,6 +1305,8 @@ class ParsedMatch:
         Requires parsing with ``state=True`` or ``state=StateConfig(...)``.
         The heroes and couriers layers include packet-level inventory changes.
         Use ``inventory.observed_tick`` for their timing when available.
+        Hero ``active_modifiers`` reflect live table observations through the query
+        tick, independently of the dense hero sample.
         Courier health and life state have a separate ``status_tick``.
 
         Args:

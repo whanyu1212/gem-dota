@@ -26,7 +26,7 @@ use crate::state::{
     entities::{Entity, EntityError, EntityManager, EntityOp, game_build_from_game_dir},
     game_clock::{ClockError, GameClockTracker, GameRules},
     game_events::{GameEvent, GameEvents},
-    string_table::{StringTables, TableError},
+    string_table::{StringTable, StringTables, TableEntry, TableError},
 };
 
 use self::clock_fields::{GAME_RULES_CLASS, GameRulesFields};
@@ -169,6 +169,16 @@ pub trait ReplayObserver {
 
     /// Runs after core processing of a selected inner message.
     fn on_inner_message(&mut self, _replay: &Replay, _message: &InnerMessage) {}
+
+    /// Live incremental changes in wire order, after successful decoding and
+    /// before merging into the table. Excludes sign-on and snapshot contents.
+    fn on_string_table_update(
+        &mut self,
+        _epoch: u64,
+        _table: &StringTable,
+        _changes: &[TableEntry],
+    ) {
+    }
 
     /// Runs after all messages in a packet have been applied.
     fn on_packet_end(&mut self, _replay: &Replay) {}
@@ -448,14 +458,14 @@ impl Replay {
             Ok(DemPacket | DemSignonPacket) => {
                 let packet_data = wire::decode_demo_packet_data(data)
                     .map_err(|source| proto_error("outer", type_id, source))?;
-                self.dispatch_packet(&packet_data, observer)?;
+                self.dispatch_packet(&packet_data, type_id == DemSignonPacket as u32, observer)?;
             }
             Ok(DemFullPacket) => {
                 if let Some(packet_data) = wire::decode_full_packet_data(data)
                     .map_err(|source| proto_error("outer", type_id, source))?
                 {
                     // Linear replay parsing already has the incremental string tables.
-                    self.dispatch_packet(&packet_data, observer)?;
+                    self.dispatch_packet(&packet_data, false, observer)?;
                 }
             }
             _ => (),
@@ -466,6 +476,7 @@ impl Replay {
     fn dispatch_packet(
         &mut self,
         data: &[u8],
+        signon: bool,
         observer: &mut impl ReplayObserver,
     ) -> Result<(), ReplayError> {
         let mut buf = std::mem::take(&mut self.inner_buffer);
@@ -483,7 +494,7 @@ impl Replay {
         buf.sort_by_priority(priority);
         let game_already_ended = self.messages.post_game_tick.is_some();
         let result: Result<(), ReplayError> = buf.iter(data).try_for_each(|(type_id, payload)| {
-            self.dispatch_inner(type_id, payload, observer)?;
+            self.dispatch_inner(type_id, payload, signon, observer)?;
             if observer.wants_inner_message(type_id) {
                 let message = InnerMessage {
                     type_id,
@@ -506,6 +517,7 @@ impl Replay {
         &mut self,
         type_id: u32,
         data: &[u8],
+        signon: bool,
         observer: &mut impl ReplayObserver,
     ) -> Result<(), ReplayError> {
         match type_id {
@@ -532,9 +544,14 @@ impl Replay {
                 }
             }
             UPDATE_TABLE => {
+                let epoch = self.string_tables.epoch();
                 let table = self
                     .string_tables
-                    .update(&decode(data, "inner", type_id)?)
+                    .update_with(&decode(data, "inner", type_id)?, |table, changes| {
+                        if !signon {
+                            observer.on_string_table_update(epoch, table, changes);
+                        }
+                    })
                     .map_err(ReplayError::StringTable)?;
                 if table.name() == INSTANCE_BASELINE {
                     self.refresh_baselines();
@@ -664,6 +681,91 @@ impl Replay {
 mod tests {
     use super::*;
     use crate::proto::{CDemoSendTables, CsvcMsgFlattenedSerializer, ProtoFlattenedSerializerT};
+
+    #[test]
+    fn modifiers_receive_only_live_incremental_table_updates() {
+        use crate::binary::test_bits::Bits;
+        use crate::proto::{
+            CDemoFullPacket, CDemoPacket, CDemoStringTables, CsvcMsgCreateStringTable,
+            CsvcMsgUpdateStringTable,
+            c_demo_string_tables::{ItemsT, TableT},
+        };
+        use EDemoCommands::*;
+
+        #[derive(Default)]
+        struct Updates(Vec<i64>);
+        impl ReplayObserver for Updates {
+            fn on_string_table_update(
+                &mut self,
+                _: u64,
+                table: &StringTable,
+                changes: &[TableEntry],
+            ) {
+                assert_eq!(table.name(), "ActiveModifiers");
+                self.0.extend(changes.iter().map(|entry| entry.index));
+            }
+        }
+
+        let mut replay = Replay::default();
+        let mut updates = Updates::default();
+        let name = Some("ActiveModifiers".to_owned());
+        let create = CsvcMsgCreateStringTable {
+            name: name.clone(),
+            num_entries: Some(1),
+            string_data: Some(vec![1]),
+            ..Default::default()
+        };
+        replay
+            .dispatch_inner(CREATE_TABLE, &create.encode_to_vec(), false, &mut updates)
+            .unwrap();
+
+        let payload = CsvcMsgUpdateStringTable {
+            table_id: Some(0),
+            num_changed_entries: Some(1),
+            string_data: Some(vec![1]),
+        }
+        .encode_to_vec();
+        let mut bits = Bits::default();
+        // UBitVar for svc_UpdateStringTable, then a single-byte size.
+        bits.put(0x10 | (UPDATE_TABLE & 15), 6);
+        bits.put(UPDATE_TABLE >> 4, 4);
+        bits.put(payload.len() as u32, 8);
+        for byte in payload {
+            bits.put(byte.into(), 8);
+        }
+        let packet = CDemoPacket {
+            data: Some(bits.bytes),
+        };
+        replay
+            .dispatch_outer(
+                DemSignonPacket as u32,
+                &packet.encode_to_vec(),
+                &mut updates,
+            )
+            .unwrap();
+        assert!(updates.0.is_empty());
+        replay
+            .dispatch_outer(DemPacket as u32, &packet.encode_to_vec(), &mut updates)
+            .unwrap();
+        assert_eq!(updates.0, [0]);
+        let full = CDemoFullPacket {
+            string_table: Some(CDemoStringTables {
+                tables: vec![TableT {
+                    table_name: name,
+                    items: vec![ItemsT {
+                        str: Some("0".into()),
+                        data: Some(vec![1]),
+                    }],
+                    ..Default::default()
+                }],
+            }),
+            packet: Some(packet),
+        };
+        replay
+            .dispatch_outer(DemFullPacket as u32, &full.encode_to_vec(), &mut updates)
+            .unwrap();
+        assert_eq!(updates.0, [0, 0]);
+    }
 
     #[test]
     fn keeps_schema_on_server_error() {

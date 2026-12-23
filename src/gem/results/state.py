@@ -190,6 +190,47 @@ class HeroTimer:
 
 
 @dataclass(frozen=True, slots=True)
+class ActiveModifier:
+    """One instance reported on a canonical hero by the ActiveModifiers table.
+
+    Attributes:
+        name: ModifierNames key, or None if unresolved.
+        parent_handle: Full hero handle, including the entity serial.
+        index: Modifier index on the parent, distinct from the string-table row.
+        serial_num: Instance serial. Use with parent_handle and index.
+        first_observed_tick: First live observation of this instance.
+        observed_tick: Latest payload at or before the query, including repeats.
+        stack_count: Reported stacks. Zero is explicit and None means omitted.
+        caster_handle: Full caster handle, if supplied.
+        caster_player_id: Player slot if the caster was a canonical hero at observation.
+        ability_handle: Full ability or item handle, if supplied.
+        ability_name: EntityNames key resolved at observation, if available.
+        ability_level: Reported ability level, if supplied.
+        creation_time_s: Raw engine game time in seconds. Can change on refresh.
+        duration_s: Reported duration in seconds. Does not determine removal.
+        aura_owner_handle: Full aura owner handle, if supplied.
+        aura_within_range: Reported in-range flag, if supplied.
+    """
+
+    name: str | None
+    parent_handle: int
+    index: int
+    serial_num: int
+    first_observed_tick: int
+    observed_tick: int
+    stack_count: int | None
+    caster_handle: int | None
+    caster_player_id: int | None
+    ability_handle: int | None
+    ability_name: str | None
+    ability_level: int | None
+    creation_time_s: float | None
+    duration_s: float | None
+    aura_owner_handle: int | None
+    aura_within_range: bool | None
+
+
+@dataclass(frozen=True, slots=True)
 class HeroState:
     """Causal snapshot of one canonical player hero at a queried tick.
 
@@ -219,6 +260,8 @@ class HeroState:
             for this hero. Independent of purchase events and dense samples.
         cooldowns: Packet observations for abilities with positive level and
             occupied hero item slots. Absence of an entry gives no cooldown evidence.
+        active_modifiers: Observed instances at the query tick, including passives and
+            duplicates. None means unknown and an empty tuple means observed empty.
         facing: Observed yaw, or None without a canonical rotation.
         respawn: Respawn timer using packet-level life state, or None if absent.
         buyback_cooldown: Timer from the player's team row, or None if unresolved.
@@ -254,6 +297,7 @@ class HeroState:
     facing: HeroFacing | None = None
     respawn: HeroTimer | None = None
     buyback_cooldown: HeroTimer | None = None
+    active_modifiers: tuple[ActiveModifier, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -472,6 +516,12 @@ def _materialize_timer(raw: tuple[float, float | None, int] | None, tick: int) -
     return HeroTimer(deadline, remaining, observed, tick - observed)
 
 
+def _materialize_modifiers(
+    rows: list[tuple[Any, ...]] | None,
+) -> tuple[ActiveModifier, ...] | None:
+    return None if rows is None else tuple(ActiveModifier(*row) for row in rows)
+
+
 def _materialize_game_state(raw: tuple[Any, ...]) -> GameState:
     (
         tick,
@@ -517,6 +567,7 @@ def _materialize_game_state(raw: tuple[Any, ...]) -> GameState:
             facing=HeroFacing(h[25][0], h[25][1], tick - h[25][1]) if h[25] is not None else None,
             respawn=_materialize_timer(h[26], tick),
             buyback_cooldown=_materialize_timer(h[27], tick),
+            active_modifiers=_materialize_modifiers(h[28]),
         )
         for h in raw_heroes
     )
