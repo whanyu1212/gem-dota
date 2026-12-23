@@ -6,8 +6,8 @@ use std::sync::Arc;
 use crate::collectors::{
     ActiveModifier, BuildingHistory, BuildingState, Cooldown, CourierHistory, CourierInventory,
     CourierSnapshot, CourierStatus, GlyphHistory, GlyphState, HeroFacing, HeroInventory, HeroTimer,
-    HeroVisibilityEvent, InventoryHistory, PlayerSnapshot, Rune, Teleport, UnitHistory, UnitState,
-    VisibilityState, WardEvent, WardType,
+    HeroVisibilityEvent, InventoryHistory, Movement, MovementHistory, PlayerSnapshot, Rune,
+    Teleport, UnitHistory, UnitState, VisibilityState, WardEvent, WardType,
 };
 use crate::state::game_clock::{ClockError, GameClock, ParseTimestampError, parse_timestamp};
 
@@ -98,6 +98,7 @@ pub struct HeroState {
     pub buyback_cooldown: Option<HeroTimer>,
     pub sample_tick: u32,
     pub sample_age_ticks: u32,
+    pub movement: Option<Movement>,
 }
 
 /// Reconstructed state of one active ward at a query tick.
@@ -133,6 +134,7 @@ pub struct CourierState {
     pub position: Option<(f64, f64)>,
     pub sample_tick: u32,
     pub sample_age_ticks: u32,
+    pub movement: Option<Movement>,
     pub handle: Option<u32>,
     pub status: Option<(u32, CourierStatus)>,
     pub inventory: Option<(u32, CourierInventory)>,
@@ -147,6 +149,7 @@ impl CourierState {
             position: c.x.zip(c.y),
             sample_tick: c.tick,
             sample_age_ticks: tick - c.tick,
+            movement: None,
             handle: history.map(|h| h.handle),
             status: history.and_then(|h| h.status_at(tick)),
             inventory: history.and_then(|h| h.inventory_at(tick)),
@@ -398,6 +401,7 @@ impl HeroTimeline {
             cooldowns: self.inventory.cooldowns.at_tick(tick, &self.hero_name[i]),
             sample_tick,
             sample_age_ticks: tick - sample_tick,
+            movement: None,
         })
     }
 }
@@ -448,6 +452,7 @@ pub struct StateIndex {
     heroes: Vec<HeroTimeline>,
     wards: Vec<WardRecord>,
     runes: Vec<RuneRecord>,
+    movement: Option<Box<MovementHistory>>,
     units: Vec<UnitHistory>,
     buildings: Vec<BuildingHistory>,
     glyphs: Option<GlyphHistory>,
@@ -457,6 +462,15 @@ pub struct StateIndex {
 }
 
 impl StateIndex {
+    /// Attach movement only when the index opted in.
+    #[must_use]
+    pub fn with_movement(mut self, history: Option<Box<MovementHistory>>) -> Self {
+        if self.config.movement_hz().is_some() {
+            self.movement = history;
+        }
+        self
+    }
+
     /// Attach sparse unit lives when the units layer was selected.
     #[must_use]
     pub fn with_units(mut self, histories: Option<Vec<UnitHistory>>) -> Self {
@@ -576,6 +590,7 @@ impl StateIndex {
             heroes,
             wards,
             runes,
+            movement: None,
             units: Vec::new(),
             buildings: Vec::new(),
             glyphs: None,
@@ -665,7 +680,14 @@ impl StateIndex {
         let heroes = self
             .heroes
             .iter()
-            .filter_map(|timeline| timeline.at_tick(tick, engine_s))
+            .filter_map(|timeline| {
+                let mut hero = timeline.at_tick(tick, engine_s)?;
+                hero.movement = self
+                    .movement
+                    .as_ref()
+                    .and_then(|m| m.hero_at(hero.player_id, &hero.hero_name, tick));
+                Some(hero)
+            })
             .collect();
 
         let ward_upper = self.wards.partition_point(|w| w.placed_tick <= tick);
@@ -699,7 +721,12 @@ impl StateIndex {
         let couriers = if let Some(histories) = &self.courier_histories {
             histories
                 .iter()
-                .filter_map(|h| Some(CourierState::from_sample(h.sample_at(tick)?, tick, Some(h))))
+                .enumerate()
+                .filter_map(|(i, h)| {
+                    let mut courier = CourierState::from_sample(h.sample_at(tick)?, tick, Some(h));
+                    courier.movement = self.movement.as_ref().and_then(|m| m.courier_at(i, tick));
+                    Some(courier)
+                })
                 .collect()
         } else if courier_idx == 0 {
             Vec::new()

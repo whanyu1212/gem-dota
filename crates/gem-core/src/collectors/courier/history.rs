@@ -121,7 +121,7 @@ impl Paths {
 pub(in crate::collectors) struct CourierTracker {
     pub(in crate::collectors) histories: Vec<CourierHistory>,
     // Only current lifetimes participate in invalidation and sampling.
-    live: Vec<usize>,
+    pub(in crate::collectors) live: Vec<usize>,
     paths: Vec<Option<Box<Paths>>>,
     // Reverse links include the courier itself and unresolved item slots.
     // Slots invalidate. Only full handles supply values.

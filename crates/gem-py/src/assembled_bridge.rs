@@ -20,7 +20,7 @@ use gem_core::post_parse::{
 };
 use gem_core::replay::{ReplayError, parse_replay_file};
 use gem_core::state::combat_log::CombatLogSource;
-use gem_core::world::{StateConfig, StateIndex, StateLayers};
+use gem_core::world::{StateConfig, StateIndex};
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -1503,7 +1503,7 @@ impl NativeAssembledMatch {
 
 /// Parses and runs the full post-parse assembly pipeline in Rust inside `py.detach()`.
 #[pyfunction]
-#[pyo3(signature = (path, hero_catalog, camp_centres, ancients, state_layers = None))]
+#[pyo3(signature = (path, hero_catalog, camp_centres, ancients, state_layers = None, movement_hz = None))]
 fn parse_assembled_match(
     py: Python<'_>,
     path: PathBuf,
@@ -1511,28 +1511,29 @@ fn parse_assembled_match(
     camp_centres: Vec<(i64, f64, f64)>,
     ancients: Vec<String>,
     state_layers: Option<Vec<String>>,
+    movement_hz: Option<u8>,
 ) -> PyResult<NativeAssembledMatch> {
-    let state_config = match state_layers {
+    let mut state_config = match state_layers {
         Some(names) => Some(
             StateConfig::try_from_layer_names(names)
                 .map_err(|err| PyValueError::new_err(err.to_string()))?,
         ),
         None => None,
     };
+    if let Some(hz) = movement_hz {
+        let config = state_config
+            .ok_or_else(|| PyValueError::new_err("movement_hz requires state layers"))?;
+        state_config = Some(
+            config
+                .with_movement(hz)
+                .map_err(|err| PyValueError::new_err(err.to_string()))?,
+        );
+    }
     py.detach(|| {
         let mut collectors =
             EntityCollectors::new(hero_catalog, 150).with_neutral_camps(camp_centres.clone());
-        if state_config.is_some_and(|config| config.layers.contains(StateLayers::HEROES)) {
-            collectors = collectors.with_hero_inventory();
-        }
-        if state_config.is_some_and(|config| config.layers.contains(StateLayers::UNITS)) {
-            collectors = collectors.with_unit_state();
-        }
-        if state_config.is_some_and(|config| config.layers.contains(StateLayers::BUILDINGS)) {
-            collectors = collectors.with_building_state();
-        }
-        if state_config.is_some_and(|config| config.layers.contains(StateLayers::COURIERS)) {
-            collectors = collectors.with_courier_state();
+        if let Some(config) = state_config {
+            collectors = collectors.with_state(config);
         }
         let mut replay =
             parse_replay_file(&path, &mut collectors).map_err(|err| io_err_to_py(err, path))?;

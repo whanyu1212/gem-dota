@@ -115,6 +115,10 @@ impl PlayerCollector {
         }
     }
 
+    pub(super) fn inventories(&self) -> Option<&[InventoryHistory; 10]> {
+        self.records.inventories.as_deref()
+    }
+
     pub(super) fn enable_inventory(&mut self) {
         self.inventory = Some(Box::default());
         self.records.inventories = Some(Box::default());

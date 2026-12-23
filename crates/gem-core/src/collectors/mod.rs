@@ -9,6 +9,7 @@ mod draft;
 mod fields;
 mod gold_ledger;
 mod modifiers;
+mod movement;
 mod neutral_camps;
 mod objectives;
 mod players;
@@ -42,6 +43,8 @@ use gold_ledger::GoldLedgerCollector;
 pub use gold_ledger::{
     BuybackSpend, GoldLedger, IntervalPlayerStats, IntervalSnapshot, LedgerSample,
 };
+use movement::MovementTracker;
+pub use movement::{Movement, MovementHistory};
 use neutral_camps::NeutralCampCollector;
 pub use neutral_camps::{CampStack, NeutralCampRecords, NeutralCreep, NeutralSpawner, StackCredit};
 use objectives::ObjectiveCollector;
@@ -72,6 +75,7 @@ pub struct CollectedRecords {
     pub draft: Vec<DraftEvent>,
     pub courier: Vec<CourierSnapshot>,
     pub glyph_history: Option<GlyphHistory>,
+    pub movement: Option<Box<MovementHistory>>,
     pub unit_histories: Option<Vec<UnitHistory>>,
     pub building_histories: Option<Vec<BuildingHistory>>,
     pub courier_histories: Option<Vec<CourierHistory>>,
@@ -97,6 +101,7 @@ pub struct MatchCollectorRecords {
     pub draft: Vec<DraftEvent>,
     pub courier: Vec<CourierSnapshot>,
     pub glyph_history: Option<GlyphHistory>,
+    pub movement: Option<Box<MovementHistory>>,
     pub unit_histories: Option<Vec<UnitHistory>>,
     pub building_histories: Option<Vec<BuildingHistory>>,
     pub courier_histories: Option<Vec<CourierHistory>>,
@@ -141,6 +146,7 @@ pub struct EntityCollectors {
     draft: DraftCollector,
     courier: CourierCollector,
     modifier_batch: Option<Box<modifiers::ModifierBatch>>,
+    movement: Option<Box<MovementTracker>>,
     unit_tracker: Option<Box<UnitTracker>>,
     building_tracker: Option<Box<BuildingTracker>>,
     courier_tracker: Option<Box<CourierTracker>>,
@@ -163,6 +169,7 @@ impl EntityCollectors {
             draft: DraftCollector::new(catalog),
             courier: CourierCollector::new(courier_interval),
             modifier_batch: None,
+            movement: None,
             unit_tracker: None,
             building_tracker: None,
             courier_tracker: None,
@@ -182,6 +189,29 @@ impl EntityCollectors {
     pub fn with_hero_inventory(mut self) -> Self {
         self.modifier_batch.get_or_insert_with(Box::default);
         self.players.enable_inventory();
+        self
+    }
+
+    /// Enable the histories needed for the requested world state.
+    #[must_use]
+    pub fn with_state(mut self, config: crate::world::StateConfig) -> Self {
+        use crate::world::StateLayers;
+
+        if config.layers.contains(StateLayers::HEROES) {
+            self = self.with_hero_inventory();
+        }
+        if config.layers.contains(StateLayers::UNITS) {
+            self = self.with_unit_state();
+        }
+        if config.layers.contains(StateLayers::BUILDINGS) {
+            self = self.with_building_state();
+        }
+        if config.layers.contains(StateLayers::COURIERS) {
+            self = self.with_courier_state();
+        }
+        self.movement = config
+            .movement_hz()
+            .map(|hz| Box::new(MovementTracker::new(hz, config.layers)));
         self
     }
 
@@ -241,6 +271,7 @@ impl EntityCollectors {
             draft: self.draft.finish(),
             courier: self.courier.finish(),
             glyph_history,
+            movement: self.movement.map(|t| t.history),
             unit_histories: self.unit_tracker.map(|t| t.histories),
             building_histories,
             courier_histories: self.courier_tracker.map(|t| t.histories),
@@ -282,6 +313,7 @@ impl EntityCollectors {
             draft: self.draft.finish(),
             courier: self.courier.finish(),
             glyph_history,
+            movement: self.movement.map(|t| t.history),
             unit_histories: self.unit_tracker.map(|t| t.histories),
             building_histories,
             courier_histories: self.courier_tracker.map(|t| t.histories),
@@ -462,6 +494,9 @@ impl ReplayObserver for EntityCollectors {
         if let Some(tracker) = &mut self.unit_tracker {
             tracker.on_schema(schema);
         }
+        if let Some(tracker) = &mut self.movement {
+            tracker.on_schema(schema);
+        }
         self.canonical.on_schema(schema);
         self.courier.on_schema();
         if let Some(tracker) = &mut self.courier_tracker {
@@ -491,6 +526,13 @@ impl ReplayObserver for EntityCollectors {
                 tracker.on_departure(state, entity);
             } else if let Some(previous) = displaced.as_deref().filter(|e| e.active) {
                 tracker.on_departure(state, previous);
+            }
+        }
+        if let Some(tracker) = &mut self.movement {
+            if op.has(EntityOp::LEFT) {
+                tracker.on_departure(state.tick, entity);
+            } else if let Some(previous) = displaced.as_deref() {
+                tracker.on_departure(state.tick, previous);
             }
         }
         if displaced.is_some()
@@ -682,6 +724,16 @@ impl ReplayObserver for EntityCollectors {
             && let Some(state) = replay.entity_state()
         {
             tracker.on_packet_end(state, self.courier.sampled_at(state.tick));
+        }
+        if let Some(tracker) = &mut self.movement
+            && let Some(state) = replay.entity_state()
+        {
+            tracker.on_packet_end(
+                state,
+                &self.canonical,
+                self.players.inventories(),
+                self.courier_tracker.as_deref(),
+            );
         }
     }
 

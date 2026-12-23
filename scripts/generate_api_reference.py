@@ -103,6 +103,7 @@ TARGETS_BY_PAGE: dict[str, list[str]] = {
         "gem.results.state.ActiveModifier",
         "gem.results.state.Teleport",
         "gem.results.state.HeroFacing",
+        "gem.results.state.Movement",
         "gem.results.state.HeroTimer",
         "gem.results.state.Cooldown",
         "gem.results.state.HeroInventory",

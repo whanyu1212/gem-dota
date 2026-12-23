@@ -82,6 +82,10 @@ fn teleport_to_py(py: Python<'_>, tp: Teleport) -> PyResult<Bound<'_, PyTuple>> 
     )
 }
 
+fn movement_row(m: gem_core::collectors::Movement) -> (u32, (f32, f32), u32, u32) {
+    (m.handle, m.position, m.sample_tick, m.position_tick)
+}
+
 fn hero_state_to_py<'py>(
     py: Python<'py>,
     h: HeroState,
@@ -156,6 +160,7 @@ fn hero_state_to_py<'py>(
                 .transpose()?
                 .into_pyobject(py)?
                 .into_any(),
+            h.movement.map(movement_row).into_pyobject(py)?.into_any(),
         ],
     )
 }
@@ -220,6 +225,7 @@ fn world_state_to_py<'py>(
             c.handle,
             status,
             inventory,
+            c.movement.map(movement_row),
         );
         couriers.append(item)?;
     }

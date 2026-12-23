@@ -208,6 +208,7 @@ from gem.results.state import (
     HeroState,
     HeroTimer,
     InventoryItem,
+    Movement,
     RuneState,
     StateConfig,
     Teleport,
@@ -233,7 +234,8 @@ def parse(path: str | Path, *, state: bool | StateConfig = False) -> ParsedMatch
         state: Opt-in point-in-time world-state reconstruction backing
             :meth:`ParsedMatch.at`. Pass ``True`` for the default layers
             (``heroes``, ``wards``, ``runes``, ``couriers``, ``buildings``, ``units``) or a
-            :class:`StateConfig` to pick specific layers. Defaults to
+            :class:`StateConfig` to pick layers or enable movement with
+            ``StateConfig(movement_hz=15)``. Defaults to
             ``False`` (zero extra memory or parse overhead).
 
     Returns:
@@ -464,6 +466,7 @@ __all__ = [
     "Teleport",
     "Cooldown",
     "HeroFacing",
+    "Movement",
     "HeroTimer",
     "HeroInventory",
     "InventoryItem",
