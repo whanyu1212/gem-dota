@@ -26,7 +26,6 @@ use crate::schema::SendTableSchema;
 use crate::state::{
     combat_log::{CombatLogEntry, CombatLogType},
     entities::{Entity, EntityOp},
-    string_table::{StringTable, TableEntry},
 };
 
 use identity::PlayerIdentity;
@@ -128,18 +127,12 @@ impl PlayerCollector {
         }
     }
 
-    pub(super) fn on_string_table_update(
+    pub(super) fn observe_inventory(
         &mut self,
-        epoch: u64,
-        table: &StringTable,
-        changes: &[TableEntry],
+        replay: &Replay,
+        canonical: &CanonicalHeroes,
+        batch: &super::modifiers::ModifierBatch,
     ) {
-        if let Some(tracker) = &mut self.inventory {
-            tracker.modifiers.queue(epoch, table, changes);
-        }
-    }
-
-    pub(super) fn observe_inventory(&mut self, replay: &Replay, canonical: &CanonicalHeroes) {
         if let (Some(tracker), Some(histories)) =
             (&mut self.inventory, &mut self.records.inventories)
         {
@@ -154,6 +147,7 @@ impl PlayerCollector {
                 &self.identity,
                 &mut self.reader,
                 histories,
+                batch,
             );
         }
     }

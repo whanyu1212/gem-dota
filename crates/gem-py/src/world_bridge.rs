@@ -247,7 +247,26 @@ fn world_state_to_py<'py>(
             b.destroyed(),
             b.destroyed_tick,
         );
-        buildings.append((identity, status))?;
+        let protection = (
+            b.glyph_active,
+            b.glyph_applied_tick,
+            b.backdoor_ability,
+            b.backdoor_active,
+            b.backdoor_applied_tick,
+            b.protection_observed_tick,
+        );
+        buildings.append((identity, status, protection))?;
+    }
+    let glyphs = PyList::empty(py);
+    for g in state.glyphs {
+        glyphs.append((
+            g.team,
+            g.last_use_tick,
+            g.charges,
+            g.cooldown_end_s,
+            g.active_end_s,
+            g.observed_tick,
+        ))?;
     }
 
     let layers = state.layers.names();
@@ -263,6 +282,7 @@ fn world_state_to_py<'py>(
             runes.into_any(),
             couriers.into_any(),
             buildings.into_any(),
+            glyphs.into_any(),
         ],
     )
 }

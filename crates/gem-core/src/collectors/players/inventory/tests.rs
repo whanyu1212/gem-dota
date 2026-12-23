@@ -20,13 +20,6 @@ const OTHER_HERO: u32 = 4;
 const COURIER: u32 = 5;
 
 impl Bits {
-    fn key(&mut self, name: &str) {
-        self.put(3, 3); // next index, literal key
-        for byte in name.bytes().chain([0]) {
-            self.put(u32::from(byte), 8);
-        }
-    }
-
     fn names(name: &str) -> Vec<u8> {
         let mut bits = Self::default();
         bits.key(name);

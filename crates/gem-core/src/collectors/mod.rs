@@ -8,6 +8,7 @@ mod courier;
 mod draft;
 mod fields;
 mod gold_ledger;
+mod modifiers;
 mod neutral_camps;
 mod objectives;
 mod players;
@@ -28,7 +29,7 @@ use fields::{UNCOMPUTED_SIG, paths_sig_mask};
 
 pub use advantage::AdvantageSample;
 use buildings::BuildingTracker;
-pub use buildings::{BuildingHistory, BuildingKind, BuildingState};
+pub use buildings::{BuildingHistory, BuildingKind, BuildingState, GlyphHistory, GlyphState};
 use courier::CourierTracker;
 pub use courier::{
     CourierCollector, CourierHistory, CourierInventory, CourierSnapshot, CourierStatus,
@@ -65,6 +66,7 @@ pub use wards::{WardEvent, WardObservation, WardType};
 pub struct CollectedRecords {
     pub draft: Vec<DraftEvent>,
     pub courier: Vec<CourierSnapshot>,
+    pub glyph_history: Option<GlyphHistory>,
     pub building_histories: Option<Vec<BuildingHistory>>,
     pub courier_histories: Option<Vec<CourierHistory>>,
     pub runes: Vec<Rune>,
@@ -88,6 +90,7 @@ pub struct CollectedRecords {
 pub struct MatchCollectorRecords {
     pub draft: Vec<DraftEvent>,
     pub courier: Vec<CourierSnapshot>,
+    pub glyph_history: Option<GlyphHistory>,
     pub building_histories: Option<Vec<BuildingHistory>>,
     pub courier_histories: Option<Vec<CourierHistory>>,
     pub runes: Vec<Rune>,
@@ -130,6 +133,7 @@ pub struct EntityCollectors {
     canonical: CanonicalHeroes,
     draft: DraftCollector,
     courier: CourierCollector,
+    modifier_batch: Option<Box<modifiers::ModifierBatch>>,
     building_tracker: Option<Box<BuildingTracker>>,
     courier_tracker: Option<Box<CourierTracker>>,
     runes: RuneCollector,
@@ -150,6 +154,7 @@ impl EntityCollectors {
             canonical: CanonicalHeroes::default(),
             draft: DraftCollector::new(catalog),
             courier: CourierCollector::new(courier_interval),
+            modifier_batch: None,
             building_tracker: None,
             courier_tracker: None,
             runes: RuneCollector::default(),
@@ -166,6 +171,7 @@ impl EntityCollectors {
     /// Collects historical hero inventory, cooldowns, status and modifiers at packet boundaries.
     #[must_use]
     pub fn with_hero_inventory(mut self) -> Self {
+        self.modifier_batch.get_or_insert_with(Box::default);
         self.players.enable_inventory();
         self
     }
@@ -173,6 +179,7 @@ impl EntityCollectors {
     /// Collect packet-level map buildings independently of the hero layer.
     #[must_use]
     pub fn with_building_state(mut self) -> Self {
+        self.modifier_batch.get_or_insert_with(Box::default);
         self.building_tracker = Some(Box::default());
         self
     }
@@ -209,10 +216,15 @@ impl EntityCollectors {
         let postgame = postgame::postgame_records(&objectives, details);
 
         let (wards, ward_events) = self.wards.finish();
+        let (building_histories, glyph_history) = self
+            .building_tracker
+            .map(|t| (t.histories, t.glyphs.history))
+            .unzip();
         CollectedRecords {
             draft: self.draft.finish(),
             courier: self.courier.finish(),
-            building_histories: self.building_tracker.map(|t| t.histories),
+            glyph_history,
+            building_histories,
             courier_histories: self.courier_tracker.map(|t| t.histories),
             runes: self.runes.finish(&replay.messages.chat_events),
             buybacks: self.gold_ledger.buybacks.spends,
@@ -244,10 +256,15 @@ impl EntityCollectors {
         let neutral_camps = self
             .neutral_camps
             .map_or_else(NeutralCampRecords::default, NeutralCampCollector::finish);
+        let (building_histories, glyph_history) = self
+            .building_tracker
+            .map(|t| (t.histories, t.glyphs.history))
+            .unzip();
         MatchCollectorRecords {
             draft: self.draft.finish(),
             courier: self.courier.finish(),
-            building_histories: self.building_tracker.map(|t| t.histories),
+            glyph_history,
+            building_histories,
             courier_histories: self.courier_tracker.map(|t| t.histories),
             runes: self.runes.finish(&replay.messages.chat_events),
             buybacks: self.gold_ledger.buybacks.spends,
@@ -414,6 +431,9 @@ impl EntityCollectors {
 
 impl ReplayObserver for EntityCollectors {
     fn on_schema(&mut self, schema: &SendTableSchema) {
+        if let Some(batch) = &mut self.modifier_batch {
+            batch.writes.clear();
+        }
         if let Some(tracker) = &mut self.building_tracker {
             tracker.on_schema(schema);
         }
@@ -598,21 +618,31 @@ impl ReplayObserver for EntityCollectors {
     }
 
     fn on_chat_event(&mut self, event: &ChatEvent) {
+        if let Some(tracker) = &mut self.building_tracker {
+            tracker.on_chat_event(event);
+        }
         self.objectives.on_chat_event(event);
     }
 
     fn on_string_table_update(&mut self, epoch: u64, table: &StringTable, changes: &[TableEntry]) {
-        self.players.on_string_table_update(epoch, table, changes);
+        if let Some(batch) = &mut self.modifier_batch {
+            batch.queue(epoch, table, changes);
+        }
     }
 
     fn on_packet_end(&mut self, replay: &Replay) {
-        if let Some(tracker) = &mut self.building_tracker
-            && let Some(state) = replay.entity_state()
-        {
-            tracker.on_packet_end(state);
-        }
         self.visibility.on_packet_end(replay, &self.canonical);
-        self.players.observe_inventory(replay, &self.canonical);
+        if let Some(batch) = &mut self.modifier_batch {
+            batch.finish(&replay.string_tables);
+            if let Some(tracker) = &mut self.building_tracker
+                && let Some(state) = replay.entity_state()
+            {
+                tracker.on_packet_end(state, batch);
+            }
+            self.players
+                .observe_inventory(replay, &self.canonical, batch);
+            batch.writes.clear();
+        }
         if let Some(tracker) = &mut self.courier_tracker
             && let Some(state) = replay.entity_state()
         {

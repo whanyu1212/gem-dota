@@ -126,6 +126,7 @@ impl InventoryTracker {
         identity: &PlayerIdentity,
         snapshots: &mut SnapshotReader,
         histories: &mut [InventoryHistory; PLAYERS],
+        batch: &crate::collectors::modifiers::ModifierBatch,
     ) {
         let names = state.string_tables.by_name(ENTITY_NAMES);
         let pending = self
@@ -190,7 +191,8 @@ impl InventoryTracker {
                 self.dirty.defer(pid);
             }
         }
-        self.modifiers.finish_packet(state, snapshots, histories);
+        self.modifiers
+            .finish_packet(state, snapshots, histories, batch);
     }
 }
 

@@ -7,6 +7,13 @@ pub(crate) struct Bits {
 }
 
 impl Bits {
+    pub(crate) fn key(&mut self, name: &str) {
+        self.put(3, 3); // next index, literal key
+        for byte in name.bytes().chain([0]) {
+            self.put(u32::from(byte), 8);
+        }
+    }
+
     pub(crate) fn put(&mut self, value: u32, width: usize) {
         for bit in 0..width {
             if self.pos % 8 == 0 {

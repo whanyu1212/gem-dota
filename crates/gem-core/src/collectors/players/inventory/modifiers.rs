@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use prost::Message;
+use crate::collectors::modifiers::{ModifierBatch, modifier_name, valid_entry};
 
 use super::teleport::{Channel, Incoming, Teleport};
 use super::{
@@ -14,9 +14,6 @@ use super::{
 use crate::proto::{CdotaModifierBuffTableEntry as Buff, DotaModifierEntryType};
 use crate::replay::EntityReplayState;
 use crate::state::entities::{Entity, SLOT_MASK};
-use crate::state::string_table::{StringTable, TableEntry};
-
-const TABLE: &str = "ActiveModifiers";
 
 /// One observed instance. Optional fields describe the latest payload only.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -126,8 +123,6 @@ struct Binding {
 pub(in crate::collectors::players) struct ModifierTracker {
     bindings: [Binding; PLAYERS],
     table: Option<(u64, usize)>,
-    // Pending writes resolve against entities at the completed packet boundary.
-    pending: Vec<(i64, Vec<u8>)>,
     // Row -> (player, reusable history track). Rows are sparse and untrusted.
     owners: HashMap<i64, (usize, usize)>,
     invalid: HashSet<i64>,
@@ -136,23 +131,6 @@ pub(in crate::collectors::players) struct ModifierTracker {
 }
 
 impl ModifierTracker {
-    pub(in crate::collectors::players) fn queue(
-        &mut self,
-        epoch: u64,
-        table: &StringTable,
-        changes: &[TableEntry],
-    ) {
-        if table.name() != TABLE {
-            return;
-        }
-        self.select_table(Some((epoch, table.index())));
-        self.pending.extend(
-            changes
-                .iter()
-                .map(|entry| (entry.index, entry.value.clone())),
-        );
-    }
-
     fn select_table(&mut self, table: Option<(u64, usize)>) {
         if self.table != table {
             self.invalidate_all();
@@ -161,7 +139,6 @@ impl ModifierTracker {
     }
 
     pub(in crate::collectors::players) fn invalidate_all(&mut self) {
-        self.pending.clear();
         self.invalid.clear();
         self.incoming.clear();
         for binding in &mut self.bindings {
@@ -199,9 +176,9 @@ impl ModifierTracker {
         state: EntityReplayState<'_>,
         reader: &mut SnapshotReader,
         histories: &mut [InventoryHistory; PLAYERS],
+        batch: &ModifierBatch,
     ) {
-        let tables = state.string_tables;
-        self.select_table(tables.by_name(TABLE).map(|t| (tables.epoch(), t.index())));
+        self.select_table(batch.table);
         for (pid, binding) in self.bindings.iter_mut().enumerate() {
             if std::mem::take(&mut binding.reset) {
                 binding.observed = false;
@@ -214,12 +191,9 @@ impl ModifierTracker {
                 }
             }
         }
-        let mut pending = std::mem::take(&mut self.pending);
-        for (row, bytes) in pending.drain(..) {
-            let buff = Buff::decode(bytes.as_slice()).ok();
-            self.apply(state, reader, histories, row, buff);
+        for (row, buff) in &batch.writes {
+            self.apply(state, reader, histories, *row, buff.as_ref());
         }
-        self.pending = pending;
         for (pid, (history, binding)) in histories.iter_mut().zip(&self.bindings).enumerate() {
             let markers = self
                 .incoming
@@ -242,7 +216,7 @@ impl ModifierTracker {
         reader: &mut SnapshotReader,
         histories: &mut [InventoryHistory; PLAYERS],
         row: i64,
-        buff: Option<Buff>,
+        buff: Option<&Buff>,
     ) {
         self.incoming.remove(&row);
         let previous = self.owners.remove(&row).and_then(|(pid, slot)| {
@@ -267,18 +241,9 @@ impl ModifierTracker {
         if kind == DotaModifierEntryType::Removed {
             return;
         }
-        let name = buff
-            .modifier_class
-            .and_then(|class| {
-                state
-                    .string_tables
-                    .by_name("ModifierNames")?
-                    .get(i64::from(class))
-            })
-            .filter(|e| !e.key.is_empty())
-            .map(|e| &e.key);
+        let name = modifier_name(state.string_tables, buff);
         if name.map(Arc::as_ref) == Some("modifier_boots_of_travel_incoming")
-            && let Some(marker) = Incoming::from_buff(&buff, parent)
+            && let Some(marker) = Incoming::from_buff(buff, parent)
             && let Some(owner) = self.player(marker.caster)
         {
             self.incoming.insert(row, (owner, marker));
@@ -305,7 +270,7 @@ impl ModifierTracker {
             .filter(|name| !name.is_empty());
         let value = ActiveModifier {
             channel: (name.as_deref() == Some("modifier_teleporting"))
-                .then(|| Box::new(Channel::from_buff(&buff))),
+                .then(|| Box::new(Channel::from_buff(buff))),
             name,
             parent_handle: parent,
             index,
@@ -335,15 +300,4 @@ impl ModifierTracker {
         self.owners.insert(row, (pid, slot));
         self.bindings[pid].observed = true;
     }
-}
-
-fn valid_entry(buff: Buff) -> Option<(Buff, (u32, i32, i32), DotaModifierEntryType)> {
-    let kind = DotaModifierEntryType::try_from(
-        buff.entry_type
-            .unwrap_or(DotaModifierEntryType::Active as i32),
-    )
-    .ok()?;
-    let parent = buff.parent.filter(|&h| h != NULL_HANDLE)?;
-    let id = (parent, buff.index?, buff.serial_num?);
-    Some((buff, id, kind))
 }

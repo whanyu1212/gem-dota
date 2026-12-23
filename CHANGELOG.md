@@ -12,7 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Query tower, barracks, Ancient, fountain and outpost health, life state,
   position and team with `match.at(tick=...).buildings` (HY-636). Enable
   `state=True` or select the `buildings` layer. Destroyed buildings remain
-  available with the tick when their health first reached zero.
+  available with the tick when their health first reached zero. The same
+  layer tracks glyph and backdoor effects per building. Use `state.glyph(2)`
+  or `state.glyph(3)` for team glyph uses, cooldowns and available charges
+  where the replay reports them.
 
 - With the heroes layer enabled, `match.at()` now exposes `HeroState.teleport`
   (HY-636). Inspect the reported start, planned destination, Travel target
