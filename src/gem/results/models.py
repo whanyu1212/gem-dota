@@ -1309,6 +1309,8 @@ class ParsedMatch:
         tick, independently of the dense hero sample. Hero ``teleport`` reports the
         observed channel plan and a pause-aware nominal countdown when available.
         Courier health and life state have a separate ``status_tick``.
+        The buildings layer retains destroyed map structures from the first
+        observed zero HP, independently of later life-state changes and deletion.
 
         Args:
             timestamp: Signed ``MM:SS`` / ``MM:SS.frac`` clock string (e.g.

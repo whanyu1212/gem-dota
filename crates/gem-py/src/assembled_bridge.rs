@@ -1525,6 +1525,9 @@ fn parse_assembled_match(
         if state_config.is_some_and(|config| config.layers.contains(StateLayers::HEROES)) {
             collectors = collectors.with_hero_inventory();
         }
+        if state_config.is_some_and(|config| config.layers.contains(StateLayers::BUILDINGS)) {
+            collectors = collectors.with_building_state();
+        }
         if state_config.is_some_and(|config| config.layers.contains(StateLayers::COURIERS)) {
             collectors = collectors.with_courier_state();
         }

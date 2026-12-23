@@ -18,7 +18,9 @@ if TYPE_CHECKING:
     from gem.results.models import VisibilityState
 
 #: Every world-state layer currently supported by :class:`StateConfig`.
-VALID_STATE_LAYERS: frozenset[str] = frozenset({"heroes", "wards", "runes", "couriers"})
+VALID_STATE_LAYERS: frozenset[str] = frozenset(
+    {"heroes", "wards", "runes", "couriers", "buildings"}
+)
 
 #: Default layer set enabled when passing ``state=True`` to :func:`gem.parse`.
 DEFAULT_STATE_LAYERS: frozenset[str] = VALID_STATE_LAYERS
@@ -33,7 +35,7 @@ class StateConfig:
 
     Attributes:
         layers: Non-empty set of world-state layers to index. Valid names are
-            ``"heroes"``, ``"wards"``, ``"runes"``, and ``"couriers"``.
+            ``"heroes"``, ``"wards"``, ``"runes"``, ``"couriers"``, and ``"buildings"``.
     """
 
     layers: frozenset[str] = DEFAULT_STATE_LAYERS
@@ -449,6 +451,51 @@ class CourierState:
 
 
 @dataclass(frozen=True, slots=True)
+class BuildingState:
+    """One observed map building, including its terminal state after destruction.
+
+    Attributes:
+        handle: Full entity handle including the serial.
+        name: Exact map name from EntityNames, or ``None`` while unresolved.
+        kind: Building class, independent of team and location.
+        lane: Lane suffix for T1–T3 towers and barracks, when known.
+        tier: Observed tower level from 1 to 4, otherwise ``None``.
+        tier4_side: Map suffix identifying one of the two towers beside an Ancient.
+        barracks_type: Melee or ranged for recognized barracks names.
+        team: Current team number, which can change on outposts.
+        health: Latest observed HP, including zero. Missing readings are ``None``.
+        max_health: Observed maximum HP, when available.
+        life_state: Raw life state (0 alive, 1 dying, 2 dead). An Ancient can
+            still report 0 on its destruction tick.
+        position: Observed XY in the same world units as hero positions.
+        first_observed_tick: First packet observation of this building.
+        observed_tick: Most recent change to the building's reported fields.
+        age_ticks: Query tick minus ``observed_tick``.
+        destroyed: True once zero HP was observed, False with positive HP,
+            or ``None`` when health is unknown and no zero has been observed.
+        destroyed_tick: First observed zero HP through the query, otherwise ``None``.
+    """
+
+    handle: int
+    name: str | None
+    kind: Literal["tower", "barracks", "ancient", "fountain", "outpost"]
+    lane: Literal["top", "mid", "bot"] | None
+    tier: int | None
+    tier4_side: Literal["top", "bot"] | None
+    barracks_type: Literal["melee", "ranged"] | None
+    team: int | None
+    health: int | None
+    max_health: int | None
+    life_state: int | None
+    position: tuple[float, float] | None
+    first_observed_tick: int
+    observed_tick: int
+    age_ticks: int
+    destroyed: bool | None
+    destroyed_tick: int | None
+
+
+@dataclass(frozen=True, slots=True)
 class GameState:
     """Immutable point-in-time match snapshot returned by :meth:`gem.ParsedMatch.at`.
 
@@ -465,6 +512,8 @@ class GameState:
         wards: Active observer and sentry wards.
         runes: Active runes currently on the map.
         couriers: Courier entities present at ``tick``.
+        buildings: Observed map buildings in first-seen order, including destroyed
+            buildings. Empty before observation or when the layer is disabled.
     """
 
     tick: int
@@ -475,6 +524,19 @@ class GameState:
     wards: tuple[WardState, ...]
     runes: tuple[RuneState, ...]
     couriers: tuple[CourierState, ...]
+    buildings: tuple[BuildingState, ...] = ()
+
+    def building(self, name: str) -> BuildingState | None:
+        """Look up a building by its exact map entity name.
+
+        Args:
+            name: Map name such as ``"dota_goodguys_tower1_mid"``.
+
+        Returns:
+            The unique matching building, or ``None`` if absent or ambiguous.
+        """
+        matches = [b for b in self.buildings if b.name == name]
+        return matches[0] if len(matches) == 1 else None
 
     def hero(self, hero: str) -> HeroState | None:
         """Look up a hero snapshot by display name, NPC name, or bare suffix.
@@ -576,6 +638,7 @@ def _materialize_game_state(raw: tuple[Any, ...]) -> GameState:
         raw_wards,
         raw_runes,
         raw_couriers,
+        raw_buildings,
     ) = raw
 
     heroes = tuple(
@@ -647,6 +710,7 @@ def _materialize_game_state(raw: tuple[Any, ...]) -> GameState:
         wards=wards,
         runes=runes,
         couriers=couriers,
+        buildings=tuple(BuildingState(*identity, *status) for identity, status in raw_buildings),
     )
 
 

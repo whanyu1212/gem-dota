@@ -224,6 +224,32 @@ fn world_state_to_py<'py>(
         couriers.append(item)?;
     }
 
+    let buildings = PyList::empty(py);
+    for b in state.buildings {
+        let identity = (
+            b.handle,
+            b.name.as_deref(),
+            b.kind.as_str(),
+            b.lane,
+            b.tier,
+            b.tier4_side,
+            b.barracks_type,
+        );
+        let status = (
+            b.team,
+            b.health,
+            b.max_health,
+            b.life_state,
+            b.position,
+            b.first_observed_tick,
+            b.observed_tick,
+            b.age_ticks,
+            b.destroyed(),
+            b.destroyed_tick,
+        );
+        buildings.append((identity, status))?;
+    }
+
     let layers = state.layers.names();
     PyTuple::new(
         py,
@@ -236,6 +262,7 @@ fn world_state_to_py<'py>(
             wards.into_any(),
             runes.into_any(),
             couriers.into_any(),
+            buildings.into_any(),
         ],
     )
 }
