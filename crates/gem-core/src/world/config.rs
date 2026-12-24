@@ -24,6 +24,8 @@ impl StateLayers {
     pub const UNITS: Self = Self(1 << 5);
     /// Explicitly selected living lane and siege creeps.
     pub const CREEPS: Self = Self(1 << 6);
+    /// Observed projectile messages and linear flight intervals.
+    pub const PROJECTILES: Self = Self(1 << 7);
     /// Default layer set enabled by `state=True`.
     pub const DEFAULT: Self = Self(
         Self::HEROES.0
@@ -34,7 +36,7 @@ impl StateLayers {
             | Self::UNITS.0,
     );
     /// Every layer currently implemented by the world-state index.
-    pub const ALL: Self = Self::DEFAULT.union(Self::CREEPS);
+    pub const ALL: Self = Self::DEFAULT.union(Self::CREEPS).union(Self::PROJECTILES);
 
     /// Returns `true` when no layers are enabled.
     #[must_use]
@@ -54,7 +56,7 @@ impl StateLayers {
         Self(self.0 | other.0)
     }
 
-    /// Parses one canonical layer name (`"heroes"`, `"wards"`, `"runes"`, `"couriers"`, `"buildings"`, `"units"`, `"creeps"`).
+    /// Parses one canonical layer name.
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
@@ -62,6 +64,7 @@ impl StateLayers {
             "wards" => Some(Self::WARDS),
             "runes" => Some(Self::RUNES),
             "creeps" => Some(Self::CREEPS),
+            "projectiles" => Some(Self::PROJECTILES),
             "units" => Some(Self::UNITS),
             "buildings" => Some(Self::BUILDINGS),
             "couriers" => Some(Self::COURIERS),
@@ -72,7 +75,7 @@ impl StateLayers {
     /// Returns canonical names for all enabled layers in deterministic order.
     #[must_use]
     pub fn names(self) -> Vec<&'static str> {
-        let mut out = Vec::with_capacity(7);
+        let mut out = Vec::with_capacity(8);
         if self.contains(Self::HEROES) {
             out.push("heroes");
         }
@@ -93,6 +96,9 @@ impl StateLayers {
         }
         if self.contains(Self::CREEPS) {
             out.push("creeps");
+        }
+        if self.contains(Self::PROJECTILES) {
+            out.push("projectiles");
         }
         out
     }
@@ -124,6 +130,7 @@ pub enum StateConfigError {
     EmptyLayers,
     InvalidMovementRate,
     MissingMovementLayer,
+    MissingProjectiles,
     UnknownLayer(String),
 }
 
@@ -132,10 +139,11 @@ impl fmt::Display for StateConfigError {
         match self {
             Self::InvalidMovementRate => f.write_str("movement_hz must be an integer from 5 to 30"),
             Self::MissingMovementLayer => f.write_str("movement_hz requires heroes or couriers"),
+            Self::MissingProjectiles => f.write_str("estimate_tracking requires projectiles"),
             Self::EmptyLayers => f.write_str("state layers cannot be empty"),
             Self::UnknownLayer(name) => write!(
                 f,
-                "unknown state layer {name:?}; expected one of: heroes, wards, runes, couriers, buildings, units, creeps"
+                "unknown state layer {name:?}; expected one of: heroes, wards, runes, couriers, buildings, units, creeps, projectiles"
             ),
         }
     }
@@ -148,6 +156,7 @@ impl std::error::Error for StateConfigError {}
 pub struct StateConfig {
     pub layers: StateLayers,
     movement_hz: Option<u8>,
+    estimate_tracking: bool,
 }
 
 impl Default for StateConfig {
@@ -155,12 +164,13 @@ impl Default for StateConfig {
         Self {
             layers: StateLayers::DEFAULT,
             movement_hz: None,
+            estimate_tracking: false,
         }
     }
 }
 
 impl StateConfig {
-    /// Returns the default world-state configuration (excludes creeps).
+    /// Returns the default world-state configuration (excludes creeps and projectiles).
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -177,7 +187,26 @@ impl StateConfig {
         Ok(Self {
             layers,
             movement_hz: None,
+            estimate_tracking: false,
         })
+    }
+
+    /// Enable fixed-target tracking estimates separately from observations.
+    ///
+    /// # Errors
+    /// Requires the projectiles layer.
+    pub fn with_tracking_estimates(mut self) -> Result<Self, StateConfigError> {
+        if !self.layers.contains(StateLayers::PROJECTILES) {
+            return Err(StateConfigError::MissingProjectiles);
+        }
+        self.estimate_tracking = true;
+        Ok(self)
+    }
+
+    /// Whether the caller explicitly requested tracking estimates.
+    #[must_use]
+    pub const fn estimate_tracking(self) -> bool {
+        self.estimate_tracking
     }
 
     /// Add causal position samples to the enabled mobile layers.

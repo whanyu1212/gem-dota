@@ -4,7 +4,7 @@
 use crate::proto::DotaGameState;
 use std::fmt;
 
-const TICKS_PER_SECOND: f64 = 30.0;
+pub(crate) const TICKS_PER_SECOND: f64 = 30.0;
 
 /// Failure converting an engine timestamp to whole seconds or a replay tick.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -223,7 +223,7 @@ impl GameClock {
             .sum()
     }
 
-    fn unpaused_tick(&self, tick: i64) -> i128 {
+    pub(crate) fn unpaused_tick(&self, tick: i64) -> i128 {
         i128::from(tick) - self.paused_ticks_before(tick)
     }
 
@@ -365,6 +365,11 @@ pub struct GameClockTracker {
 }
 
 impl GameClockTracker {
+    /// Whether the latest rules observation has opened a pause.
+    pub(crate) fn is_paused(&self) -> bool {
+        self.open_pause.is_some()
+    }
+
     /// Records a network tick for subsequent clock samples.
     pub fn on_net_tick(&mut self, net_tick: u32) {
         self.net_tick = Some(net_tick);

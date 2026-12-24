@@ -1,4 +1,5 @@
 //! PyO3 bridge exposing `gem_core::world::StateIndex` for lazy `match.at()` queries.
+mod projectiles;
 
 use gem_core::collectors::{ActiveModifier, CooldownKind, HeroTimer, InventoryItem, Teleport};
 use gem_core::world::{HeroState, StateIndex, StateQueryError, WorldState};
@@ -355,6 +356,11 @@ fn world_state_to_py<'py>(
             glyphs.into_any(),
             units.into_any(),
             creeps.into_any(),
+            state
+                .projectiles
+                .map(|p| projectiles::materialize(py, p))
+                .transpose()?
+                .into_pyobject(py)?,
         ],
     )
 }

@@ -30,7 +30,7 @@ class TestStateConfig:
     def test_defaults_and_from_layers(self) -> None:
         default = StateConfig.default()
         assert default.layers == DEFAULT_STATE_LAYERS
-        assert default.layers == VALID_STATE_LAYERS - {"creeps"}
+        assert default.layers == VALID_STATE_LAYERS - {"creeps", "projectiles"}
 
         subset = StateConfig.from_layers("heroes", "wards", "heroes")
         assert subset.layers == frozenset({"heroes", "wards"})
@@ -40,7 +40,7 @@ class TestStateConfig:
         [
             frozenset(),
             frozenset({"unknown"}),
-            frozenset({"heroes", "projectiles"}),
+            frozenset({"heroes", "bogus"}),
         ],
     )
     def test_rejects_empty_or_unknown_layers(self, layers: frozenset[str]) -> None:

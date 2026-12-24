@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Select `gem.StateConfig.from_layers("projectiles")` to query projectile events
+  and open linear flights with estimated positions through `match.at(tick=...)`
+  (HY-636). Set `estimate_tracking=True` separately to include straight-line
+  tracking estimates. The six default layers and exports are unchanged.
+
 - Select `gem.StateConfig.from_layers("creeps")` to query living lane and siege
   creeps through `match.at(tick=...).creeps` (HY-636). Each row reports its
   observed life, variant, health, ownership and latest world position.

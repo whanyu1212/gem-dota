@@ -556,6 +556,7 @@ def parse_native(path: str | Path, *, state: bool | StateConfig = False) -> Pars
                 _ANCIENT_NAMES,
                 state_layers,
                 state.movement_hz if isinstance(state, StateConfig) else None,
+                isinstance(state, StateConfig) and state.estimate_tracking,
             )
     except FileNotFoundError as error:
         raise FileNotFoundError(ENOENT, os.strerror(ENOENT), str(Path(path))) from error

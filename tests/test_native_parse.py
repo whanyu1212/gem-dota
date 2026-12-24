@@ -383,7 +383,10 @@ def test_assembled_match_preserves_entry_identity_and_drains():
     with pytest.raises(ValueError, match="cannot be empty"):
         parse_assembled_match(_TRUNCATED, [], [], [], [])
     with pytest.raises(ValueError, match="unknown state layer"):
-        parse_assembled_match(_TRUNCATED, [], [], [], ["heroes", "projectiles"])
+        parse_assembled_match(_TRUNCATED, [], [], [], ["heroes", "bogus"])
+    for layers in (None, ["heroes"]):
+        with pytest.raises(ValueError, match="requires projectiles"):
+            parse_assembled_match(_TRUNCATED, [], [], [], layers, estimate_tracking=True)
     with_state = parse_assembled_match(_TRUNCATED, [], [], [], ["heroes", "wards"])
     index = with_state.take_state_index()
     assert index is not None

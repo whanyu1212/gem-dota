@@ -71,6 +71,7 @@ def test_invalid_state_rejected_before_parsing(monkeypatch, invalid):
         gem.StateConfig.from_layers("couriers"),
         gem.StateConfig(movement_hz=7),
         gem.StateConfig.from_layers("creeps"),
+        gem.StateConfig.from_layers("projectiles", estimate_tracking=True),
     ],
 )
 def test_batch_state_matches_single_parse_despite_missing_file(native_batch, tmp_path, state):
