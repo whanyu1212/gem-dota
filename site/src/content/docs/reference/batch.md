@@ -10,7 +10,7 @@ Both work from stdin and from scripts without a `__main__` guard.
 ## Historical state across replays
 
 Pass `state=True` to `gem.parse_many()` to query heroes, wards, runes and
-couriers with `result.match.at()`. As with `gem.parse()`, you can select just
+couriers, buildings and units with `result.match.at()`. As with `gem.parse()`, you can select just
 the layers you need. For example, inspect each [courier's cargo](models.md#courier-health-and-deliveries)
 at the first courier death in each replay.
 
@@ -38,8 +38,9 @@ for result in results:
 ```
 
 Results arrive in completion order. An invalid `state` argument raises before
-workers start. A replay that fails to open has its own `result.error`. A partial
-match can still have an index. Check `result.complete` if you need a whole replay.
+workers start. A replay that fails to open has its own `result.error`. To save the index histories, call
+[`gem.write_state_parquet()`](api.md#exporting-historical-state) on each indexed match
+with a new directory per replay. A partial match can still have an index. Check `result.complete` if you need a whole replay.
 
 ::: info Memory
 Each returned match keeps its own index after the workers finish. For large

@@ -14,10 +14,10 @@ use crate::state::entities::{Entity, EntityManager, EntityOp, resolve_field};
 const DIRECT_PLAYERS: usize = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct EntityRef {
-    index: u32,
-    serial: u32,
-    class_id: i32,
+pub(crate) struct EntityRef {
+    pub(crate) index: u32,
+    pub(crate) serial: u32,
+    pub(crate) class_id: i32,
 }
 
 impl From<&Entity> for EntityRef {

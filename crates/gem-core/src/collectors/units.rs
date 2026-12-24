@@ -84,11 +84,11 @@ pub struct UnitStatus {
 /// Sparse changes for a full handle. A later life can reuse the same handle.
 #[derive(Debug, Clone)]
 pub struct UnitHistory {
-    handle: u32,
-    class_name: Arc<str>,
-    first_seen_tick: u32,
-    statuses: Changes<UnitStatus>,
-    positions: Changes<(f64, f64)>,
+    pub(crate) handle: u32,
+    pub(crate) class_name: Arc<str>,
+    pub(crate) first_seen_tick: u32,
+    pub(crate) statuses: Changes<UnitStatus>,
+    pub(crate) positions: Changes<(f64, f64)>,
 }
 
 impl UnitHistory {

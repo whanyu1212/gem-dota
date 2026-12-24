@@ -35,10 +35,10 @@ pub struct CourierStatus {
 #[derive(Debug, Clone)]
 pub struct CourierHistory {
     pub(crate) handle: u32,
-    end: Option<u32>,
-    samples: Vec<CourierSnapshot>,
-    status: Changes<CourierStatus>,
-    inventory: Changes<CourierInventory>,
+    pub(crate) end: Option<u32>,
+    pub(crate) samples: Vec<CourierSnapshot>,
+    pub(crate) status: Changes<CourierStatus>,
+    pub(crate) inventory: Changes<CourierInventory>,
 }
 
 fn observed<T: Clone>(changes: &Changes<T>, tick: u32) -> Option<(u32, T)> {

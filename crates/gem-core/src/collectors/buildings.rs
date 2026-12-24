@@ -100,7 +100,33 @@ pub struct BuildingHistory {
     destroyed_tick: Option<u32>,
 }
 
+// Each change log already has strictly increasing ticks. Coalesce simultaneous
+// changes before resolving the view, without allocating a replay-sized list.
+fn merge_ticks(
+    a: impl Iterator<Item = u32>,
+    b: impl Iterator<Item = u32>,
+) -> impl Iterator<Item = u32> {
+    let (mut a, mut b) = (a.peekable(), b.peekable());
+    std::iter::from_fn(move || match (a.peek(), b.peek()) {
+        (Some(left), Some(right)) if left == right => {
+            b.next();
+            a.next()
+        }
+        (Some(left), Some(right)) if left < right => a.next(),
+        (_, Some(_)) => b.next(),
+        _ => a.next(),
+    })
+}
+
 impl BuildingHistory {
+    /// A single ordered timeline for the public reading and its independent effects.
+    pub(crate) fn export_ticks(&self) -> impl Iterator<Item = u32> + '_ {
+        let readings = self.changes.iter().map(|r| r.0);
+        let effects = self.effects.iter().map(|r| r.0);
+        let ability = self.ability.iter().map(|r| r.0);
+        merge_ticks(merge_ticks(readings, effects), ability)
+    }
+
     fn observe(&mut self, tick: u32, value: Option<Reading>) {
         // Retain the terminal record across removal. A live entity leaving
         // visibility, being deleted or being displaced supplies no death fact.

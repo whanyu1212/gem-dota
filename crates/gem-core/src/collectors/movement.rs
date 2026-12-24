@@ -21,25 +21,25 @@ pub struct Movement {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct Point {
-    sampled: u32,
-    changed: u32,
-    xy: (f32, f32),
+pub(crate) struct Point {
+    pub(crate) sampled: u32,
+    pub(crate) changed: u32,
+    pub(crate) xy: (f32, f32),
 }
 
 /// One uninterrupted live binding. A return to life starts a new segment
 /// even if handle and position are identical.
 #[derive(Debug, Clone)]
-struct Segment {
-    handle: u32,
-    name: Option<Arc<str>>,
-    end: Option<u32>,
-    points: Vec<Point>,
+pub(crate) struct Segment {
+    pub(crate) handle: u32,
+    pub(crate) name: Option<Arc<str>>,
+    pub(crate) end: Option<u32>,
+    pub(crate) points: Vec<Point>,
 }
 
 #[derive(Debug, Default, Clone)]
-struct Track {
-    segments: Vec<Segment>,
+pub(crate) struct Track {
+    pub(crate) segments: Vec<Segment>,
     // Raw changes between selected packets are never exposed until sampled.
     pending: Option<Point>,
 }
@@ -126,9 +126,9 @@ impl Track {
 /// repeated per-entity samples. Courier indices follow CourierTracker histories.
 #[derive(Debug, Default, Clone)]
 pub struct MovementHistory {
-    ticks: Vec<u32>,
-    heroes: [Track; PLAYERS],
-    couriers: Vec<Track>,
+    pub(crate) ticks: Vec<u32>,
+    pub(crate) heroes: [Track; PLAYERS],
+    pub(crate) couriers: Vec<Track>,
 }
 
 impl MovementHistory {

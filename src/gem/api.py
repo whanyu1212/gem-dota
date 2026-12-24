@@ -226,6 +226,7 @@ from gem.results.state import (
     UnitState,
     WardState,
 )
+from gem.results.state_export import STATE_SCHEMA_VERSION, iter_state_batches, write_state_parquet
 from gem.state.game_clock import GameClock, GamePause, parse_timestamp
 
 try:
@@ -441,6 +442,9 @@ __all__ = [
     "to_dict",
     "to_json",
     "SCHEMA_VERSION",
+    "STATE_SCHEMA_VERSION",
+    "iter_state_batches",
+    "write_state_parquet",
     "parse_to_json",
     "parse_to_dataframe",
     "to_parquet",

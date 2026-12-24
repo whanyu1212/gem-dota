@@ -61,20 +61,20 @@ impl CooldownReader {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Source {
-    hero: Arc<str>,
-    handle: u32,
-    name: Option<Arc<str>>,
+pub(crate) struct Source {
+    pub(crate) hero: Arc<str>,
+    pub(crate) handle: u32,
+    pub(crate) name: Option<Arc<str>>,
 }
 
 // The float32 countdown changes hundreds of thousands of times per match.
 // Keep names and the much less frequent quantized length changes out of it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct Slot {
-    sources: Changes<Source>,
+pub(crate) struct Slot {
+    pub(crate) sources: Changes<Source>,
     // Store the IEEE bits to preserve exact wire/decoder values and history equality.
-    remaining: Changes<u32>,
-    lengths: Changes<u64>,
+    pub(crate) remaining: Changes<u32>,
+    pub(crate) lengths: Changes<u64>,
 }
 
 impl Slot {
@@ -119,6 +119,16 @@ impl Slot {
 pub(crate) struct CooldownHistory(Vec<Slot>);
 
 impl CooldownHistory {
+    pub(crate) fn slots(&self) -> impl Iterator<Item = (&'static str, usize, &Slot)> {
+        self.0.iter().enumerate().map(|(i, slot)| {
+            if i < ABILITY_SLOTS {
+                ("ability", i, slot)
+            } else {
+                ("item", i - ABILITY_SLOTS, slot)
+            }
+        })
+    }
+
     pub(crate) fn at_tick(&self, tick: u32, hero: &str) -> Vec<Cooldown> {
         self.0
             .iter()
