@@ -123,6 +123,7 @@ _FIELD_TYPE_DECODERS: dict[str, FieldDecoder] = {
     "HeroID_t": signed_decoder,
     "GameTime_t": noscale_decoder,
     "HeroFacetKey_t": unsigned64_decoder,
+    "MatchID_t": unsigned64_decoder,
     "HSequence": hsequence_decoder,
     "BloodType": fixed8_decoder,
     "CBodyComponent": component_decoder,

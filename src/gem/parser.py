@@ -629,8 +629,8 @@ class ReplayParser:
             if grp is not None:
                 fields = grp._resolve_fields(_MATCH_FIELDS)
                 if not self.match_id:
-                    v = grp._get_uint32_resolved(fields[0])
-                    if v:
+                    v = grp._get_uint64_resolved(fields[0])
+                    if v is not None and v > 0:
                         self.match_id = v
                 if not self.game_mode:
                     v = grp._get_int32_resolved(fields[1])

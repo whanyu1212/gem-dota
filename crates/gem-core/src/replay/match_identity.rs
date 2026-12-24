@@ -87,9 +87,11 @@ impl Replay {
         let schema = manager.schema();
         let get = |name| entity.get(schema, name).and_then(integer);
         if self.match_identity.match_id == 0 {
-            // Python's GameRules fallback reads the match ID as a uint32.
-            self.match_identity.match_id =
-                u64::from(get("m_pGameRules.m_unMatchID64").unwrap_or_default() as u32);
+            self.match_identity.match_id = match entity.get(schema, "m_pGameRules.m_unMatchID64") {
+                Some(FieldValue::Unsigned(id)) => *id,
+                Some(FieldValue::Signed(id)) => u64::try_from(*id).unwrap_or_default(),
+                _ => 0,
+            };
         }
         if self.match_identity.game_mode == 0 {
             self.match_identity.game_mode =

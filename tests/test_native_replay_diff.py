@@ -6,14 +6,17 @@ from pathlib import Path
 
 import pytest
 
+import gem
 from gem.extractors.players import PlayerExtractor
 from gem.parser import ReplayParser
 from gem.proto.demo_pb2 import (
     CDemoClassInfo,
+    CDemoFileInfo,
     CDemoFullPacket,
     CDemoPacket,
     CDemoSendTables,
     DEM_ClassInfo,
+    DEM_FileInfo,
     DEM_FullPacket,
     DEM_Packet,
     DEM_SendTables,
@@ -194,6 +197,75 @@ def _packet(*messages: str) -> CDemoPacket:
 def _delta(value: int) -> str:
     # Push the first field, end the field paths, then encode the scalar.
     return "010" + _bits(value)
+
+
+def _match_id_replay(rules_id: int | None, file_id: int | None) -> bytes:
+    proxy = "CDOTAGamerulesProxy"
+    schema = CSVCMsg_FlattenedSerializer(
+        symbols=[proxy, "Rules", "Rules*", "m_pGameRules", "MatchID_t", "m_unMatchID64"],
+        serializers=[
+            {"serializer_name_sym": 0, "fields_index": [0]},
+            {"serializer_name_sym": 1, "fields_index": [1]},
+        ],
+        fields=[
+            {"var_type_sym": 2, "var_name_sym": 3, "field_serializer_name_sym": 1},
+            {"var_type_sym": 4, "var_name_sym": 5},
+        ],
+    ).SerializeToString()
+    tables = CDemoSendTables(data=_varuint(len(schema)) + schema)
+    classes = CDemoClassInfo(classes=[{"class_id": 0, "network_name": proxy}])
+    # PushOneLeftDeltaOneRightZero selects the nested field [0, 0]. Finish is 10.
+    fields = "10" if rules_id is None else "11011010" + "10" + _payload_bits(_varuint(rules_id))
+    baseline = CSVCMsg_CreateStringTable(
+        name="instancebaseline",
+        num_entries=1,
+        string_data=_pack_bits(_build_entry_bits(incr=True, key="0", value=_wire(fields))),
+    )
+    create = _bits(0, 6) + _bits(2, 2) + _bits(0, 1) + _bits(17, 17) + _bits(0) + "10"
+    packet = _packet(
+        _inner(svc_ServerInfo, CSVCMsg_ServerInfo(max_classes=1)),
+        _inner(svc_CreateStringTable, baseline),
+        _inner(
+            svc_PacketEntities, CSVCMsg_PacketEntities(updated_entries=1, entity_data=_wire(create))
+        ),
+    )
+    frames = [
+        (DEM_SendTables, 0, tables.SerializeToString()),
+        (DEM_ClassInfo, 0, classes.SerializeToString()),
+        (DEM_Packet, 1, packet.SerializeToString()),
+    ]
+    if file_id is not None:
+        info = CDemoFileInfo()
+        info.game_info.dota.match_id = file_id
+        frames.append((DEM_FileInfo, 2, info.SerializeToString()))
+    return _build_dem(frames)
+
+
+@pytest.mark.parametrize(
+    ("rules_id", "file_id", "expected"),
+    [
+        (None, None, 0),
+        (42, None, 42),
+        (2**32, None, 2**32),
+        (2**32 + 42, None, 2**32 + 42),
+        (2**64 - 1, None, 2**64 - 1),
+        (2**32 + 42, 9_102_638_098, 9_102_638_098),
+    ],
+)
+def test_match_id_fallback(tmp_path, rules_id, file_id, expected):
+    path = tmp_path / "partial.dem"
+    path.write_bytes(_match_id_replay(rules_id, file_id))
+    reference = ReplayParser(path)
+    reference.parse()
+    match = gem.parse(path, state=True)
+    assert reference.parse_error is None
+    assert match.parse_error is None
+    assert (reference.match_id, match.match_id) == (expected, expected)
+    for key in (None, "custom"):
+        name, metadata = next(gem.iter_state_batches(match, replay_key=key))
+        assert name == "state_metadata"
+        assert metadata["match_id"].to_pylist() == [expected or None]
+        assert metadata["replay_key"].to_pylist() == [key or (str(expected) if expected else None)]
 
 
 @pytest.mark.parametrize("postgame", [False, True])

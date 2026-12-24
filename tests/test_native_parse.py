@@ -32,7 +32,7 @@ def test_parse_matches_truncated_baseline(monkeypatch):
     match = gem.parse(_TRUNCATED)
 
     # The committed input ends inside a frame.
-    assert match.match_id == 4166767845
+    assert match.match_id == 8_461_735_141
     assert match.truncated_at_tick == 2375
     _checked_output(match)
 
@@ -228,7 +228,7 @@ def test_parse_fifo_streams_frames(tmp_path):
         thread.join(timeout=5)
 
     assert not writer_error
-    assert match.match_id == 4166767845
+    assert match.match_id == 8_461_735_141
     assert match.truncated_at_tick == 2375
     _checked_output(match)
 
