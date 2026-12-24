@@ -265,6 +265,15 @@ Knight illusion can return with the same handle after death. The first
 observed living tick may precede conversion. Absence from a query can also
 mean the entity left observation or lost its qualifying modifier.
 
+Arc Warden’s Tempest Double appears as `kind="tempest_double"` in
+`match.at(tick=tick).units` and `state_unit_status.kind`. The replay can
+keep the same `modifier_arc_warden_tempest_double` on one handle across
+several lives. Gem checks that marker on an unassigned Arc Warden and
+uses the entity’s own life state to close each life. A cast or the
+short-lived debuff alone cannot identify the double. On 7.42, the raw
+`clone_flag` was false even on confirmed doubles. Ordinary Arc Warden
+illusions still have `kind="illusion"`.
+
 The layer covers the observed summons of Beastmaster, Enigma, Invoker,
 Lycan and Warlock, Necronomicon units, controlled skeletons, illusions,
 Meepo clones, Dazzle projections, Brewmaster and controlled mud golem
@@ -1212,7 +1221,7 @@ class GameState
 
 Immutable point-in-time match snapshot returned by :meth:`gem.ParsedMatch.at`.
 
-Source: [src/gem/results/state.py:711](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L711)
+Source: [src/gem/results/state.py:717](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L717)
 
 #### Dataclass fields
 
@@ -1240,7 +1249,7 @@ Signature: `def GameState.glyph(self, team: int) -> GlyphState | None`
 
 Look up the latest glyph evidence for a team.
 
-Source: [src/gem/results/state.py:752](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L752)
+Source: [src/gem/results/state.py:758](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L758)
 
 ##### `building`
 
@@ -1248,7 +1257,7 @@ Signature: `def GameState.building(self, name: str) -> BuildingState | None`
 
 Look up a building by its exact map entity name.
 
-Source: [src/gem/results/state.py:763](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L763)
+Source: [src/gem/results/state.py:769](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L769)
 
 ##### `hero`
 
@@ -1256,7 +1265,7 @@ Signature: `def GameState.hero(self, hero: str) -> HeroState | None`
 
 Look up a hero snapshot by display name, NPC name, or bare suffix.
 
-Source: [src/gem/results/state.py:775](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L775)
+Source: [src/gem/results/state.py:781](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L781)
 
 ##### `player`
 
@@ -1264,7 +1273,7 @@ Signature: `def GameState.player(self, player_id: int) -> HeroState | None`
 
 Look up a hero snapshot by player slot (``0``-``9``).
 
-Source: [src/gem/results/state.py:792](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L792)
+Source: [src/gem/results/state.py:798](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L798)
 
 ## `gem.results.state.UnitState`
 
@@ -1276,7 +1285,7 @@ class UnitState
 
 One supported unit observed alive at the query tick.
 
-Source: [src/gem/results/state.py:560](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L560)
+Source: [src/gem/results/state.py:564](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L564)
 
 #### Dataclass fields
 
@@ -1284,7 +1293,7 @@ Source: [src/gem/results/state.py:560](https://github.com/whanyu1212/gem-dota/bl
 |---|---|---|
 | `handle` | `int` | `-` |
 | `class_name` | `str` | `-` |
-| `kind` | `Literal['summon', 'illusion', 'clone', 'projection', 'split', 'converted']` | `-` |
+| `kind` | `Literal['summon', 'illusion', 'clone', 'projection', 'tempest_double', 'split', 'converted']` | `-` |
 | `unit_name` | `str \| None` | `-` |
 | `first_seen_tick` | `int` | `-` |
 | `life_start_tick` | `int` | `-` |
@@ -1319,7 +1328,7 @@ class CreepState
 
 One living lane or siege creep observed at the query tick.
 
-Source: [src/gem/results/state.py:508](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L508)
+Source: [src/gem/results/state.py:512](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L512)
 
 #### Dataclass fields
 
@@ -1556,7 +1565,7 @@ class BuildingState
 
 One observed map building, including its terminal state after destruction.
 
-Source: [src/gem/results/state.py:623](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L623)
+Source: [src/gem/results/state.py:629](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L629)
 
 #### Dataclass fields
 
@@ -1596,7 +1605,7 @@ class GlyphState
 
 Team glyph observations from chat events and GameRules.
 
-Source: [src/gem/results/state.py:685](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L685)
+Source: [src/gem/results/state.py:691](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L691)
 
 #### Dataclass fields
 
@@ -1896,7 +1905,7 @@ class RuneState
 
 Snapshot of one active map rune at a queried tick (half-open lifetime).
 
-Source: [src/gem/results/state.py:421](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L421)
+Source: [src/gem/results/state.py:425](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L425)
 
 #### Dataclass fields
 
@@ -1917,7 +1926,7 @@ class CourierState
 
 One courier entity as of the query tick.
 
-Source: [src/gem/results/state.py:467](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L467)
+Source: [src/gem/results/state.py:471](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L471)
 
 #### Dataclass fields
 
@@ -1947,7 +1956,7 @@ Signature: `def CourierState.alive(self) -> bool | None`
 
 Derive aliveness from life state alone, preserving unknown readings.
 
-Source: [src/gem/results/state.py:502](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L502)
+Source: [src/gem/results/state.py:506](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L506)
 
 ## `gem.results.state.CourierInventory`
 
@@ -1959,7 +1968,7 @@ class CourierInventory
 
 Packet-end contents of raw courier slots 0–24 on patches 7.41 and 7.42.
 
-Source: [src/gem/results/state.py:450](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L450)
+Source: [src/gem/results/state.py:454](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L454)
 
 #### Dataclass fields
 
@@ -1980,7 +1989,7 @@ class CourierItem
 
 One occupied raw courier slot, without hero inventory area labels.
 
-Source: [src/gem/results/state.py:431](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L431)
+Source: [src/gem/results/state.py:435](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L435)
 
 #### Dataclass fields
 

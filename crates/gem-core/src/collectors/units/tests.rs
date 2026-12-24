@@ -23,12 +23,12 @@ const LIVE: &[u32] = &[0, 2, 3, 51, 50];
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_hero("CDOTA_Unit_Hero_ChaosKnight")
+    }
+
+    fn with_hero(hero: &str) -> Self {
         let mut r = replay(
-            &[
-                "CDOTA_Unit_Hero_ChaosKnight",
-                "CDOTAPlayerController",
-                "CDOTA_BaseNPC_Creep_Lane",
-            ],
+            &[hero, "CDOTAPlayerController", "CDOTA_BaseNPC_Creep_Lane"],
             &[
                 "m_lifeState",
                 "m_iTeamNum",
@@ -50,6 +50,8 @@ impl Fixture {
                     "modifier_dominated",
                     "modifier_unrelated",
                     "modifier_dazzle_nothl_projection_soul_clone",
+                    "modifier_arc_warden_tempest_double",
+                    "modifier_arc_warden_tempest_double_debuff",
                 ][..],
             ),
         ] {
@@ -88,11 +90,15 @@ impl Fixture {
             self.c.on_packet_end(&self.r);
             return;
         }
+        self.write_markers(0, markers);
+        self.c.on_packet_end(&self.r);
+    }
+    fn write_markers(&mut self, row: i64, markers: &[(u32, i32, i32)]) {
         let tables = &self.r.string_tables;
         let writes: Vec<_> = markers
             .iter()
             .map(|&(parent, kind, serial)| TableEntry {
-                index: 0,
+                index: row,
                 key: "".into(),
                 value: Buff {
                     parent: Some(parent),
@@ -109,7 +115,6 @@ impl Fixture {
             tables.by_name("ActiveModifiers").unwrap(),
             &writes,
         );
-        self.c.on_packet_end(&self.r);
     }
     fn at(&self, tick: u32) -> Option<UnitState> {
         let mut states = self
@@ -124,6 +129,76 @@ impl Fixture {
         assert!(states.next().is_none());
         first
     }
+}
+
+const ARC: &str = "CDOTA_Unit_Hero_ArcWarden";
+const DOUBLE: i32 = 4;
+const DEBUFF: i32 = 5;
+
+#[test]
+fn tempest_double_keeps_its_marker_across_lives_but_not_replacement() {
+    let mut f = Fixture::with_hero(ARC);
+    f.entity(1, 2, HERO, 0, &[0, 2, 3, 51, 50, 0]);
+    f.packet(1, &[(1, DEBUFF, 1)]);
+    f.packet(2, &[(1, DOUBLE, 2)]);
+    let first = f.at(2).unwrap();
+    assert_eq!(first.status.kind.as_str(), "tempest_double");
+    assert_eq!(first.status.clone_flag, Some(false));
+    assert_eq!(first.status.life_start_tick, 1);
+
+    f.entity(1, 0, HERO, 0, &[1]);
+    f.packet(3, &[]);
+    f.entity(1, 0, HERO, 0, LIVE);
+    f.packet(4, &[]);
+    f.entity(1, 2, HERO, 1, LIVE);
+    f.packet(5, &[(1, DOUBLE, 2)]);
+    f.packet(6, &[(16385, DOUBLE, 3)]);
+    f.packet(7, &[(16385, 2, 4)]);
+
+    assert_eq!(f.at(2), Some(first));
+    for tick in [1, 3, 5, 7] {
+        assert_eq!(f.at(tick), None);
+    }
+    let second = f.at(4).unwrap();
+    assert_eq!(second.handle, 1);
+    assert_eq!(second.status.life_start_tick, 4);
+    assert_eq!(second.status.kind.as_str(), "tempest_double");
+    assert_eq!(f.at(6).unwrap().handle, 16385);
+}
+
+#[test]
+fn tempest_double_requires_an_unassigned_arc_warden_without_conflicting_markers() {
+    let mut other = Fixture::new();
+    other.entity(1, 2, HERO, 0, LIVE);
+    other.packet(1, &[(1, DOUBLE, 1)]);
+    assert_eq!(other.at(1), None);
+
+    let mut f = Fixture::with_hero(ARC);
+    f.entity(1, 2, HERO, 0, LIVE);
+    f.entity(3, 2, CONTROLLER, 0, &[0, 2, 0, 0, 0, 0, 4, 1]);
+    f.packet(1, &[(1, DOUBLE, 1)]);
+    f.entity(3, 0, 0, 0, &[0, 2, 0, 0, 0, 0, 4, 8]);
+    f.packet(2, &[]);
+    f.write_markers(1, &[(1, 3, 2)]);
+    f.packet(3, &[]);
+    f.write_markers(1, &[(1, 0, 3)]);
+    f.packet(4, &[]);
+    f.packet(5, &[(1, 2, 4)]);
+    for tick in [1, 3, 4] {
+        assert_eq!(f.at(tick), None);
+    }
+    assert_eq!(f.at(2).unwrap().status.kind, UnitKind::TempestDouble);
+    assert_eq!(f.at(5).unwrap().status.kind, UnitKind::Illusion);
+}
+
+#[test]
+fn tempest_double_with_a_conflicting_clone_flag_is_unresolved() {
+    let mut f = Fixture::with_hero(ARC);
+    f.entity(1, 2, HERO, 0, &[0, 2, 3, 51, 50, 1]);
+    f.packet(1, &[(1, DOUBLE, 1)]);
+    assert_eq!(f.at(1), None);
+    f.packet(2, &[(1, 2, 2)]);
+    assert_eq!(f.at(2).unwrap().status.kind, UnitKind::Clone);
 }
 
 #[test]

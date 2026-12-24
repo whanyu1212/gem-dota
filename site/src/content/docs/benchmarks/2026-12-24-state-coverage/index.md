@@ -77,12 +77,14 @@ For example, match `9165298331` recorded 26 Cosmic Horrors uses and
 the modifier `modifier_bex_cosmic_horrors_rooted`. Both are evidence of
 activity. They do not pair each cast with a specific victim.
 
-**Tempest Double remains a gap.** All six games with recorded casts
+**The tested revision missed Tempest Double.** All six games with recorded casts
 also had the modifier in the combat log. Four exported Arc Warden
 units only as illusions and two exported no Arc Warden units. None
 identified a clone of that hero. Do not infer the double's position,
 owner or lifetime from the cast. The six games with explicit clones
-all featured Meepo.
+all featured Meepo. Later versions distinguish
+[Tempest Double](../../reference/models.md#summons-and-illusions-at-a-tick)
+using the entity’s persistent modifier.
 
 For units, join on the full handle and `life_start_tick` within a match.
 We counted changes between consecutive present records of the same

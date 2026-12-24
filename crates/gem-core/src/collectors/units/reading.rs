@@ -48,6 +48,13 @@ impl Family {
     ) -> Option<UnitKind> {
         let summoned = read_integer(e, &fields.summoned) == Some(1);
         match self {
+            Self::Hero
+                if m.tempest_double && e.class_name.as_ref() == "CDOTA_Unit_Hero_ArcWarden" =>
+            {
+                // Contradictory copy markers cannot establish a unit kind.
+                (!m.illusion && !m.projection && read_integer(e, &fields.clone) != Some(1))
+                    .then_some(UnitKind::TempestDouble)
+            }
             Self::Hero if read_integer(e, &fields.clone) == Some(1) => Some(UnitKind::Clone),
             Self::Hero if m.illusion => Some(UnitKind::Illusion),
             Self::Hero if m.projection => Some(UnitKind::Projection),

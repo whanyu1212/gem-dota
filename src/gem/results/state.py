@@ -568,7 +568,7 @@ class UnitState:
         handle: Full entity handle including its serial. A handle can be reused
             for another life. Pair it with ``life_start_tick`` within a match.
         class_name: Network class, also available when no unit name is sent.
-        kind: Summon, illusion, clone, projection, split unit or converted creep.
+        kind: Summon, illusion, clone, projection, Tempest Double, split unit or converted creep.
             A dominated summon retains its original kind.
         unit_name: Replay UnitNames label when available (absent on 7.41).
         first_seen_tick: First observation of the entity, possibly before conversion.
@@ -597,7 +597,9 @@ class UnitState:
 
     handle: int
     class_name: str
-    kind: Literal["summon", "illusion", "clone", "projection", "split", "converted"]
+    kind: Literal[
+        "summon", "illusion", "clone", "projection", "tempest_double", "split", "converted"
+    ]
     unit_name: str | None
     first_seen_tick: int
     life_start_tick: int

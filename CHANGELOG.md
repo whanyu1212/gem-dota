@@ -101,6 +101,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Include Arc Warden’s Tempest Double in historical unit queries and state
+  exports as `kind="tempest_double"` (HY-683). Repeated lives can share a
+  handle. Use `life_start_tick` to distinguish them.
+
 - Preserve the full 64-bit match ID when a partial replay relies on GameRules
   for its identity (HY-681). The Python and Rust parsers, state exports and
   default replay keys now retain the high bits.

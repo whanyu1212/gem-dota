@@ -11,6 +11,7 @@ use std::sync::Arc;
 enum Marker {
     Illusion(Option<Arc<str>>, Option<u32>),
     Projection,
+    TempestDouble,
     Dominated,
     Infested,
 }
@@ -27,6 +28,7 @@ pub(super) struct Evidence {
     pub label: Option<Arc<str>>,
     pub caster: Option<u32>,
     pub projection: bool,
+    pub tempest_double: bool,
     pub dominated: bool,
     pub infested: bool,
 }
@@ -74,6 +76,7 @@ impl Markers {
                     b.caster.filter(|&h| h != 0xff_ffff),
                 ),
                 Some("modifier_dazzle_nothl_projection_soul_clone") => Marker::Projection,
+                Some("modifier_arc_warden_tempest_double") => Marker::TempestDouble,
                 Some("modifier_dominated") => Marker::Dominated,
                 Some("modifier_life_stealer_infest_creep") => Marker::Infested,
                 _ => continue,
@@ -100,8 +103,9 @@ impl Markers {
         let mut result = Evidence::default();
         for row in self.rows.values().filter(|r| r.identity.0 == handle) {
             match &row.marker {
-                // The projection marker persists across several observed lives.
+                // These markers identify the entity across repeated lives.
                 Marker::Projection => result.projection = true,
+                Marker::TempestDouble => result.tempest_double = true,
                 _ if row.start < start => continue,
                 Marker::Illusion(label, caster) => {
                     if result.illusion {

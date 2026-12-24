@@ -26,6 +26,7 @@ pub enum UnitKind {
     Illusion,
     Clone,
     Projection,
+    TempestDouble,
     Split,
     Converted,
 }
@@ -38,6 +39,7 @@ impl UnitKind {
             Self::Illusion => "illusion",
             Self::Clone => "clone",
             Self::Projection => "projection",
+            Self::TempestDouble => "tempest_double",
             Self::Split => "split",
             Self::Converted => "converted",
         }
