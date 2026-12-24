@@ -243,8 +243,7 @@ fn classifies_lifespan_boundary() {
     }
 }
 
-#[test]
-fn backfills_owned_unit_placer() {
+fn owned_unit_placements(observe_later_hero: bool) -> Vec<WardEvent> {
     let mut manager = EntityManager::new(ward_schema());
     let mut tables = StringTables::default();
     tables
@@ -300,6 +299,10 @@ fn backfills_owned_unit_placer() {
     set(&mut entity, &[2], 2 << 14);
     collector.on_entity(20, &manager, Some(&tables), &entity, EntityOp::UPDATED);
 
+    if !observe_later_hero {
+        return collector.finish().1;
+    }
+
     let mut hero = ward(&manager, "CDOTA_Unit_Hero_ShadowDemon", 6);
     hero.serializer = manager.schema().serializer_id("OwnedUnit");
     set(&mut hero, &[0], -1);
@@ -320,7 +323,12 @@ fn backfills_owned_unit_placer() {
     illusion.serializer = hero.serializer;
     set(&mut illusion, &[1], 3);
     collector.on_entity(23, &manager, Some(&tables), &illusion, EntityOp::UPDATED);
-    let (_, events) = collector.finish();
+    collector.finish().1
+}
+
+#[test]
+fn backfills_owned_unit_placer() {
+    let events = owned_unit_placements(true);
     assert_eq!(
         (
             events[0].player_id,
@@ -329,4 +337,35 @@ fn backfills_owned_unit_placer() {
         ),
         (3, "1", Some(-1))
     );
+}
+
+#[test]
+fn later_hero_identity_does_not_rewrite_ward_history() {
+    use crate::world::{StateConfig, StateIndex, StateInputs, StateLayers};
+
+    let build = |wards: &[WardEvent]| {
+        StateIndex::build(
+            StateConfig::try_new(StateLayers::WARDS).unwrap(),
+            Default::default(),
+            StateInputs {
+                wards,
+                ..Default::default()
+            },
+        )
+    };
+    let prefix = build(&owned_unit_placements(false));
+    let full = build(&owned_unit_placements(true));
+    let active = full.at_tick(10).wards;
+    assert_eq!(active, prefix.at_tick(10).wards);
+    assert_eq!(active[0].player_id, 3);
+    assert!(active[0].placer.is_empty());
+    assert!(full.at_tick(20).wards.is_empty());
+
+    let page = full
+        .export_page("wards", 0, StateLayers::WARDS, false)
+        .unwrap();
+    assert_eq!(page.rows, 1);
+    let placer = page.columns.iter().find(|c| c.name == "placer").unwrap();
+    assert_eq!(placer.validity[0] & 1, 1);
+    assert!(placer.values.is_empty());
 }

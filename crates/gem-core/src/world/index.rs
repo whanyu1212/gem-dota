@@ -114,6 +114,7 @@ pub struct WardState {
     pub ward_type: WardType,
     pub team: i64,
     pub player_id: i64,
+    /// Hero resolved from the owner at placement, or empty if unknown.
     pub placer: Arc<str>,
     pub position: Option<(f64, f64)>,
     pub age_ticks: u32,
@@ -559,7 +560,11 @@ impl StateIndex {
                         ward_type: w.ward_type,
                         team: w.team,
                         player_id: w.player_id,
-                        placer: Arc::from(w.placer.as_str()),
+                        placer: Arc::from(if w.placer_backfilled {
+                            ""
+                        } else {
+                            w.placer.as_str()
+                        }),
                         position: w.x.zip(w.y),
                     }
                 })

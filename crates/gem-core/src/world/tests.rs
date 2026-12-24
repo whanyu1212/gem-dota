@@ -188,6 +188,7 @@ fn wards_and_runes_use_half_open_lifetimes_and_couriers_group_by_frame() {
             tick: 1000,
             player_id: 4,
             placer: "npc_dota_hero_lion".to_owned(),
+            placer_backfilled: false,
             ward_type: WardType::Observer,
             team: 2,
             x: Some(10.0),
@@ -202,6 +203,7 @@ fn wards_and_runes_use_half_open_lifetimes_and_couriers_group_by_frame() {
             tick: 1200,
             player_id: 9,
             placer: "npc_dota_hero_rubick".to_owned(),
+            placer_backfilled: false,
             ward_type: WardType::Sentry,
             team: 3,
             x: Some(30.0),
@@ -274,6 +276,7 @@ fn wards_and_runes_use_half_open_lifetimes_and_couriers_group_by_frame() {
     let s1 = index.at_tick(1100);
     assert_eq!(s1.wards.len(), 1);
     assert_eq!(s1.wards[0].age_ticks, 100);
+    assert_eq!(s1.wards[0].placer.as_ref(), "npc_dota_hero_lion");
     assert_eq!(s1.runes.len(), 1);
     assert_eq!(s1.runes[0].age_ticks, 100);
     assert_eq!(s1.couriers.len(), 2);
@@ -309,6 +312,7 @@ fn timestamp_queries_respect_pauses_and_layer_subsetting() {
         tick: 1000,
         player_id: 4,
         placer: "npc_dota_hero_lion".to_owned(),
+        placer_backfilled: false,
         ward_type: WardType::Observer,
         team: 2,
         x: Some(1.0),

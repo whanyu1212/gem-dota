@@ -402,6 +402,10 @@ class HeroState:
 class WardState:
     """Causal snapshot of one active ward at a queried tick.
 
+    ``placer`` is the hero name resolved from the owner at placement, or
+    ``""`` when unresolved. The player slot can still be known. Later name
+    backfills appear only in the retrospective ``ParsedMatch.wards`` records.
+
     Ward lifetimes are half-open ``[placed_tick, end_tick)``, where ``end_tick``
     is the earlier of ``killed_tick`` and ``expires_tick``. Future kill or expiry
     ticks are deliberately omitted to preserve strict causality; see
