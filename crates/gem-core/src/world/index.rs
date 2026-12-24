@@ -822,12 +822,19 @@ impl StateIndex {
     /// # Errors
     /// Returns [`StateQueryError`] when the game clock cannot resolve `game_time_s` to a valid tick.
     pub fn at_seconds(&self, game_time_s: f64) -> Result<WorldState, StateQueryError> {
+        Ok(self.at_tick(self.resolve_seconds(game_time_s)?))
+    }
+
+    /// Resolve game seconds without materializing a spectator snapshot.
+    ///
+    /// # Errors
+    /// Returns [`StateQueryError`] for invalid times or ticks outside the replay tick range.
+    pub fn resolve_seconds(&self, game_time_s: f64) -> Result<u32, StateQueryError> {
         let tick = self
             .clock
             .tick_at(game_time_s)?
             .ok_or(StateQueryError::UnresolvedTime)?;
-        let tick_u32 = u32::try_from(tick).map_err(|_| StateQueryError::TickOutOfRange(tick))?;
-        Ok(self.at_tick(tick_u32))
+        u32::try_from(tick).map_err(|_| StateQueryError::TickOutOfRange(tick))
     }
 
     /// Parses a signed `MM:SS` (or `MM:SS.frac`) timestamp and queries state at that time.
@@ -835,7 +842,14 @@ impl StateIndex {
     /// # Errors
     /// Returns [`StateQueryError`] when the timestamp is malformed or cannot resolve to a tick.
     pub fn at_timestamp(&self, text: &str) -> Result<WorldState, StateQueryError> {
-        let seconds = parse_timestamp(text)?;
-        self.at_seconds(seconds)
+        Ok(self.at_tick(self.resolve_timestamp(text)?))
+    }
+
+    /// Resolve a signed game timestamp without materializing a spectator snapshot.
+    ///
+    /// # Errors
+    /// Returns [`StateQueryError`] for malformed or unresolvable timestamps.
+    pub fn resolve_timestamp(&self, text: &str) -> Result<u32, StateQueryError> {
+        self.resolve_seconds(parse_timestamp(text)?)
     }
 }

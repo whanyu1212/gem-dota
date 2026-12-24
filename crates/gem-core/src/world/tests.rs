@@ -338,6 +338,8 @@ fn timestamp_queries_respect_pauses_and_layer_subsetting() {
     // 11s post-horn lands at tick 1630 because of the 300-tick pause at 1300..1600.
     let state = index.at_timestamp("00:11").unwrap();
     assert_eq!(state.tick, 1630);
+    assert_eq!(index.resolve_timestamp("00:11"), Ok(state.tick));
+    assert_eq!(index.resolve_seconds(11.0), Ok(state.tick));
     assert_eq!(state.game_time_str, "00:11");
     assert_eq!(state.heroes.len(), 1);
     assert!(state.wards.is_empty()); // wards layer disabled

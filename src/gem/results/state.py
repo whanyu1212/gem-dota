@@ -981,13 +981,10 @@ def _materialize_game_state(raw: tuple[Any, ...]) -> GameState:
     )
 
 
-def query_state_index(
-    state_index: Any,
-    timestamp: str | int | float | None = None,
-    *,
-    tick: int | None = None,
-) -> GameState:
-    """Query a native Rust ``StateIndex`` by timestamp, game seconds, or explicit replay tick."""
+def _query_target(
+    state_index: Any, timestamp: str | int | float | None, tick: int | None
+) -> int | float | str:
+    """Validate both query paths. Only explicit replay ticks stay integers."""
     if state_index is None:
         raise RuntimeError(
             "World-state index is not enabled for this match; parse with "
@@ -999,14 +996,13 @@ def query_state_index(
     if tick is not None:
         if isinstance(tick, bool) or not isinstance(tick, int):
             raise TypeError(f"tick must be an int, got {type(tick).__name__}")
+        tick = int.__index__(tick)
         if tick < 0 or tick > 0xFFFF_FFFF:
             raise ValueError(f"tick must be in 0..=4294967295, got {tick}")
-        raw = state_index.at_tick(tick, _VISIBILITY_STATES)
-        return _materialize_game_state(raw)
+        return tick
 
     if isinstance(timestamp, str):
-        raw = state_index.at_timestamp(timestamp, _VISIBILITY_STATES)
-        return _materialize_game_state(raw)
+        return timestamp
 
     if isinstance(timestamp, bool) or not isinstance(timestamp, (int, float)):
         raise TypeError(f"timestamp must be str, int, or float, got {type(timestamp).__name__}")
@@ -1016,7 +1012,36 @@ def query_state_index(
         raise ValueError(f"timestamp seconds outside representable range: {timestamp!r}") from err
     if not math.isfinite(seconds):
         raise ValueError(f"timestamp seconds must be finite, got {timestamp!r}")
-    raw = state_index.at_seconds(seconds, _VISIBILITY_STATES)
+    return seconds
+
+
+def _resolve_team_tick(
+    state_index: Any, timestamp: str | int | float | None, tick: int | None
+) -> int:
+    target = _query_target(state_index, timestamp, tick)
+    if "heroes" not in state_index.layers:
+        raise RuntimeError("Team queries require the heroes state layer")
+    if isinstance(target, str):
+        return int(state_index.resolve_timestamp(target))
+    if isinstance(target, float):
+        return int(state_index.resolve_seconds(target))
+    return target
+
+
+def query_state_index(
+    state_index: Any,
+    timestamp: str | int | float | None = None,
+    *,
+    tick: int | None = None,
+) -> GameState:
+    """Query a native Rust ``StateIndex`` by timestamp, game seconds, or explicit replay tick."""
+    target = _query_target(state_index, timestamp, tick)
+    if isinstance(target, str):
+        raw = state_index.at_timestamp(target, _VISIBILITY_STATES)
+    elif isinstance(target, float):
+        raw = state_index.at_seconds(target, _VISIBILITY_STATES)
+    else:
+        raw = state_index.at_tick(target, _VISIBILITY_STATES)
     return _materialize_game_state(raw)
 
 
