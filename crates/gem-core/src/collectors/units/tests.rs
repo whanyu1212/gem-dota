@@ -38,6 +38,7 @@ impl Fixture {
                 "m_bIsClone",
                 "m_nPlayerID",
                 "m_hAssignedHero",
+                "m_bIsWaitingToSpawn",
             ],
         );
         for (name, keys) in [
@@ -83,6 +84,10 @@ impl Fixture {
     }
     fn packet(&mut self, tick: u32, markers: &[(u32, i32, i32)]) {
         self.r.tick = tick;
+        if markers.is_empty() {
+            self.c.on_packet_end(&self.r);
+            return;
+        }
         let tables = &self.r.string_tables;
         let writes: Vec<_> = markers
             .iter()
@@ -282,4 +287,157 @@ fn a_recreated_clone_is_not_excluded_by_an_old_assignment() {
     f.entity(3, 2, HERO, 0, &[0, 2, 3, 51, 50, 1]);
     f.packet(2, &[]);
     assert_eq!(f.at(2).unwrap().status.kind, UnitKind::Clone);
+}
+
+fn creep_fixture() -> Fixture {
+    use crate::world::{StateConfig, StateLayers};
+    let r = replay(
+        &[
+            "CDOTA_BaseNPC_Creep_Lane",
+            "CDOTA_BaseNPC_Creep_Siege",
+            "CDOTA_BaseNPC_Creep_Neutral",
+        ],
+        &[
+            "m_lifeState",
+            "m_iTeamNum",
+            "m_bIsWaitingToSpawn",
+            "m_iHealth",
+            "m_iMaxHealth",
+            "m_iAttackCapabilities",
+        ],
+    );
+    let mut c =
+        EntityCollectors::new([], 1).with_state(StateConfig::try_new(StateLayers::CREEPS).unwrap());
+    c.on_schema(r.entity_manager.as_ref().unwrap().schema());
+    Fixture { r, c }
+}
+
+fn finish_creeps(mut f: Fixture, horizon: u32) -> CreepHistory {
+    let tracker = f.c.unit_tracker.as_mut().unwrap();
+    assert!(tracker.histories.is_empty());
+    tracker.finish_creeps(horizon).unwrap()
+}
+
+#[test]
+fn creep_intervals_preserve_life_across_visibility_gaps_only() {
+    let mut f = creep_fixture();
+    f.entity(1, 2, 0, 0, &[0, 2]);
+    f.entity(2, 2, 2, 0, &[0, 2, 0]);
+    f.packet(1, &[]);
+    f.entity(1, 0, 0, 0, &[0, 2, 1, 50, 50]);
+    f.packet(2, &[]);
+    f.entity(1, 0, 0, 0, &[0, 2, 0, 50, 50, 2]);
+    f.packet(299, &[]);
+    f.entity(1, 0, 0, 0, &[0, 2, 0, 49]);
+    f.packet(300, &[]);
+    f.entity(1, 0, 0, 0, &[0, 2, 0, 50]);
+    f.packet(300, &[]);
+    f.entity(1, 1, 0, 0, &[]);
+    f.packet(301, &[]);
+    f.entity(1, 0, 0, 0, &[0, 3, 0, 12]);
+    f.packet(310, &[]);
+    f.entity(1, 0, 0, 0, &[1]);
+    f.packet(600, &[]);
+    f.entity(1, 0, 0, 0, &[0, 3, 0, 50]);
+    f.packet(605, &[]);
+    f.entity(1, 2, 1, 1, &[0, 2, 0]);
+    f.packet(610, &[]);
+    let h = finish_creeps(f, 900);
+    for t in [0, 1, 2, 298, 301, 309, 600, 604, 901] {
+        assert!(h.at_tick(t).is_empty());
+    }
+    let old = &h.at_tick(300)[0];
+    assert_eq!(
+        (old.first_seen_tick, old.life_start_tick, old.status_tick),
+        (1, 299, 299)
+    );
+    assert_eq!(old.identity.kind, Some(CreepKind::Ranged));
+    assert_eq!(old.hp, Some(50));
+    let back = &h.at_tick(599)[0];
+    assert_eq!(
+        (
+            back.life_start_tick,
+            back.spawn_team,
+            back.identity.team,
+            back.hp
+        ),
+        (299, 2, 3, Some(12))
+    );
+    let next = &h.at_tick(609)[0];
+    assert_eq!((next.life_start_tick, next.spawn_team), (605, 3));
+    for t in [610, 899, 900] {
+        let rows = h.at_tick(t);
+        assert_eq!(rows.len(), 1);
+        let siege = &rows[0];
+        assert_eq!(
+            (siege.handle, siege.first_seen_tick, siege.hp),
+            (16385, 610, None)
+        );
+        assert_eq!(siege.identity.kind, Some(CreepKind::Siege));
+        assert_eq!(siege.position_tick, None);
+    }
+}
+
+#[test]
+fn sparse_horizon_and_reset_do_not_resurrect_creeps() {
+    let mut f = creep_fixture();
+    f.entity(1, 2, 0, 0, &[0, 2, 0]);
+    f.packet(10, &[]);
+    f.entity(1, 3, 0, 0, &[]);
+    f.packet(10, &[]);
+    f.entity(2, 2, 0, 0, &[0, 3, 0]);
+    f.packet(11, &[]);
+    f.r.entity_manager
+        .as_mut()
+        .unwrap()
+        .on_server_info(&CsvcMsgServerInfo {
+            max_classes: Some(3),
+            ..Default::default()
+        })
+        .unwrap();
+    f.packet(20, &[]);
+    let h = finish_creeps(f, u32::MAX);
+    assert!(h.at_tick(10).is_empty());
+    assert_eq!(h.at_tick(11)[0].identity.kind, None);
+    assert_eq!(h.at_tick(19).len(), 1);
+    assert!(h.at_tick(20).is_empty());
+    assert!(h.at_tick(u32::MAX).is_empty());
+}
+
+#[test]
+fn missing_waiting_flag_only_hides_the_creep_view() {
+    use crate::world::{StateConfig, StateLayers};
+    let mut f = Fixture::new();
+    let layers = StateLayers::UNITS.union(StateLayers::CREEPS);
+    f.c = EntityCollectors::new([], 1).with_state(StateConfig::try_new(layers).unwrap());
+    f.c.on_schema(f.r.entity_manager.as_ref().unwrap().schema());
+    f.entity(1, 2, CREEP, 0, LIVE);
+    f.packet(1, &[(1, 1, 1)]);
+    assert_eq!(f.at(1).unwrap().status.kind, UnitKind::Converted);
+    f.entity(1, 0, 0, 0, &[0, 2, 3, 51, 50, 0, 0, 0, 0]);
+    f.packet(2, &[]);
+    let start = f.at(2).unwrap().status.life_start_tick;
+    let h = f.c.unit_tracker.as_mut().unwrap().finish_creeps(2).unwrap();
+    assert!(h.at_tick(1).is_empty());
+    let c = &h.at_tick(2)[0];
+    assert_eq!(c.life_start_tick, start);
+    assert!(c.identity.dominated);
+}
+
+#[test]
+fn selecting_units_and_creeps_is_additive_in_either_order() {
+    use crate::world::{StateConfig, StateLayers};
+    let config = StateConfig::try_new(StateLayers::CREEPS).unwrap();
+    for mut collectors in [
+        EntityCollectors::new([], 1)
+            .with_state(config)
+            .with_unit_state(),
+        EntityCollectors::new([], 1)
+            .with_unit_state()
+            .with_state(config),
+    ] {
+        let mut tracker = collectors.unit_tracker.take().unwrap();
+        assert!(tracker.finish_creeps(0).is_some());
+        assert!(tracker.finish_units().is_some());
+    }
 }

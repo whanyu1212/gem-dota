@@ -30,7 +30,7 @@ class TestStateConfig:
     def test_defaults_and_from_layers(self) -> None:
         default = StateConfig.default()
         assert default.layers == DEFAULT_STATE_LAYERS
-        assert default.layers == VALID_STATE_LAYERS
+        assert default.layers == VALID_STATE_LAYERS - {"creeps"}
 
         subset = StateConfig.from_layers("heroes", "wards", "heroes")
         assert subset.layers == frozenset({"heroes", "wards"})

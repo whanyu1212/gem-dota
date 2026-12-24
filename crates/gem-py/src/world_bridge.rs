@@ -263,6 +263,37 @@ fn world_state_to_py<'py>(
         let vitals = (s.hp, s.max_hp, u.status_tick, u.position, u.position_tick);
         units.append((identity, ownership, copy, vitals))?;
     }
+    let creeps = PyList::empty(py);
+    for c in state.creeps {
+        let s = c.identity;
+        let identity = (
+            c.handle,
+            c.class_name.as_ref(),
+            c.first_seen_tick,
+            c.life_start_tick,
+            s.kind.map(|k| k.as_str()),
+            s.unit_name.as_deref(),
+            s.upgrade_tier.map(|k| k.as_str()),
+            c.spawn_team,
+            s.team,
+        );
+        let vitals = (
+            c.hp,
+            c.max_hp,
+            c.status_tick,
+            c.position,
+            c.position_tick,
+            s.parent_handle,
+        );
+        let ownership = (
+            s.owner_handle,
+            s.owner_player_id,
+            s.control_mask,
+            s.dominated,
+            s.infested,
+        );
+        creeps.append((identity, vitals, ownership))?;
+    }
     let buildings = PyList::empty(py);
     for b in state.buildings {
         let identity = (
@@ -323,6 +354,7 @@ fn world_state_to_py<'py>(
             buildings.into_any(),
             glyphs.into_any(),
             units.into_any(),
+            creeps.into_any(),
         ],
     )
 }

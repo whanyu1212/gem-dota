@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Select `gem.StateConfig.from_layers("creeps")` to query living lane and siege
+  creeps through `match.at(tick=...).creeps` (HY-636). Each row reports its
+  observed life, variant, health, ownership and latest world position.
+  The six default layers and hero/courier movement sampling stay unchanged.
+
 - Sample living heroes and couriers at packet end with
   `gem.StateConfig(movement_hz=15)` (HY-636). Select 5–30 Hz up to the
   recorded packet rate. The optional `movement` field on `match.at()` rows

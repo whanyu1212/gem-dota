@@ -189,6 +189,12 @@ def canonical_replay_pass(full_replay_path: Path) -> ReplayPass:
 
 
 @pytest.fixture(scope="session")
+def feature_parity_replay_path() -> Path:
+    """Return the replay used for feature parity checks."""
+    return _required_replay_path(FEATURE_PARITY_MATCH_ID, "feature parity")
+
+
+@pytest.fixture(scope="session")
 def feature_parity_match() -> "ParsedMatch":
     """Share read-only feature parity output independently of the reference JSON."""
     import gem

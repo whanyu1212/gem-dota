@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use crate::collectors::{
     ActiveModifier, BuildingHistory, BuildingState, Cooldown, CourierHistory, CourierInventory,
-    CourierSnapshot, CourierStatus, GlyphHistory, GlyphState, HeroFacing, HeroInventory, HeroTimer,
-    HeroVisibilityEvent, InventoryHistory, Movement, MovementHistory, PlayerSnapshot, Rune,
-    Teleport, UnitHistory, UnitState, VisibilityState, WardEvent, WardType,
+    CourierSnapshot, CourierStatus, CreepHistory, CreepState, GlyphHistory, GlyphState, HeroFacing,
+    HeroInventory, HeroTimer, HeroVisibilityEvent, InventoryHistory, Movement, MovementHistory,
+    PlayerSnapshot, Rune, Teleport, UnitHistory, UnitState, VisibilityState, WardEvent, WardType,
 };
 use crate::state::game_clock::{ClockError, GameClock, ParseTimestampError, parse_timestamp};
 
@@ -169,6 +169,7 @@ pub struct WorldState {
     pub runes: Vec<RuneState>,
     pub couriers: Vec<CourierState>,
     pub units: Vec<UnitState>,
+    pub creeps: Vec<CreepState>,
     pub buildings: Vec<BuildingState>,
     pub glyphs: Vec<GlyphState>,
 }
@@ -454,6 +455,7 @@ pub struct StateIndex {
     runes: Vec<RuneRecord>,
     movement: Option<Box<MovementHistory>>,
     units: Vec<UnitHistory>,
+    creeps: Option<CreepHistory>,
     buildings: Vec<BuildingHistory>,
     glyphs: Option<GlyphHistory>,
     courier_histories: Option<Vec<CourierHistory>>,
@@ -467,6 +469,15 @@ impl StateIndex {
     pub fn with_movement(mut self, history: Option<Box<MovementHistory>>) -> Self {
         if self.config.movement_hz().is_some() {
             self.movement = history;
+        }
+        self
+    }
+
+    /// Attach the optional lane and siege creep interval index.
+    #[must_use]
+    pub fn with_creeps(mut self, history: Option<CreepHistory>) -> Self {
+        if self.config.layers.contains(StateLayers::CREEPS) {
+            self.creeps = history;
         }
         self
     }
@@ -592,6 +603,7 @@ impl StateIndex {
             runes,
             movement: None,
             units: Vec::new(),
+            creeps: None,
             buildings: Vec::new(),
             glyphs: None,
             courier_histories: None,
@@ -752,6 +764,10 @@ impl StateIndex {
                 .as_ref()
                 .map(|g| g.at_tick(tick))
                 .unwrap_or_default(),
+            creeps: self
+                .creeps
+                .as_ref()
+                .map_or_else(Vec::new, |c| c.at_tick(tick)),
             units: self.units.iter().filter_map(|u| u.at_tick(tick)).collect(),
             buildings: self
                 .buildings

@@ -6,7 +6,8 @@ mod index;
 mod tests;
 
 pub use crate::collectors::{
-    BuildingKind, BuildingState, GlyphState, UnitKind, UnitState, UnitStatus,
+    BuildingKind, BuildingState, CreepIdentity, CreepKind, CreepState, GlyphState, UnitKind,
+    UnitState, UnitStatus, UpgradeTier,
 };
 pub use config::{StateConfig, StateConfigError, StateLayers};
 pub use index::{

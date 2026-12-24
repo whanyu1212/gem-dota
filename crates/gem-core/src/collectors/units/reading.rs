@@ -1,7 +1,7 @@
 //! Observed network fields only. In particular the owner is not necessarily
 //! the hero whose model a copy replicates, or the player recorded at spawn.
 
-use super::{UnitKind, UnitStatus, markers::Evidence};
+use super::{CreepIdentity, CreepKind, UnitKind, UnitStatus, UpgradeTier, markers::Evidence};
 use crate::collectors::{
     fields::{PositionPaths, read_integer, sig_mask, updated_hits_sig},
     visibility::{CanonicalHeroes, HERO_PREFIX, PLAYERS},
@@ -97,6 +97,7 @@ fn player(e: &Entity, path: &Option<FieldPath>) -> Option<usize> {
 
 pub(super) struct Paths {
     family: Family,
+    creep: Option<Box<CreepPaths>>,
     team: Option<FieldPath>,
     hp: Option<FieldPath>,
     max_hp: Option<FieldPath>,
@@ -118,11 +119,24 @@ pub(super) struct Paths {
 }
 
 impl Paths {
-    pub fn new(s: &SendTableSchema, id: SerializerId) -> Option<Self> {
+    pub fn new(s: &SendTableSchema, id: SerializerId, creeps: bool) -> Option<Self> {
         let family = Family::from_class(&s.serializers()[id.index()].name)?;
-        let f = |n| resolve_field(s, id, n);
+        let f = |n: &str| resolve_field(s, id, n);
         let mut p = Self {
             family,
+            creep: if creeps
+                && matches!(
+                    s.serializers()[id.index()].name.as_ref(),
+                    "CDOTA_BaseNPC_Creep_Lane" | "CDOTA_BaseNPC_Creep_Siege"
+                ) {
+                Some(Box::new(CreepPaths {
+                    attacks: f("m_iAttackCapabilities"),
+                    parent: f("CBodyComponent.m_hParent"),
+                    abilities: std::array::from_fn(|i| f(&format!("m_vecAbilities.{i:04}"))),
+                }))
+            } else {
+                None
+            },
             team: f("m_iTeamNum"),
             hp: f("m_iHealth"),
             max_hp: f("m_iMaxHealth"),
@@ -156,6 +170,14 @@ impl Paths {
             .into_iter()
             .flatten(),
         );
+        if let Some(c) = &p.creep {
+            p.identity_mask |= sig_mask(
+                [&c.attacks, &c.parent, &p.control]
+                    .into_iter()
+                    .chain(&c.abilities)
+                    .flatten(),
+            );
+        }
         p.mask = p.identity_mask
             | sig_mask(
                 [
@@ -191,6 +213,73 @@ impl Paths {
         read_integer(e, &self.life) == Some(0) && read_integer(e, &self.waiting) != Some(1)
     }
 
+    pub fn is_creep(&self) -> bool {
+        self.creep.is_some()
+    }
+
+    fn unit_name(&self, state: EntityReplayState<'_>, e: &Entity) -> Option<std::sync::Arc<str>> {
+        read_integer(e, &self.name)
+            .and_then(|n| state.string_tables.by_name("UnitNames")?.get(n))
+            .map(|entry| entry.key.clone())
+            .filter(|n| !n.is_empty())
+    }
+
+    fn control_mask(&self, e: &Entity) -> Option<u64> {
+        self.control.as_ref().and_then(|p| match e.state.get(p)? {
+            FieldValue::Unsigned(v) => Some(*v),
+            FieldValue::Signed(v) => u64::try_from(*v).ok(),
+            _ => None,
+        })
+    }
+
+    pub fn health(&self, e: &Entity) -> (Option<i32>, Option<i32>) {
+        let value = |p| i32::try_from(read_integer(e, p)?).ok();
+        (value(&self.hp), value(&self.max_hp))
+    }
+
+    pub fn world_xy(&self, e: &Entity) -> Option<(f32, f32)> {
+        // Scene node coordinates can be relative to an attachment during Pulverize.
+        if handle(e, &self.creep.as_ref()?.parent).is_some() {
+            return None;
+        }
+        let (x, y) = self.position.read(e)?;
+        let xy = (x as f32, y as f32);
+        (xy.0.is_finite() && xy.1.is_finite()).then_some(xy)
+    }
+
+    pub fn creep_identity(
+        &self,
+        state: EntityReplayState<'_>,
+        heroes: &CanonicalHeroes,
+        e: &Entity,
+        m: &Evidence,
+    ) -> Option<CreepIdentity> {
+        // The converted-unit layer also supports schemas without a waiting
+        // flag. Require positive evidence of activation only in this view.
+        if read_integer(e, &self.waiting) != Some(0) {
+            return None;
+        }
+        let c = self.creep.as_ref()?;
+        let team @ (2 | 3) = read_integer(e, &self.team)? else {
+            return None;
+        };
+        let unit_name = self.unit_name(state, e);
+        let (kind, upgrade_tier) = c.classify(state, e, unit_name.as_deref());
+        let owner_handle = handle(e, &self.owner);
+        Some(CreepIdentity {
+            kind,
+            upgrade_tier,
+            unit_name,
+            team,
+            owner_handle,
+            owner_player_id: owner_handle.and_then(|h| heroes.unit_owner(state.manager, h)),
+            control_mask: self.control_mask(e),
+            dominated: m.dominated,
+            infested: m.infested,
+            parent_handle: handle(e, &c.parent),
+        })
+    }
+
     pub fn read(
         &self,
         state: EntityReplayState<'_>,
@@ -202,21 +291,14 @@ impl Paths {
         let team @ (2 | 3) = read_integer(e, &self.team)? else {
             return None;
         };
-        let unit_name = read_integer(e, &self.name)
-            .and_then(|n| state.string_tables.by_name("UnitNames")?.get(n))
-            .map(|entry| entry.key.clone())
-            .filter(|n| !n.is_empty());
+        let unit_name = self.unit_name(state, e);
         let kind = self.family.kind(self, e, unit_name.as_deref(), &m)?;
         if matches!(self.family, Family::Hero) && heroes.is_assigned(state.manager, e.handle()) {
             return None;
         }
         let owner_handle = handle(e, &self.owner);
         let owner_player_id = owner_handle.and_then(|h| heroes.unit_owner(state.manager, h));
-        let control_mask = self.control.as_ref().and_then(|p| match e.state.get(p)? {
-            FieldValue::Unsigned(v) => Some(*v),
-            FieldValue::Signed(v) => u64::try_from(*v).ok(),
-            _ => None,
-        });
+        let control_mask = self.control_mask(e);
         let flag = |path| read_integer(e, path).map(|v| v == 1);
         Some(UnitStatus {
             summoned_flag: flag(&self.summoned),
@@ -241,4 +323,88 @@ impl Paths {
             infested: m.infested,
         })
     }
+}
+
+struct CreepPaths {
+    attacks: Option<FieldPath>,
+    parent: Option<FieldPath>,
+    abilities: [Option<FieldPath>; 3],
+}
+
+const FLAG: &str = "CDOTA_Ability_FlagBearer_Creep_Aura_Effect";
+const MELEE: &str = "CDOTA_Ability_Creep_Irresolute";
+
+pub(super) fn creep_ability(name: &str) -> bool {
+    matches!(name, FLAG | MELEE)
+}
+
+impl CreepPaths {
+    fn classify(
+        &self,
+        state: EntityReplayState<'_>,
+        e: &Entity,
+        name: Option<&str>,
+    ) -> (Option<CreepKind>, Option<UpgradeTier>) {
+        let siege = e.class_name.as_ref() == "CDOTA_BaseNPC_Creep_Siege";
+        let named = name
+            .and_then(named_variant)
+            .filter(|(kind, _)| (*kind == CreepKind::Siege) == siege);
+        if let Some((kind, tier)) = named {
+            return (Some(kind), Some(tier));
+        }
+        let kind = if siege {
+            Some(CreepKind::Siege)
+        } else {
+            match read_integer(e, &self.attacks) {
+                Some(2) => Some(CreepKind::Ranged),
+                Some(1) => self.melee_kind(state, e),
+                _ => None,
+            }
+        };
+        (kind, None)
+    }
+
+    // Older builds lack UnitNames. The flag belongs to the ability holder,
+    // not every recipient of the aura. Resolve the complete handle at packet end.
+    fn melee_kind(&self, state: EntityReplayState<'_>, e: &Entity) -> Option<CreepKind> {
+        // On 7.41 the last handle in both layouts has no network entity.
+        // Ordinary melee has [Irresolute, trailing], whereas a flagbearer
+        // has [Irresolute, FlagBearer, trailing]. An unresolved middle
+        // handle in a three-slot layout must never imply ordinary melee.
+        let handles = self.abilities.each_ref().map(|path| handle(e, path));
+        let classes = handles.map(|h| {
+            state
+                .manager
+                .find_by_handle(h?)
+                .filter(|a| a.active)
+                .map(|a| a.class_name.as_ref())
+        });
+        if classes.contains(&Some(FLAG)) {
+            Some(CreepKind::Flagbearer)
+        } else if classes[0] == Some(MELEE) && handles[1].is_some() && handles[2].is_none() {
+            Some(CreepKind::Melee)
+        } else {
+            None
+        }
+    }
+}
+
+fn named_variant(name: &str) -> Option<(CreepKind, UpgradeTier)> {
+    let (stem, tier) = if let Some(s) = name.strip_suffix("_upgraded_mega") {
+        (s, UpgradeTier::Mega)
+    } else if let Some(s) = name.strip_suffix("_upgraded") {
+        (s, UpgradeTier::Upgraded)
+    } else {
+        (name, UpgradeTier::Base)
+    };
+    let kind = match stem {
+        "npc_dota_creep_goodguys_melee" | "npc_dota_creep_badguys_melee" => CreepKind::Melee,
+        "npc_dota_creep_goodguys_flagbearer" | "npc_dota_creep_badguys_flagbearer" => {
+            CreepKind::Flagbearer
+        }
+        "npc_dota_creep_goodguys_ranged" | "npc_dota_creep_badguys_ranged" => CreepKind::Ranged,
+        "npc_dota_goodguys_siege" | "npc_dota_badguys_siege" => CreepKind::Siege,
+        _ => return None,
+    };
+    Some((kind, tier))
 }

@@ -1314,6 +1314,11 @@ class ParsedMatch:
         tick, independently of the dense hero sample. Hero ``teleport`` reports the
         observed channel plan and a pause-aware nominal countdown when available.
         Courier health and life state have a separate ``status_tick``.
+        The optional ``creeps`` layer reports living lane and siege creeps with
+        independent health and position changes. Select it explicitly with
+        ``StateConfig.from_layers("creeps")`` or ``StateConfig(layers=VALID_STATE_LAYERS)``.
+        A converted creep may also appear in ``units``. Match the full handle and
+        life start tick to count it once.
         The buildings layer retains destroyed map structures from the first
         observed zero HP, independently of later life-state changes and deletion.
         The same layer includes observed glyph and backdoor effects on each

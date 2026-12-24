@@ -19,11 +19,11 @@ if TYPE_CHECKING:
 
 #: Every world-state layer currently supported by :class:`StateConfig`.
 VALID_STATE_LAYERS: frozenset[str] = frozenset(
-    {"heroes", "wards", "runes", "couriers", "buildings", "units"}
+    {"heroes", "wards", "runes", "couriers", "buildings", "units", "creeps"}
 )
 
 #: Default layer set enabled when passing ``state=True`` to :func:`gem.parse`.
-DEFAULT_STATE_LAYERS: frozenset[str] = VALID_STATE_LAYERS
+DEFAULT_STATE_LAYERS: frozenset[str] = VALID_STATE_LAYERS - {"creeps"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,7 +35,8 @@ class StateConfig:
 
     Attributes:
         layers: Non-empty set of world-state layers to index. Valid names are
-            ``"heroes"``, ``"wards"``, ``"runes"``, ``"couriers"``, ``"buildings"``, and ``"units"``.
+            ``"heroes"``, ``"wards"``, ``"runes"``, ``"couriers"``, ``"buildings"``, ``"units"`` and
+            ``"creeps"``. Creeps require explicit selection.
         movement_hz: Optional integer from 5 through 30. Sample living heroes
             and couriers in the selected layers at packet end. Defaults to None.
             The recording limits the effective rate. Try 15 for current replays.
@@ -62,7 +63,7 @@ class StateConfig:
 
     @classmethod
     def default(cls) -> StateConfig:
-        """Return the default configuration with all supported layers enabled."""
+        """Return the six default layers without creep histories or movement sampling."""
         return cls()
 
     @classmethod
@@ -490,6 +491,58 @@ class CourierState:
 
 
 @dataclass(frozen=True, slots=True)
+class CreepState:
+    """One living lane or siege creep observed at the query tick.
+
+    Pair ``handle`` with ``life_start_tick`` within a match. A converted creep
+    can also appear in ``GameState.units`` under that same key.
+
+    Attributes:
+        handle: Full entity handle including the serial.
+        class_name: Network lane or siege creep class.
+        first_seen_tick: First observation, often while waiting to spawn.
+        life_start_tick: First observed living tick. Visibility also requires confirmed spawn.
+        kind: Observed role, or None if the replay evidence is incomplete.
+        unit_name: UnitNames label when available, absent on 7.41.
+        upgrade_tier: Tier from a recognized label. Mega includes special waves.
+        spawn_team: First observed team of this life.
+        team: Current team, including changes during conversion.
+        hp: Current observed health.
+        max_hp: Current observed maximum health.
+        status_tick: Latest change to health or identity in this visible interval.
+        position: Last observed world XY, unavailable while attached to a parent.
+        position_tick: Tick of the latest XY change in this interval when known.
+        parent_handle: Scene node parent, separate from the owner.
+        owner_handle: Direct network owner, when present.
+        owner_player_id: Player resolved from a live controller or canonical hero.
+        control_mask: Raw player control bits, including zero.
+        dominated: A live domination marker was observed.
+        infested: A live Life Stealer creep control marker was observed.
+    """
+
+    handle: int
+    class_name: str
+    first_seen_tick: int
+    life_start_tick: int
+    kind: Literal["melee", "ranged", "flagbearer", "siege"] | None
+    unit_name: str | None
+    upgrade_tier: Literal["base", "upgraded", "mega"] | None
+    spawn_team: int
+    team: int
+    hp: int | None
+    max_hp: int | None
+    status_tick: int
+    position: tuple[float, float] | None
+    position_tick: int | None
+    parent_handle: int | None
+    owner_handle: int | None
+    owner_player_id: int | None
+    control_mask: int | None
+    dominated: bool
+    infested: bool
+
+
+@dataclass(frozen=True, slots=True)
 class UnitState:
     """One supported unit observed alive at the query tick.
 
@@ -661,6 +714,8 @@ class GameState:
             buildings. Empty before observation or when the layer is disabled.
         units: Supported living summons, copies and converted units in first-tracked
             order. Empty with the units layer disabled.
+        creeps: Living lane and siege creeps in interval start order. Empty unless
+            explicitly selected, and beyond the end of the recording.
         glyphs: Observed team glyph records in team order with the buildings layer.
     """
 
@@ -675,6 +730,7 @@ class GameState:
     buildings: tuple[BuildingState, ...] = ()
     glyphs: tuple[GlyphState, ...] = ()
     units: tuple[UnitState, ...] = ()
+    creeps: tuple[CreepState, ...] = ()
 
     def glyph(self, team: int) -> GlyphState | None:
         """Look up the latest glyph evidence for a team.
@@ -812,6 +868,7 @@ def _materialize_game_state(raw: tuple[Any, ...]) -> GameState:
         raw_buildings,
         raw_glyphs,
         raw_units,
+        raw_creeps,
     ) = raw
 
     heroes = tuple(
@@ -889,6 +946,9 @@ def _materialize_game_state(raw: tuple[Any, ...]) -> GameState:
             for identity, status, protection in raw_buildings
         ),
         glyphs=tuple(GlyphState(*row) for row in raw_glyphs),
+        creeps=tuple(
+            CreepState(*identity, *vitals, *ownership) for identity, vitals, ownership in raw_creeps
+        ),
         units=tuple(
             UnitState(*identity, *ownership, *copy, *vitals)
             for identity, ownership, copy, vitals in raw_units

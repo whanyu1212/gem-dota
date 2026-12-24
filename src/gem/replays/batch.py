@@ -653,7 +653,7 @@ def parse_many(
         timeout: Batch wait timeout in seconds. Running parses finish before
             shutdown. ``None`` means no limit.
         state: Enable historical queries with ``result.match.at()`` as in
-            :func:`gem.parse`. Pass ``True`` for all layers or a :class:`StateConfig`
+            :func:`gem.parse`. Pass ``True`` for the default layers or a :class:`StateConfig`
             for a subset. Each match retains its own index. Defaults to ``False``.
 
     Returns:

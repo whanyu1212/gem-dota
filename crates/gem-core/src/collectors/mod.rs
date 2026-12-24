@@ -62,7 +62,10 @@ pub use players::{
 pub use postgame::{BuildingStatus, PermanentBuffFlags, PostgameRecords};
 pub use runes::{Rune, RuneCollector, RuneOutcome};
 use units::UnitTracker;
-pub use units::{UnitHistory, UnitKind, UnitState, UnitStatus};
+pub use units::{
+    CreepHistory, CreepIdentity, CreepKind, CreepState, UnitHistory, UnitKind, UnitState,
+    UnitStatus, UpgradeTier,
+};
 use visibility::{CanonicalHeroes, VisibilityCollector};
 pub use visibility::{
     EntityVisibilityEvent, HeroVisibilityEvent, VisibilityRecords, VisibilityState,
@@ -76,6 +79,7 @@ pub struct CollectedRecords {
     pub courier: Vec<CourierSnapshot>,
     pub glyph_history: Option<GlyphHistory>,
     pub movement: Option<Box<MovementHistory>>,
+    pub creeps: Option<CreepHistory>,
     pub unit_histories: Option<Vec<UnitHistory>>,
     pub building_histories: Option<Vec<BuildingHistory>>,
     pub courier_histories: Option<Vec<CourierHistory>>,
@@ -102,6 +106,7 @@ pub struct MatchCollectorRecords {
     pub courier: Vec<CourierSnapshot>,
     pub glyph_history: Option<GlyphHistory>,
     pub movement: Option<Box<MovementHistory>>,
+    pub creeps: Option<CreepHistory>,
     pub unit_histories: Option<Vec<UnitHistory>>,
     pub building_histories: Option<Vec<BuildingHistory>>,
     pub courier_histories: Option<Vec<CourierHistory>>,
@@ -200,8 +205,13 @@ impl EntityCollectors {
         if config.layers.contains(StateLayers::HEROES) {
             self = self.with_hero_inventory();
         }
-        if config.layers.contains(StateLayers::UNITS) {
-            self = self.with_unit_state();
+        let units = config.layers.contains(StateLayers::UNITS);
+        let creeps = config.layers.contains(StateLayers::CREEPS);
+        if units || creeps {
+            self.modifier_batch.get_or_insert_with(Box::default);
+            self.unit_tracker
+                .get_or_insert_with(Box::default)
+                .enable(units, creeps);
         }
         if config.layers.contains(StateLayers::BUILDINGS) {
             self = self.with_building_state();
@@ -219,7 +229,9 @@ impl EntityCollectors {
     #[must_use]
     pub fn with_unit_state(mut self) -> Self {
         self.modifier_batch.get_or_insert_with(Box::default);
-        self.unit_tracker = Some(Box::default());
+        self.unit_tracker
+            .get_or_insert_with(Box::default)
+            .enable(true, false);
         self
     }
 
@@ -246,7 +258,7 @@ impl EntityCollectors {
     }
 
     /// Finalizes matching and derives interval and postgame records for result assembly.
-    pub fn finish(self, replay: &Replay) -> CollectedRecords {
+    pub fn finish(mut self, replay: &Replay) -> CollectedRecords {
         let interval_players = self
             .gold_ledger
             .terminal_stats(replay.entity_manager.as_ref());
@@ -272,7 +284,11 @@ impl EntityCollectors {
             courier: self.courier.finish(),
             glyph_history,
             movement: self.movement.map(|t| t.history),
-            unit_histories: self.unit_tracker.map(|t| t.histories),
+            creeps: self
+                .unit_tracker
+                .as_mut()
+                .and_then(|t| t.finish_creeps(replay.tick)),
+            unit_histories: self.unit_tracker.and_then(|t| t.finish_units()),
             building_histories,
             courier_histories: self.courier_tracker.map(|t| t.histories),
             runes: self.runes.finish(&replay.messages.chat_events),
@@ -296,7 +312,7 @@ impl EntityCollectors {
     }
 
     /// Finalizes only the collector records consumed by Python match assembly.
-    pub fn finish_for_match(self, replay: &Replay) -> MatchCollectorRecords {
+    pub fn finish_for_match(mut self, replay: &Replay) -> MatchCollectorRecords {
         let interval_players = self
             .gold_ledger
             .terminal_stats(replay.entity_manager.as_ref());
@@ -314,7 +330,11 @@ impl EntityCollectors {
             courier: self.courier.finish(),
             glyph_history,
             movement: self.movement.map(|t| t.history),
-            unit_histories: self.unit_tracker.map(|t| t.histories),
+            creeps: self
+                .unit_tracker
+                .as_mut()
+                .and_then(|t| t.finish_creeps(replay.tick)),
+            unit_histories: self.unit_tracker.and_then(|t| t.finish_units()),
             building_histories,
             courier_histories: self.courier_tracker.map(|t| t.histories),
             runes: self.runes.finish(&replay.messages.chat_events),

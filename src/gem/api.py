@@ -201,6 +201,7 @@ from gem.results.state import (
     CourierInventory,
     CourierItem,
     CourierState,
+    CreepState,
     GameState,
     GlyphState,
     HeroFacing,
@@ -235,7 +236,8 @@ def parse(path: str | Path, *, state: bool | StateConfig = False) -> ParsedMatch
             :meth:`ParsedMatch.at`. Pass ``True`` for the default layers
             (``heroes``, ``wards``, ``runes``, ``couriers``, ``buildings``, ``units``) or a
             :class:`StateConfig` to pick layers or enable movement with
-            ``StateConfig(movement_hz=15)``. Defaults to
+            ``StateConfig(movement_hz=15)``. Select ``"creeps"`` explicitly to retain
+            living lane and siege creeps with packet-level positions. Defaults to
             ``False`` (zero extra memory or parse overhead).
 
     Returns:
@@ -459,6 +461,7 @@ __all__ = [
     "VALID_STATE_LAYERS",
     "GameState",
     "UnitState",
+    "CreepState",
     "BuildingState",
     "GlyphState",
     "HeroState",
