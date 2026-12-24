@@ -99,6 +99,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   neutral slots, item handles, names, both charge counts and the tick of the last
   observed change. Default parsing and serialized match data are unchanged.
 
+### Fixed
+
+- Keep ward attribution in `match.at()` and state exports stable when later
+  replay data supplies a hero name (HY-680). An unresolved `placer` stays
+  empty. Retrospective `match.wards` records still include backfilled names.
+
 ## [0.18.2] - 2026-12-12
 
 Patch 7.42a hero support (**Bex**), updated Dota 2 protobuf bindings, and the

@@ -72,6 +72,8 @@ pub struct WardEvent {
     /// Owner's player slot at placement, or -1 for an unresolved owner.
     pub player_id: i64,
     pub placer: String,
+    /// True when the final player map supplied the name after placement.
+    pub placer_backfilled: bool,
     pub ward_type: WardType,
     pub team: i64,
     pub x: Option<f64>,
@@ -264,6 +266,7 @@ impl WardCollector {
             tick: row.tick,
             player_id,
             placer,
+            placer_backfilled: false,
             ward_type: row.ward_type,
             team: row.team.unwrap_or_default(),
             x,
@@ -309,6 +312,7 @@ impl WardCollector {
             if event.placer.is_empty() {
                 if let Some(name) = self.owners.player_name(event.player_id) {
                     name.clone_into(&mut event.placer);
+                    event.placer_backfilled = true;
                 }
             }
         }
