@@ -34,6 +34,7 @@ const RECIPES = [
   "/cookbook/core-farm",
   "/cookbook/power-spikes",
   "/cookbook/smoke-to-kill",
+  "/cookbook/gank-warning",
   "/cookbook/fights",
   "/cookbook/objectives",
   "/cookbook/lead",
@@ -141,6 +142,7 @@ export const SECTIONS: Section[] = [
           { text: "Captains Mode Draft", link: "/cookbook/draft" },
           { text: "Runes", link: "/cookbook/runes" },
           { text: "Smokes and Kills", link: "/cookbook/smoke-to-kill" },
+          { text: "Gank Warning", link: "/cookbook/gank-warning" },
         ],
       },
       {

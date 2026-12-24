@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Query one team's recorded hero visibility with `gem.HeroVisibilityIndex`
+  after parsing (HY-637). Use `at()` for a replay tick or `intervals()` for a
+  half-open window, including time with unknown visibility. The
+  [gank warning recipe](examples/cookbook/gank_warning.py) measures each
+  attacker's visibility to the victim's team before the first logged hit.
+
 - Compare historical state and export performance across two commits with
   the [on-demand GCP replay validator](benchmarks/state-corpus.md) (HY-684).
   Tracking estimates remain opt-in.

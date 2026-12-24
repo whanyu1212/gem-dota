@@ -45,6 +45,7 @@ TARGETS_BY_PAGE: dict[str, list[str]] = {
         "gem.analysis.combat",
         "gem.analysis.abilities",
         "gem.analysis.vision",
+        "gem.analysis.visibility_index",
         "gem.analysis.formatting",
         "gem.analysis.farming",
         "gem.analysis.roshan",
