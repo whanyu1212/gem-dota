@@ -61,6 +61,17 @@ def test_queries_use_last_record_at_tick_and_clip_to_recording() -> None:
     )
 
 
+def test_transitions_one_tick_after_start_and_on_final_tick() -> None:
+    index = _index(_event(1, HIDDEN), _event(4, UNKNOWN), _event(20, VISIBLE))
+    assert index.intervals(player_id=9, start_tick=0, end_tick=22) == (
+        Span(0, 1, UNKNOWN),
+        Span(1, 4, HIDDEN),
+        Span(4, 20, UNKNOWN),
+        Span(20, 21, VISIBLE),
+        Span(21, 22, UNKNOWN),
+    )
+
+
 def test_other_team_changes_and_hidden_replacements_do_not_create_boundaries() -> None:
     events = (
         _event(0, HIDDEN, VISIBLE),

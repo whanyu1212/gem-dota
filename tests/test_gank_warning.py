@@ -144,6 +144,25 @@ def test_illusion_deaths_and_missing_clock_yield_empty_tables() -> None:
     assert table.empty and list(table.columns) == COLUMNS
 
 
+def test_one_damage_counts_and_invalid_roster_slots_are_ignored() -> None:
+    match = _match(replace(HIT, value=1), DEATH)
+    assert gank_warning(match).attacker_id.tolist() == [5]
+    match.players[1].player_id = 10
+    assert gank_warning(match).empty
+
+
+def test_cli_prints_results_and_empty_windows(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    matches = {"hit.dem": _match(HIT, DEATH), "empty.dem": _match(DEATH)}
+    monkeypatch.setattr(gem, "parse", matches.__getitem__)
+    main(["hit.dem", "empty.dem"])
+    output = capsys.readouterr().out
+    assert output.splitlines()[0].split() == COLUMNS
+    assert " ".join(output.splitlines()[1].split()) == "42 1000 0 5 2 550 860 0 0 310 unknown"
+    assert output.endswith("No qualifying death windows.\n")
+
+
 def test_gank_warning_requires_replay_paths() -> None:
     with pytest.raises(SystemExit, match="Usage: python examples/cookbook/gank_warning.py"):
         main([])
