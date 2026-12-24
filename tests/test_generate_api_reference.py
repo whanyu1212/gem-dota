@@ -57,3 +57,13 @@ def test_includes_inherited_snapshot_methods_for_player_extractor(tmp_path: Path
     assert "##### `time_series`" in text
     assert "##### `minute_time_series`" in text
     assert "src/gem/extractors/_snapshots.py#" in text
+
+
+def test_overloaded_query_documents_the_implementation(tmp_path: Path) -> None:
+    page = tmp_path / "models.md"
+    page.write_text("# Models\n", encoding="utf-8")
+    gen.generate(tmp_path)
+    text = page.read_text(encoding="utf-8")
+    assert text.count("def ParsedMatch.at(") == 1
+    assert "-> GameState | TeamGameState" in text
+    assert "Reconstruct causal world state" in text

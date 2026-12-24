@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Query Radiant or Dire hero observations with
+  `match.at(tick=..., perspective="radiant")` or `perspective="dire"` (HY-637).
+  The immutable team view separates visible samples from hidden heroes'
+  last-seen positions. Spectator queries remain the default.
+
 - Retrieve a team's last visible hero position with
   `HeroVisibilityIndex.last_seen()` when hero movement is enabled (HY-637).
   The [gank warning recipe](examples/cookbook/gank_warning.py) now reports
