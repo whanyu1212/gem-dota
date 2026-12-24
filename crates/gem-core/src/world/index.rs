@@ -1,5 +1,7 @@
 //! Compact Rust-owned world-state index with strictly causal (`<= tick`) queries.
 
+mod export;
+pub use export::{ExportBatch, ExportColumn};
 use std::fmt;
 use std::sync::Arc;
 

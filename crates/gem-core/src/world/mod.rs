@@ -11,6 +11,6 @@ pub use crate::collectors::{
 };
 pub use config::{StateConfig, StateConfigError, StateLayers};
 pub use index::{
-    CourierState, HeroState, RuneState, StateIndex, StateInputs, StateQueryError, WardState,
-    WorldState,
+    CourierState, ExportBatch, ExportColumn, HeroState, RuneState, StateIndex, StateInputs,
+    StateQueryError, WardState, WorldState,
 };

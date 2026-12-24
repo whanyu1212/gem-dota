@@ -77,7 +77,7 @@ pub struct LinearLaunch {
     pub max_speed: Option<f32>,
     pub distance: Option<f32>,
     pub particle_index: Option<u64>,
-    supported: bool,
+    pub(crate) supported: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

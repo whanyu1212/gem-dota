@@ -26,19 +26,19 @@ pub struct HeroTimer {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Source {
-    hero: EntityRef,
-    name: Arc<str>,
+pub(crate) struct Source {
+    pub(crate) hero: EntityRef,
+    pub(crate) name: Arc<str>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct StatusHistory {
-    sources: Changes<Source>,
+    pub(crate) sources: Changes<Source>,
     // The yaw changes frequently. Keep only the float32 bits in its log.
-    yaw: Changes<u32>,
-    respawn: Changes<(u32, Option<bool>)>,
-    rows: Changes<(EntityRef, usize)>,
-    buyback: Changes<u32>,
+    pub(crate) yaw: Changes<u32>,
+    pub(crate) respawn: Changes<(u32, Option<bool>)>,
+    pub(crate) rows: Changes<(EntityRef, usize)>,
+    pub(crate) buyback: Changes<u32>,
 }
 
 fn deadline(value: &FieldValue) -> Option<u32> {

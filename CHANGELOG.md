@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Export indexed world-state histories as named Arrow batches with
+  `gem.iter_state_batches()` or a separate Parquet dataset with
+  `gem.write_state_parquet()` (HY-636). Tracking estimates require both
+  `estimate_tracking=True` at parse time and `include_estimates=True` at
+  export. Existing parse defaults, JSON and DataFrame tables are unchanged.
+
 - Select `gem.StateConfig.from_layers("projectiles")` to query projectile events
   and open linear flights with estimated positions through `match.at(tick=...)`
   (HY-636). Set `estimate_tracking=True` separately to include straight-line

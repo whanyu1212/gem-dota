@@ -40,6 +40,10 @@ pub struct ActiveModifier {
 }
 
 impl ActiveModifier {
+    pub(crate) fn channel_plan(&self) -> Option<Teleport> {
+        Some(self.channel.as_ref()?.at(self, None, None))
+    }
+
     /// Engine game time, which can change on refresh.
     pub fn creation_time_s(&self) -> Option<f32> {
         self.creation_time.map(f32::from_bits)
@@ -59,9 +63,9 @@ impl ActiveModifier {
 // simultaneous occupancy, independent of the number of rows ever touched.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ModifierHistory {
-    available: Changes<Arc<str>>,
-    tracks: Vec<Changes<ActiveModifier>>,
-    travel_target: Changes<u32>,
+    pub(crate) available: Changes<Arc<str>>,
+    pub(crate) tracks: Vec<Changes<ActiveModifier>>,
+    pub(crate) travel_target: Changes<u32>,
 }
 
 // Choosing a row by iteration order would make ambiguous observations look certain.

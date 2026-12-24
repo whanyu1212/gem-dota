@@ -35,6 +35,14 @@ pub struct GlyphHistory {
 const TEAMS: [i32; 2] = [2, 3];
 
 impl GlyphHistory {
+    pub(crate) fn export_ticks(&self) -> impl Iterator<Item = (i32, u32)> + '_ {
+        TEAMS.into_iter().enumerate().flat_map(|(i, team)| {
+            let resources = self.resources[i].iter().map(|r| r.0);
+            let uses = self.uses[i].iter().map(|r| r.0);
+            super::merge_ticks(resources, uses).map(move |tick| (team, tick))
+        })
+    }
+
     pub(crate) fn at_tick(&self, tick: u32) -> Vec<GlyphState> {
         TEAMS
             .into_iter()

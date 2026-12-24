@@ -81,17 +81,17 @@ pub struct CreepState {
 }
 
 #[derive(Clone, Debug)]
-struct Interval {
-    handle: u32,
-    class_name: Arc<str>,
-    first_seen: u32,
-    life_start: u32,
-    spawn_team: i64,
-    start: u32,
-    end: Option<u32>,
-    identities: Changes<CreepIdentity>,
-    health: Changes<(Option<i32>, Option<i32>)>,
-    positions: Changes<(f32, f32)>,
+pub(crate) struct Interval {
+    pub(crate) handle: u32,
+    pub(crate) class_name: Arc<str>,
+    pub(crate) first_seen: u32,
+    pub(crate) life_start: u32,
+    pub(crate) spawn_team: i64,
+    pub(crate) start: u32,
+    pub(crate) end: Option<u32>,
+    pub(crate) identities: Changes<CreepIdentity>,
+    pub(crate) health: Changes<(Option<i32>, Option<i32>)>,
+    pub(crate) positions: Changes<(f32, f32)>,
 }
 
 impl Interval {
@@ -123,9 +123,9 @@ impl Interval {
 /// replay horizon for lookup purposes only, without recording a death.
 #[derive(Default, Clone, Debug)]
 pub struct CreepHistory {
-    intervals: Vec<Interval>,
+    pub(crate) intervals: Vec<Interval>,
     buckets: Vec<Vec<usize>>,
-    horizon: u32,
+    pub(crate) horizon: u32,
 }
 
 impl CreepHistory {

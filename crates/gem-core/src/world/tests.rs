@@ -261,6 +261,15 @@ fn wards_and_runes_use_half_open_lifetimes_and_couriers_group_by_frame() {
         },
     );
 
+    // Anonymous frames are queryable, but cannot supply stable courier IDs.
+    for name in ["couriers", "courier_samples"] {
+        assert!(
+            index
+                .export_page(name, 0, StateLayers::DEFAULT, false)
+                .is_none()
+        );
+    }
+
     // At 1100: ward 1 active, rune active, courier frame 1000 (2 couriers, age 100).
     let s1 = index.at_tick(1100);
     assert_eq!(s1.wards.len(), 1);

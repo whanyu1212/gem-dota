@@ -29,11 +29,11 @@ pub struct TrackingEstimate {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Path {
-    origin: Xy,
-    destination: Xy,
-    duration: f64,
-    source_before_delta: bool,
+pub(crate) struct Path {
+    pub(crate) origin: Xy,
+    pub(crate) destination: Xy,
+    pub(crate) duration: f64,
+    pub(crate) source_before_delta: bool,
 }
 
 impl Path {
@@ -66,19 +66,19 @@ impl Path {
 }
 
 #[derive(Debug, Clone)]
-struct Interval {
-    event: usize,
-    end: Option<u32>,
-    path: Option<Path>,
+pub(crate) struct Interval {
+    pub(crate) event: usize,
+    pub(crate) end: Option<u32>,
+    pub(crate) path: Option<Path>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct History {
-    pub(super) events: Vec<Event>,
-    flights: Vec<Interval>,
+    pub(crate) events: Vec<Event>,
+    pub(crate) flights: Vec<Interval>,
     buckets: Vec<Vec<usize>>,
-    horizon: u32,
-    observed_clock: GameClock,
+    pub(crate) horizon: u32,
+    pub(crate) observed_clock: GameClock,
 }
 
 fn game_tick(clock: &GameClock, tick: u32) -> u32 {

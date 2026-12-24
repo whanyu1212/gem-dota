@@ -377,11 +377,69 @@ impl NativeStateIndex {
     }
 }
 
+type ExportConfig = (
+    Option<u8>,
+    bool,
+    Option<u32>,
+    Option<u32>,
+    Option<u32>,
+    Option<u32>,
+    Option<f64>,
+    i64,
+);
+
 #[pymethods]
 impl NativeStateIndex {
     #[getter]
     fn layers(&self) -> Vec<&'static str> {
         self.inner.layers().names()
+    }
+
+    #[getter]
+    fn export_config(&self) -> ExportConfig {
+        let cfg = self.inner.config();
+        let (anchor, creeps, shots) = self.inner.export_bounds();
+        let clock = self.inner.clock();
+        (
+            cfg.movement_hz(),
+            cfg.estimate_tracking(),
+            anchor,
+            creeps,
+            shots,
+            clock.game_start_tick,
+            clock.game_start_time_s,
+            clock.net_tick_offset,
+        )
+    }
+
+    fn export_page<'py>(
+        &self,
+        py: Python<'py>,
+        table: &str,
+        offset: usize,
+        layers: Vec<String>,
+        estimates: bool,
+    ) -> PyResult<(usize, bool, Bound<'py, PyList>)> {
+        let config = gem_core::world::StateConfig::try_from_layer_names(layers)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let page = py
+            .detach(|| {
+                self.inner
+                    .export_page(table, offset, config.layers, estimates)
+            })
+            .ok_or_else(|| PyValueError::new_err(format!("Unavailable state table: {table}")))?;
+        let full = page.is_full();
+        let columns = PyList::empty(py);
+        for col in page.columns {
+            columns.append((
+                col.name,
+                col.data_type,
+                col.validity,
+                col.offsets,
+                col.values,
+            ))?;
+        }
+        Ok((page.rows, full, columns))
     }
 
     fn at_tick<'py>(

@@ -54,7 +54,7 @@ pub struct HeroInventory {
 /// collapse to the final state, including when a change is undone.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct InventoryHistory {
-    inventories: Vec<(u32, Option<HeroInventory>)>,
+    pub(crate) inventories: Vec<(u32, Option<HeroInventory>)>,
     pub(crate) cooldowns: CooldownHistory,
     pub(crate) status: StatusHistory,
     pub(crate) modifiers: ModifierHistory,
