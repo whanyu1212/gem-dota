@@ -129,6 +129,10 @@ hash independently when file completeness matters.
 
 ### Reproducing the corpus check
 
+See [replay state coverage](../benchmarks/2026-12-24-state-coverage/index.md)
+for field availability by patch and export checks on 113 matches. The
+commands below use the smaller local fixture set.
+
 With a release build and the development dependencies, run one process per
 manifest replay and mode. The optional harness verifies the input hash,
 compares all IPC and Parquet tables, then reconstructs sampled states from

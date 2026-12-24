@@ -195,6 +195,7 @@ export const SECTIONS: Section[] = [
         text: "Performance",
         items: [
           { text: "Parser Performance", link: "/deep-dives/parser-performance" },
+          { text: "Replay State Coverage", link: "/benchmarks/2026-12-24-state-coverage/" },
           { text: "Rust Cutover Benchmark", link: "/benchmarks/2026-12-06-rust-cutover/" },
           { text: "Parser Profile, 2026-09", link: "/deep-dives/parser-profile-2026-09" },
           { text: "Profile Measurements", link: "/benchmarks/2026-09-08-parser/" },
