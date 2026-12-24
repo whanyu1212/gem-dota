@@ -69,7 +69,7 @@ from gem.analysis.spatial import (
     position_at_tick,
     position_sample_at_tick,
 )
-from gem.analysis.visibility_index import HeroVisibilityIndex, HeroVisibilityInterval
+from gem.analysis.visibility_index import HeroSighting, HeroVisibilityIndex, HeroVisibilityInterval
 from gem.analysis.vision import (
     DirectTargetRevealEvidence,
     PointVisionAssessment,
@@ -101,6 +101,7 @@ __all__ = [
     "FarmingRoutePoint",
     "FarmingRouteSegment",
     "HeroPositionEvidence",
+    "HeroSighting",
     "HeroVisibilityIndex",
     "HeroVisibilityInterval",
     "PointVisionAssessment",

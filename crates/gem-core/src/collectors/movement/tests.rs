@@ -194,3 +194,33 @@ fn regression_empty_packets_and_slot_reset_do_not_advance_schedule() {
     assert_eq!(h.courier_at(0, 12).unwrap().sample_tick, 6);
     assert!(h.courier_at(0, 18).is_none());
 }
+
+#[test]
+fn observations_use_visible_packets_and_never_fall_back_across_lifetimes() {
+    let mut history = MovementHistory {
+        ticks: vec![2, 8, 14, 20],
+        ..Default::default()
+    };
+    let track = &mut history.heroes[3];
+    let name = "axe".into();
+    let handle = (7 << INDEX_BITS) | 5;
+    track.observe(2, true, handle, Some(&name), (10., 20.));
+    track.observe(8, true, handle, Some(&name), (10., 20.));
+    track.observe(10, false, handle, Some(&name), (30., 40.));
+    track.observe(14, true, handle, Some(&name), (30., 40.));
+    track.close(16);
+    track.observe(18, false, handle, Some(&name), (50., 60.));
+
+    let sample = |start, through| history.hero_observation(3, (5, 7), start, through);
+    assert_eq!(sample(4, 7), None);
+    assert_eq!(sample(4, 8), Some((8, (10., 20.))));
+    assert_eq!(sample(4, 13), Some((8, (10., 20.))));
+    assert_eq!(sample(12, 14), Some((14, (30., 40.))));
+    assert_eq!(sample(12, 16), None);
+    assert_eq!(sample(12, 17), None);
+    assert_eq!(sample(18, 18), Some((18, (50., 60.))));
+    assert_eq!(history.hero_observation(3, (6, 7), 2, 8), None);
+    assert_eq!(history.hero_observation(3, (5, 8), 2, 8), None);
+    assert_eq!(history.hero_observation(4, (5, 7), 2, 8), None);
+    assert_eq!(history.hero_observation(PLAYERS, (5, 7), 2, 8), None);
+}

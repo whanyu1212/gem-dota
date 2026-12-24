@@ -442,6 +442,17 @@ impl NativeStateIndex {
         Ok((page.rows, full, columns))
     }
 
+    fn hero_observation(
+        &self,
+        player: usize,
+        identity: (u32, u32),
+        visible_from: u32,
+        through: u32,
+    ) -> Option<(u32, (f32, f32))> {
+        self.inner
+            .hero_observation(player, identity, visible_from, through)
+    }
+
     fn at_tick<'py>(
         &self,
         py: Python<'py>,

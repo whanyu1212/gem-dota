@@ -21,10 +21,33 @@ import gem
 from gem.state.game_clock import TICKS_PER_SECOND
 
 WINDOW_TICKS = 15 * TICKS_PER_SECOND
+SIGHTING_DTYPES = {
+    "last_seen_x": "Float64",
+    "last_seen_y": "Float64",
+    "observed_tick": "Int64",
+    "age_ticks": "Int64",
+    "age_seconds": "Float64",
+    "hidden_since_tick": "Int64",
+    "hidden_seconds": "Float64",
+}
 COLUMNS = [
     "match_id", "death_tick", "victim_id", "attacker_id", "observing_team", "start_tick",
     "first_damage_tick", "visible_ticks", "hidden_ticks", "unknown_ticks", "state_before_hit",
+    *SIGHTING_DTYPES,
 ]  # fmt: skip
+
+
+def _sighting_fields(sighting: gem.HeroSighting | None) -> tuple[float | int | None, ...]:
+    if sighting is None:
+        return (None,) * len(SIGHTING_DTYPES)
+    return (
+        *sighting.position,
+        sighting.observed_tick,
+        sighting.age_ticks,
+        sighting.age_seconds,
+        sighting.hidden_since_tick,
+        sighting.hidden_seconds,
+    )
 
 
 def _combat(
@@ -66,20 +89,21 @@ def gank_warning(match: gem.ParsedMatch) -> pd.DataFrame:
     """Measure what the victim's team could see before enemy hero damage.
 
     Args:
-        match: A normally parsed replay. No extra state layers are needed.
+        match: A parsed replay. Enable hero movement for last-seen positions.
 
     Returns:
         One row per distinct enemy hero damaging the victim in the last 15
         game seconds through a non-reincarnating death of any cause. Clip the
         start to replay tick zero and after the previous death or reincarnation
         trigger. Count unpaused ticks strictly before the first qualifying hit
-        by any attacker. The state at the preceding replay tick is blank when
-        no game time elapsed. Missing visibility is unknown. A missing clock
-        or no qualifying hits yields an empty table.
+        by any attacker. Query state and observation age at the preceding
+        replay tick only if game time elapsed. A sighting may predate the
+        window. Missing visibility is unknown and missing sightings are blank.
+        A missing clock or no qualifying hits yields an empty table.
     """
     clock = match.game_clock
     if clock is None:
-        return pd.DataFrame(columns=COLUMNS)
+        return pd.DataFrame(columns=COLUMNS).astype(SIGHTING_DTYPES)
 
     def active(tick: int) -> int:
         return tick - clock.paused_ticks_before(tick)
@@ -104,10 +128,12 @@ def gank_warning(match: gem.ParsedMatch) -> pd.DataFrame:
         for attacker in sorted({pid for _, pid in damage}):
             ticks: Counter[gem.VisibilityState] = Counter()
             before = None
+            sighting = None
             if active(start) < active(first):
                 for span in index.intervals(player_id=attacker, start_tick=start, end_tick=first):
                     ticks[span.state] += active(span.end_tick) - active(span.start_tick)
                 before = index.at(player_id=attacker, tick=first - 1).value
+                sighting = index.last_seen(player_id=attacker, tick=first - 1)
             rows.append(
                 (
                     match.match_id,
@@ -121,9 +147,10 @@ def gank_warning(match: gem.ParsedMatch) -> pd.DataFrame:
                     ticks[gem.VisibilityState.HIDDEN],
                     ticks[gem.VisibilityState.UNKNOWN],
                     before,
+                    *_sighting_fields(sighting),
                 )
             )
-    return pd.DataFrame(rows, columns=COLUMNS)
+    return pd.DataFrame(rows, columns=COLUMNS).astype(SIGHTING_DTYPES)
 
 
 def main(paths: list[str]) -> None:
@@ -132,8 +159,9 @@ def main(paths: list[str]) -> None:
         raise SystemExit(
             "Usage: python examples/cookbook/gank_warning.py replay.dem [more.dem ...]"
         )
+    config = gem.StateConfig.from_layers("heroes", movement_hz=30)
     for path in paths:
-        table = gank_warning(gem.parse(path))
+        table = gank_warning(gem.parse(path, state=config))
         print(table.to_string(index=False) if not table.empty else "No qualifying death windows.")
 
 

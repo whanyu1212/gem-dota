@@ -7,7 +7,7 @@ use super::fields::{PositionPaths, read_integer};
 use super::visibility::{CanonicalHeroes, HERO_PREFIX, PLAYERS};
 use crate::replay::EntityReplayState;
 use crate::schema::{FieldPath, SendTableSchema};
-use crate::state::entities::{Entity, EntityManager, resolve_field};
+use crate::state::entities::{Entity, EntityManager, INDEX_BITS, SLOT_MASK, resolve_field};
 use crate::world::StateLayers;
 use std::sync::Arc;
 
@@ -104,11 +104,20 @@ impl Track {
     }
 
     fn at(&self, tick: u32, sampled: u32, name: Option<&str>) -> Option<Movement> {
+        self.sample_if(tick, sampled, |s| s.name.as_deref() == name)
+    }
+
+    fn sample_if(
+        &self,
+        tick: u32,
+        sampled: u32,
+        matches: impl FnOnce(&Segment) -> bool,
+    ) -> Option<Movement> {
         let i = self
             .segments
             .partition_point(|s| s.points[0].sampled <= tick);
         let segment = self.segments[..i].last()?;
-        if segment.name.as_deref() != name || segment.end.is_some_and(|end| tick >= end) {
+        if !matches(segment) || segment.end.is_some_and(|end| tick >= end) {
             return None;
         }
         let n = segment.points.partition_point(|p| p.sampled <= tick);
@@ -141,6 +150,24 @@ impl MovementHistory {
         self.heroes
             .get(player)?
             .at(tick, self.sample_at(tick), Some(name))
+    }
+
+    // The visibility timeline supplies one continuous visible binding. At a
+    // reveal, an older sample may still belong to the preceding hidden period.
+    pub(crate) fn hero_observation(
+        &self,
+        player: usize,
+        identity: (u32, u32),
+        visible_from: u32,
+        through: u32,
+    ) -> Option<(u32, (f32, f32))> {
+        let track = self.heroes.get(player)?;
+        let sample = track.sample_if(through, self.sample_at(through), |segment| {
+            (segment.handle & SLOT_MASK, segment.handle >> INDEX_BITS) == identity
+        })?;
+        // Re-observe stationary coordinates at the selected packet. Their
+        // original change tick may disclose activity while hidden.
+        (sample.sample_tick >= visible_from).then_some((sample.sample_tick, sample.position))
     }
 
     pub(crate) fn courier_at(&self, index: usize, tick: u32) -> Option<Movement> {

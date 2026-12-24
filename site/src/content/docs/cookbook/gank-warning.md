@@ -9,8 +9,8 @@ tick would turn a reveal at impact into apparent advance warning.
 
 Use your own `.dem` path or download the example replay first with
 `uv run python scripts/sync_opendota_fixtures.py --match 9097870389`.
-Run the recipe from the repository root. A normal `gem.parse()` collects
-all the events it needs.
+Run the recipe from the repository root. The script enables hero movement
+at 30 Hz to capture positions at the highest available packet resolution.
 
 ```sh
 replay=tests/fixtures/opendota/9097870389.dem
@@ -26,9 +26,15 @@ was at 62,692, so both attackers have the same 284 ticks of pre-hit evidence.
 | Hidden ticks | 284 | 170 |
 | Unknown ticks | 0 | 0 |
 | At 62,691 | Hidden | Hidden |
+| Last seen (tick) | 62,362 | 62,520 |
+| World X | 10,657.97 | 11,280.03 |
+| World Y | 20,406.25 | 19,275.28 |
+| Sample age | 10.97 s | 5.70 s |
+| Time hidden | 10.90 s | 5.63 s |
 
-Both heroes were hidden immediately before the hit. Only Silencer had been
-visible earlier in the window. A single lookup would miss that distinction.
+Both heroes were hidden immediately before the hit. Radiant's last sighting
+of Invoker predates the window by 46 ticks. His coordinates show where
+Radiant last saw him. They tell us nothing about his route through fog.
 
 ## How the window works
 
@@ -41,10 +47,19 @@ visible earlier in the window. A single lookup would miss that distinction.
 3. For every qualifying attacker, query the [victim team's visibility index](../reference/analysis.md#hero-visibility-index)
    from the start **up to but excluding the first hit by any of them**.
    Count each state in unpaused ticks. Divide by 30 for game seconds.
+4. Query `last_seen` at `first_damage_tick - 1`. The world coordinates
+   `last_seen_x` and `last_seen_y` come from a visible movement sample at
+   `observed_tick`. Its `age_ticks` includes pauses. Both `age_seconds` and
+   `hidden_seconds` exclude them. The latter starts at `hidden_since_tick`,
+   which can be later than the sample. Both hidden fields are blank while
+   the hero is visible.
 
-`unknown_ticks` measures missing evidence. If no game time elapsed before
-the hit, all durations are zero and `state_before_hit` is blank. If the clock
-is missing or no damage qualifies, the table is empty.
+`unknown_ticks` measures missing visibility evidence. Calling
+`gank_warning(gem.parse(path))` still gives visibility counts. The seven
+sighting fields stay blank without hero movement or a usable visible sample.
+If no game time elapsed before the hit, the counts are zero and both
+`state_before_hit` and the sighting are blank. If the clock is missing or
+no damage qualifies, the table is empty.
 
 ## The recipe
 

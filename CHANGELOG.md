@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Retrieve a team's last visible hero position with
+  `HeroVisibilityIndex.last_seen()` when hero movement is enabled (HY-637).
+  The [gank warning recipe](examples/cookbook/gank_warning.py) now reports
+  the observation tick, position, pause-aware age and time hidden immediately
+  before damage. Ordinary parses still provide visibility counts.
+
 - Query one team's recorded hero visibility with `gem.HeroVisibilityIndex`
   after parsing (HY-637). Use `at()` for a replay tick or `intervals()` for a
   half-open window, including time with unknown visibility. The

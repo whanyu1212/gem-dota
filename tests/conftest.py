@@ -40,6 +40,7 @@ PREFERRED_OPENDOTA_REPLAY_IDS = (
 # worker (see pytest_collection_modifyitems), so each replay is parsed once.
 SHARED_PARSE_FIXTURES = (
     "canonical_parsed_match",
+    "canonical_movement_match",
     "canonical_replay_pass",
     "feature_parity_match",
     "medium_parsed_match",
@@ -153,6 +154,15 @@ def canonical_parsed_match(full_replay_path: Path) -> "ParsedMatch":
     import gem
 
     return gem.parse(str(full_replay_path))
+
+
+@pytest.fixture(scope="session")
+def canonical_movement_match(short_replay_path: Path) -> "ParsedMatch":
+    """Share the canonical 30 Hz heroes-only parse across read-only sighting tests."""
+    import gem
+
+    config = gem.StateConfig.from_layers("heroes", movement_hz=30)
+    return gem.parse(short_replay_path, state=config)
 
 
 @dataclass

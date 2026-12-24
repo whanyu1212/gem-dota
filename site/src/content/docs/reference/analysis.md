@@ -249,9 +249,42 @@ above has no recording cutoff.
 
 At a shared tick the final transition wins. A visible replacement starts a new
 interval even if the bit stays set. A hidden replacement or a change confined
-to the other team's bit adds no boundary. No coordinates or estimates are
-returned. See [Did they see the gank coming?](../cookbook/gank-warning.md)
-for a pause-aware example.
+to the other team's bit adds no boundary.
+
+### Last-seen positions
+
+Enable hero movement to query the latest position a team could observe.
+For example, in match 9097870389, Dire lost sight of Ringmaster at tick
+27,458. The position still available at that point is from tick 27,456.
+
+```python
+config = gem.StateConfig.from_layers("heroes", movement_hz=30)
+match = gem.parse(path, state=config)
+dire = gem.HeroVisibilityIndex(match, observing_team=3)
+seen = dire.last_seen(player_id=0, tick=27_458)
+if seen is not None:
+    print(seen.position, seen.observed_tick, seen.age_seconds)
+    print(seen.hidden_since_tick, seen.hidden_seconds)
+```
+
+A stationary hero can be observed again without moving. The observation
+tick is the latest eligible packet sample. While hidden, the last visible
+sample stays fixed even if the replay records a new position or a death.
+A new visible interval needs a fresh sample. Unknown visibility breaks
+continuity. No position is interpolated or projected through fog.
+
+- `age_ticks` counts replay ticks since the observation. `age_seconds`
+  excludes pauses. `hidden_seconds` counts game time since loss of vision,
+  which may be shorter. The two hidden fields are absent while visible.
+- `last_seen()` returns `None` without a living sample at the visible
+  cutoff or outside the recording. If `index.movement_hz` is `None`,
+  hero movement was disabled and all position queries return `None`.
+- At 30 Hz the index can use every available entity packet. Lower rates
+  can miss a short reveal. The index retains the immutable native state
+  while movement queries are enabled, without copying the movement history.
+
+See [Did they see the gank coming?](../cookbook/gank-warning.md) for an
+example where the last sighting predates the damage window.
 
 ## `entity_visibility_at`
 
@@ -926,7 +959,7 @@ class HeroVisibilityInterval
 
 One team's visibility of a player hero over a half-open replay interval.
 
-Source: [src/gem/analysis/visibility_index.py:17](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/analysis/visibility_index.py#L17)
+Source: [src/gem/analysis/visibility_index.py:18](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/analysis/visibility_index.py#L18)
 
 #### Dataclass fields
 
@@ -936,6 +969,27 @@ Source: [src/gem/analysis/visibility_index.py:17](https://github.com/whanyu1212/
 | `end_tick` | `int` | `-` |
 | `state` | `VisibilityState` | `-` |
 
+### `HeroSighting`
+
+```python
+class HeroSighting
+```
+
+One team's latest eligible observation of a canonical hero.
+
+Source: [src/gem/analysis/visibility_index.py:33](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/analysis/visibility_index.py#L33)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `position` | `tuple[float, float]` | `-` |
+| `observed_tick` | `int` | `-` |
+| `age_ticks` | `int` | `-` |
+| `age_seconds` | `float \| None` | `-` |
+| `hidden_since_tick` | `int \| None` | `-` |
+| `hidden_seconds` | `float \| None` | `-` |
+
 ### `HeroVisibilityIndex`
 
 ```python
@@ -944,7 +998,7 @@ class HeroVisibilityIndex
 
 Snapshot the recorded hero visibility of one team for repeated queries.
 
-Source: [src/gem/analysis/visibility_index.py:74](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/analysis/visibility_index.py#L74)
+Source: [src/gem/analysis/visibility_index.py:100](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/analysis/visibility_index.py#L100)
 
 #### Properties
 
@@ -954,9 +1008,25 @@ Signature: `def HeroVisibilityIndex.observing_team(self) -> int`
 
 The team whose visibility was indexed, Radiant (2) or Dire (3).
 
-Source: [src/gem/analysis/visibility_index.py:111](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/analysis/visibility_index.py#L111)
+Source: [src/gem/analysis/visibility_index.py:146](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/analysis/visibility_index.py#L146)
+
+##### `movement_hz`
+
+Signature: `def HeroVisibilityIndex.movement_hz(self) -> int | None`
+
+Requested hero movement sample rate, or None when positions are disabled.
+
+Source: [src/gem/analysis/visibility_index.py:151](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/analysis/visibility_index.py#L151)
 
 #### Methods
+
+##### `last_seen`
+
+Signature: `def HeroVisibilityIndex.last_seen(self, *, player_id: int, tick: int) -> HeroSighting | None`
+
+Read a visible sample or remember the last one before losing vision.
+
+Source: [src/gem/analysis/visibility_index.py:161](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/analysis/visibility_index.py#L161)
 
 ##### `at`
 
@@ -964,7 +1034,7 @@ Signature: `def HeroVisibilityIndex.at(self, *, player_id: int, tick: int) -> Vi
 
 Look up the team's last recorded state through a tick by binary search.
 
-Source: [src/gem/analysis/visibility_index.py:115](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/analysis/visibility_index.py#L115)
+Source: [src/gem/analysis/visibility_index.py:212](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/analysis/visibility_index.py#L212)
 
 ##### `intervals`
 
@@ -972,7 +1042,7 @@ Signature: `def HeroVisibilityIndex.intervals(self, *, player_id: int, start_tic
 
 Partition a replay window into intervals clipped to both bounds.
 
-Source: [src/gem/analysis/visibility_index.py:133](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/analysis/visibility_index.py#L133)
+Source: [src/gem/analysis/visibility_index.py:230](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/analysis/visibility_index.py#L230)
 
 ## Module `gem.analysis.formatting`
 
