@@ -19,6 +19,7 @@ Canonical implementation modules are split by responsibility:
 - `gem.analysis.combat` — ability-hit grouping and fight helpers
 - `gem.analysis.abilities` — ability-level lookup helpers
 - `gem.analysis.vision` — geometry-based vision approximation helpers
+- `gem.analysis.visibility_index` — hero visibility by observing team
 - `gem.analysis.farming` — camp-by-camp farming routes
 - `gem.analysis.roshan` — Roshan kills, Aegis lifecycles and the window that followed
 - `gem.analysis.smoke` — evidence-first Smoke of Deceit lifecycle analysis
@@ -226,6 +227,31 @@ hero, ward, or spell supplied the vision.
 Source 2 combat-log entries also expose event-local `visible_radiant` and
 `visible_dire` values. Those values are `None` when the optional protobuf field
 was absent, including for legacy Source 1 events.
+
+## Hero visibility index
+
+For repeated queries, build an index once for Radiant (2) or Dire (3) after
+a normal parse. It takes a snapshot of the recorded transitions. A lookup
+uses binary search and a window visits only the intervals it intersects.
+
+```python
+radiant = gem.HeroVisibilityIndex(match, observing_team=2)
+state = radiant.at(player_id=6, tick=62_691)
+for span in radiant.intervals(player_id=6, start_tick=62_408, end_tick=62_692):
+    print(span.start_tick, span.end_tick, span.state)
+```
+
+Windows include the start and exclude the end. They cover every replay tick,
+including pauses. A clear bit is `HIDDEN`. Missing observations, lost bindings
+and ticks beyond the recording are `UNKNOWN`. The index stops at the final
+recorded tick even if the last event was visible. The single-event helper
+above has no recording cutoff.
+
+At a shared tick the final transition wins. A visible replacement starts a new
+interval even if the bit stays set. A hidden replacement or a change confined
+to the other team's bit adds no boundary. No coordinates or estimates are
+returned. See [Did they see the gank coming?](../cookbook/gank-warning.md)
+for a pause-aware example.
 
 ## `entity_visibility_at`
 
@@ -883,6 +909,70 @@ Source: [src/gem/analysis/vision.py:142](https://github.com/whanyu1212/gem-dota/
 | `authoritative_applicable` | `bool` | `-` |
 | `authoritative_visibility` | `VisibilityState` | `-` |
 | `max_position_age_ticks` | `int` | `-` |
+
+## Module `gem.analysis.visibility_index`
+
+Index the canonical hero transitions emitted by gem-core's visibility timeline.
+
+Source: [src/gem/analysis/visibility_index.py](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/analysis/visibility_index.py#L1)
+
+### Top-level classes
+
+### `HeroVisibilityInterval`
+
+```python
+class HeroVisibilityInterval
+```
+
+One team's visibility of a player hero over a half-open replay interval.
+
+Source: [src/gem/analysis/visibility_index.py:17](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/analysis/visibility_index.py#L17)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `start_tick` | `int` | `-` |
+| `end_tick` | `int` | `-` |
+| `state` | `VisibilityState` | `-` |
+
+### `HeroVisibilityIndex`
+
+```python
+class HeroVisibilityIndex
+```
+
+Snapshot the recorded hero visibility of one team for repeated queries.
+
+Source: [src/gem/analysis/visibility_index.py:74](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/analysis/visibility_index.py#L74)
+
+#### Properties
+
+##### `observing_team`
+
+Signature: `def HeroVisibilityIndex.observing_team(self) -> int`
+
+The team whose visibility was indexed, Radiant (2) or Dire (3).
+
+Source: [src/gem/analysis/visibility_index.py:111](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/analysis/visibility_index.py#L111)
+
+#### Methods
+
+##### `at`
+
+Signature: `def HeroVisibilityIndex.at(self, *, player_id: int, tick: int) -> VisibilityState`
+
+Look up the team's last recorded state through a tick by binary search.
+
+Source: [src/gem/analysis/visibility_index.py:115](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/analysis/visibility_index.py#L115)
+
+##### `intervals`
+
+Signature: `def HeroVisibilityIndex.intervals(self, *, player_id: int, start_tick: int, end_tick: int) -> tuple[HeroVisibilityInterval, ...]`
+
+Partition a replay window into intervals clipped to both bounds.
+
+Source: [src/gem/analysis/visibility_index.py:133](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/analysis/visibility_index.py#L133)
 
 ## Module `gem.analysis.formatting`
 

@@ -63,6 +63,11 @@ pandas — with no hidden tags, scores, or verdicts.
     <span class="guide-card-title">Where did each team ward, and what could the wards see?</span>
     <span class="guide-card-desc">Checks <code>match.wards</code> circles against <code>gem.region_of()</code>, hero positions, and authoritative visibility.</span>
   </a>
+  <a class="guide-card" href="/cookbook/gank-warning">
+    <span class="guide-card-kicker guide-card-kicker--script">Script + DataFrame</span>
+    <span class="guide-card-title">Did they see the gank coming?</span>
+    <span class="guide-card-desc">Measures how long each attacker was visible to the victim's team before the first hit.</span>
+  </a>
   <a class="guide-card" href="/cookbook/lanes">
     <span class="guide-card-kicker">Interactive lane map + metrics</span>
     <span class="guide-card-title">How did each lane go?</span>
