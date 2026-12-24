@@ -72,10 +72,21 @@ class Worker:
             )
         )
 
+    def _find_instance(self, instance_id: str | None) -> list[dict]:
+        # A create interrupted after submission may still be pending in GCE.
+        for attempt in range(7):
+            if attempt:
+                time.sleep(5)
+            instances = self._list("instances")
+            if instances or instance_id:
+                return instances
+        raise RuntimeError(
+            f"Creation unconfirmed for {self.name} in {self.zone}. "
+            "Check for a late VM and disk. The maximum VM lifetime is one hour."
+        )
+
     def _cleanup(self, instance_id: str | None) -> None:
-        # A timed-out create can still have succeeded. Check the run label even
-        # when no ID made it back to the caller.
-        instances = self._list("instances")
+        instances = self._find_instance(instance_id)
         if instances:
             (vm,) = instances
             if (

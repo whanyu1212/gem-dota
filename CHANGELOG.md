@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Compare historical state and export performance across two commits with
+  the [on-demand GCP replay validator](benchmarks/state-corpus.md) (HY-684).
+  Tracking estimates remain opt-in.
+
 - Export indexed world-state histories as named Arrow batches with
   `gem.iter_state_batches()` or a separate Parquet dataset with
   `gem.write_state_parquet()` (HY-636). Tracking estimates require both

@@ -11,7 +11,6 @@ import argparse
 import hashlib
 import json
 import random
-import resource
 import sys
 import time
 from collections.abc import Iterator
@@ -112,6 +111,8 @@ def _prefix(
 
 
 def _run(path: Path, config: gem.StateConfig, root: Path, *, check_prefix: bool = False) -> dict:
+    import resource
+
     replay = _input(path)
     result = {"id": replay["match_id"], "sha256": replay["dem_sha256"]}
     wall, cpu = time.perf_counter(), time.process_time()

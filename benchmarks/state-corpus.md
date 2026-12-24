@@ -1,0 +1,124 @@
+# Validate historical state on demand
+
+Use this before merging a parser or export change when you need a larger
+sample than the local fixtures. It compares two commits on a single temporary
+Compute Engine VM. It has no schedule or cloud CI job. Only the manifest,
+source bundle and compact results pass through the controller. Replays and
+per-match exports stay on the VM.
+
+## Run
+
+Use a clean checkout on macOS or Linux with Git, uv, Python 3.10 and an
+authenticated gcloud CLI. Set `CLOUDSDK_CORE_PROJECT` and `GEM_CORPUS_BUCKET`
+(the latter in `gs://bucket-name` form), or pass `--project` and `--bucket`.
+
+1. Fetch the intended base and commit your candidate. Review both revisions
+   and the checkout running the command. The VM executes their build scripts
+   and Python code with access to the corpus. Use only trusted inputs.
+2. Preview the resolved commits and modes locally. This step needs no cloud
+   connection and does not check object availability.
+
+   ```bash
+   uv run --no-project --python 3.10 python scripts/validate_state_corpus.py \
+     --baseline origin/main --candidate HEAD --corpus hy-682-v1
+   ```
+
+3. To incur compute and disk charges, explicitly select GCE and give a **new**
+   output directory. Keep this terminal running through cleanup.
+
+   ```bash
+   uv run --no-project --python 3.10 python scripts/validate_state_corpus.py \
+     --baseline origin/main --candidate HEAD --corpus hy-682-v1 \
+     --backend gce --output /tmp/gem-state-run-1
+   ```
+
+The controller resolves local Git refs once. It sends the build inputs from
+each commit and the benchmark, independent reader and staging code from
+`HEAD` via `git archive`. Uncommitted parser edits are excluded. Both commits
+must support these state APIs and the current wheel build layout.
+
+The operator needs manifest read access, SSH/SCP access, permission to use
+the VM service account and permission to create, list and delete instances
+and inspect disks. Use a project with a least-privilege default Compute
+Engine service account that can read the replay objects. The VM requests
+the `storage-ro` scope. It needs outbound access to Ubuntu, Rust, uv, Python
+packages and Cloud Storage. The Ubuntu image, Rust and bootstrap tools can
+change between runs. Both builds use their own lockfiles and Python 3.10
+release environments on the same host.
+
+The defaults are `--zone us-central1-a`, `--machine-type c3-standard-22`,
+16 parallel pairs and one 80 GB SSD boot disk. `c3-standard-8` runs six
+pairs concurrently and may hit the time limit. The setup and validation
+command has 50 minutes total, including up to 2,200 seconds for staging and
+checks. On completion, error, Ctrl-C or SIGTERM, the controller checks the
+run label and available instance ID, requests deletion and checks for a
+remaining VM or disk. If creation was interrupted, it polls for a late
+instance and flags an unconfirmed outcome if none appears. A one-hour maximum VM lifetime with termination action
+`DELETE` and an auto-delete disk cover loss of the controller. If cleanup
+fails, inspect the printed instance name and disk in the specified project
+and zone. Confirm ownership before any manual deletion.
+
+## What a pass means
+
+The controller checks the version, SHA-256 and 113 entries of the frozen
+`hy-682-v1` manifest before provisioning. On the VM each archive and resulting
+replay must match its recorded size and SHA-256. Each replay runs in five
+configurations per build. The larger replays start first and the first build
+alternates between pairs.
+
+| Mode | State configuration |
+| --- | --- |
+| `six` | Six default layers |
+| `observed` | All layers without movement sampling or tracking estimates |
+| `5hz`, `15hz` | Heroes and couriers with movement sampling |
+| `30hz` | All layers including 30 Hz movement, tracking estimates off |
+
+Add **`--include-estimates`** to replace only the last mode with `full`.
+It explicitly enables tracking estimates at parse and export. Run twice
+with different output directories to compare both 30 Hz configurations.
+
+Each build checks replay identity and completion, Arrow IPC against Parquet,
+row ordering and historical queries reconstructed from the tables against
+`match.at(tick=...)`. Ticks include deterministic random samples, state
+changes and boundaries. In the last mode a neutral filename holds an actual
+byte prefix. The partial parse must have the expected match ID and end tick,
+and match the full parse at 18 ticks including the horn and cut. This checks
+sampled agreement with gem's causal API. It cannot establish engine truth or
+prove equality at every tick.
+
+Across builds the worker compares decoded Parquet tables including row
+order, values and types. It ignores storage encoding and Arrow schema
+metadata. The exported `state_metadata.gem_version` column is data, so a
+version bump alone flags that table in every pair. Review deliberate changes
+separately. Temporary exports are discarded after each pair.
+
+## Read the local results
+
+- `plan.json` records the commits, manifest digest, modes and resource settings.
+- `results.json` contains each build's checks, mismatch counts, prefix ticks
+  with differences, table counts, timings and sizes for completed batches.
+  Up to eight oracle differences per run include the tick and field path.
+  Expected and actual replay values stay on the VM.
+- `pairs.csv` contains one row per match and mode with candidate minus
+  baseline deltas. `README.md` summarizes coverage, failures and medians.
+
+A GCE run exits zero only for a complete passing batch with successful
+cleanup. A nonzero exit can indicate a difference, invalid inputs, incomplete
+results or an infrastructure failure. Check stderr and any available files.
+A failed run can leave only a plan. Use a fresh directory to retry.
+Keep reports private since they include match IDs and cloud configuration.
+
+Timings cover parse, Parquet and IPC writes, reads, comparison and query
+verification. Peak RSS is the per-process high-water mark through these
+phases. Staging, builds, physical prefix checks and cross-build comparisons
+are outside those measurements. Timing deltas are informational. Repeat a
+suspected regression under comparable load before drawing conclusions.
+
+For a different trusted corpus, pass a new `--corpus` version and its
+independently recorded `--manifest-sha256`. The schema-v1 manifest lives at
+`corpus/versions/<version>/manifest.json` in the bucket. Each match needs a
+unique ID and replay digest, patch, filenames, archive and replay sizes and
+digests, horn and end ticks, and a verified physical cut offset and tick.
+See `_validate_match` in [the controller](../scripts/validate_state_corpus.py)
+for accepted paths and fields. Check that the corpus fits the disk and time
+budget before running.

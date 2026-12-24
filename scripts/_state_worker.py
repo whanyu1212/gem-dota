@@ -54,7 +54,10 @@ def _measure(filename: str, mode: str, root: Path, previous: Path | None) -> Non
 
     root.mkdir()
     data = _run(_REPLAYS / filename, _MODES[mode], root, check_prefix=mode in ("full", "30hz"))
-    data.pop("examples")
+    # Preserve reproducible failure locations without copying replay values.
+    data["examples"] = [
+        {"tick": example["tick"], "field": example["field"]} for example in data["examples"]
+    ]
     data.pop("records")
     if previous:
         data["changed_tables"] = _changed_tables(previous / "pq", root / "pq")
