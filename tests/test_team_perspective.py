@@ -195,6 +195,9 @@ def test_team_time_validation() -> None:
         match.at(tick=True, perspective="dire")
     with pytest.raises(ValueError, match="tick"):
         match.at(tick=-1, perspective="dire")
+    assert match.at(tick=0xFFFF_FFFF, perspective="dire").tick == 0xFFFF_FFFF
+    with pytest.raises(ValueError, match="tick"):
+        match.at(tick=0x1_0000_0000, perspective="dire")
     with pytest.raises(ValueError, match="finite"):
         match.at(float("nan"), perspective="dire")
 
