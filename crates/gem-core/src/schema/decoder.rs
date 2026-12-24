@@ -251,7 +251,7 @@ impl Decoder {
                 Codec::VarI32
             }
             (_, "int64") => Codec::VarI64,
-            (_, "HeroFacetKey_t" | "ResourceId_t") => Codec::VarU64,
+            (_, "HeroFacetKey_t" | "MatchID_t" | "ResourceId_t") => Codec::VarU64,
             (_, "HSequence") => Codec::HSequence,
             (_, "CBodyComponent" | "CPhysicsComponent" | "CRenderComponent") => Codec::Component,
             (_, "char" | "CUtlString" | "CUtlSymbolLarge" | "CGlobalSymbol") => Codec::String,

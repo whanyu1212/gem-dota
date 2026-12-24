@@ -101,6 +101,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Preserve the full 64-bit match ID when a partial replay relies on GameRules
+  for its identity (HY-681). The Python and Rust parsers, state exports and
+  default replay keys now retain the high bits.
+
 - Keep ward attribution in `match.at()` and state exports stable when later
   replay data supplies a hero name (HY-680). An unresolved `placer` stays
   empty. Retrospective `match.wards` records still include backfilled names.
