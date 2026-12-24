@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 import gem
@@ -215,6 +217,16 @@ def test_last_seen_freezes_at_exit_and_times_pauses_from_each_boundary() -> None
     assert index.last_seen(player_id=9, tick=51) is None
 
 
+def test_first_exit_remembers_a_hero_visible_from_tick_zero() -> None:
+    match = _tracked(_event(0, VISIBLE), _event(10, HIDDEN))
+    radiant = gem.HeroVisibilityIndex(match, observing_team=2)
+    dire = gem.HeroVisibilityIndex(match, observing_team=3)
+    assert radiant.last_seen(player_id=9, tick=15) == gem.HeroSighting(
+        (12.0, 34.0), 8, 7, None, 10, None
+    )
+    assert dire.last_seen(player_id=9, tick=15) is None
+
+
 def test_missing_clock_keeps_ticks_and_reveal_requires_a_new_sample() -> None:
     match = _tracked(_event(2, VISIBLE), _event(10, HIDDEN), _event(14, VISIBLE))
     index = gem.HeroVisibilityIndex(match, observing_team=2)
@@ -242,6 +254,20 @@ def test_observations_stop_at_unknown_and_visible_identity_changes() -> None:
     assert index.last_seen(player_id=9, tick=8) is not None
     for tick in [0, 9, 10, 14, 15, 16]:
         assert index.last_seen(player_id=9, tick=tick) is None
+
+
+@pytest.mark.parametrize(
+    "config",
+    [gem.StateConfig.default(), gem.StateConfig.from_layers("couriers", movement_hz=5)],
+)
+def test_hero_movement_is_disabled_for_default_and_courier_only_indexes(
+    config: gem.StateConfig,
+) -> None:
+    path = Path(__file__).parent / "fixtures/ti14_finals_g3_xg_vs_falcons_truncated.dem"
+    match = gem.parse(path, state=config)
+    index = gem.HeroVisibilityIndex(match, observing_team=2)
+    assert index.movement_hz is None
+    assert index.last_seen(player_id=0, tick=match.game_end_tick) is None
 
 
 def test_last_seen_is_optional_and_validates_queries_even_when_disabled() -> None:
