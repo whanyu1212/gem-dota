@@ -8,9 +8,10 @@ geometry, a player's camera, or whether anyone noticed the hero.
 from __future__ import annotations
 
 from bisect import bisect_right
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from gem.results.models import HeroVisibilityEvent, ParsedMatch, VisibilityState
+from gem.state.game_clock import TICKS_PER_SECOND
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +29,28 @@ class HeroVisibilityInterval:
     state: VisibilityState
 
 
+@dataclass(frozen=True, slots=True)
+class HeroSighting:
+    """One team's latest eligible observation of a canonical hero.
+
+    Attributes:
+        position: World (x, y) at the observed packet, without extrapolation.
+        observed_tick: Visible packet tick when this position was sampled.
+        age_ticks: Replay ticks from the observation to the query, including pauses.
+        age_seconds: Elapsed game seconds, or None without a clock.
+        hidden_since_tick: First tick of the current hidden interval, if hidden.
+        hidden_seconds: Game seconds since that transition, or None while
+            visible or without a clock.
+    """
+
+    position: tuple[float, float]
+    observed_tick: int
+    age_ticks: int
+    age_seconds: float | None
+    hidden_since_tick: int | None
+    hidden_seconds: float | None
+
+
 def _validate_tick(value: int, name: str) -> None:
     if type(value) is not int or value < 0:
         raise ValueError(f"{name} must be a nonnegative integer")
@@ -42,12 +65,13 @@ def _validate_slot(player_id: int) -> None:
 class _Timeline:
     ticks: tuple[int, ...]
     states: tuple[VisibilityState, ...]
+    identities: tuple[tuple[int, int] | None, ...]
 
 
 def _project(events: dict[int, HeroVisibilityEvent], team: int, last_tick: int) -> _Timeline:
     ticks = [0]
     states = [VisibilityState.UNKNOWN]
-    previous_identity = None
+    identities: list[tuple[int, int] | None] = [None]
     for tick in sorted(events):
         event = events[tick]
         state = event.radiant_state if team == 2 else event.dire_state
@@ -56,26 +80,30 @@ def _project(events: dict[int, HeroVisibilityEvent], team: int, last_tick: int) 
         identity = (
             (event.entity_index, event.entity_serial) if state is VisibilityState.VISIBLE else None
         )
-        if state == states[-1] and identity == previous_identity:
+        if state == states[-1] and identity == identities[-1]:
             continue
         if tick == 0:
             states[0] = state
+            identities[0] = identity
         else:
             ticks.append(tick)
             states.append(state)
-        previous_identity = identity
+            identities.append(identity)
 
     if states[-1] is not VisibilityState.UNKNOWN:
         ticks.append(last_tick + 1)
         states.append(VisibilityState.UNKNOWN)
-    return _Timeline(tuple(ticks), tuple(states))
+        identities.append(None)
+    return _Timeline(tuple(ticks), tuple(states), tuple(identities))
 
 
 class HeroVisibilityIndex:
     """Snapshot the recorded hero visibility of one team for repeated queries.
 
-    Build explicitly after parsing. Only the selected team's state and interval
-    boundaries are retained. A clear bit means HIDDEN. Missing evidence, lost
+    Build explicitly after parsing. The projection records visible bindings
+    and the selected team's boundaries. With hero movement enabled it also
+    retains a reference to the immutable native index for lazy lookups.
+    A clear bit means HIDDEN. Missing evidence, lost
     bindings and ticks past the recording mean UNKNOWN. The last event at a
     tick wins, including a replacement following a terminal UNKNOWN.
 
@@ -88,7 +116,7 @@ class HeroVisibilityIndex:
         ValueError: If the team, a player slot or an event tick is invalid.
     """
 
-    __slots__ = ("_observing_team", "_timelines")
+    __slots__ = ("_clock", "_movement_hz", "_observing_team", "_sample", "_timelines")
 
     def __init__(self, match: ParsedMatch, *, observing_team: int) -> None:
         if type(observing_team) is not int or observing_team not in (2, 3):
@@ -104,6 +132,13 @@ class HeroVisibilityIndex:
             if event.tick <= last_tick:
                 slots[event.player_id][event.tick] = event
 
+        native = match._state_index
+        self._movement_hz: int | None = (
+            native.export_config[0] if native is not None and "heroes" in native.layers else None
+        )
+        self._sample = native.hero_observation if self._movement_hz is not None else None
+        clock = match.game_clock
+        self._clock = replace(clock, pauses=list(clock.pauses)) if clock is not None else None
         self._observing_team = observing_team
         self._timelines = tuple(_project(slot, observing_team, last_tick) for slot in slots)
 
@@ -111,6 +146,68 @@ class HeroVisibilityIndex:
     def observing_team(self) -> int:
         """The team whose visibility was indexed, Radiant (2) or Dire (3)."""
         return self._observing_team
+
+    @property
+    def movement_hz(self) -> int | None:
+        """Requested hero movement sample rate, or None when positions are disabled."""
+        return self._movement_hz
+
+    def _seconds_since(self, start: int | None, tick: int) -> float | None:
+        if self._clock is None or start is None:
+            return None
+        paused = self._clock.paused_ticks_before
+        return (tick - start - (paused(tick) - paused(start))) / TICKS_PER_SECOND
+
+    def last_seen(self, *, player_id: int, tick: int) -> HeroSighting | None:
+        """Read a visible sample or remember the last one before losing vision.
+
+        While hidden, look only through the tick before the loss of vision.
+        Changes in hidden movement, life or identity cannot update this memory.
+        A new visible interval needs its own living sample. Unknown visibility
+        breaks continuity. Use the heroes layer with movement_hz=30 for the
+        highest available packet resolution.
+
+        Args:
+            player_id: Player slot from 0 through 9.
+            tick: Nonnegative replay tick at which to evaluate observation age.
+
+        Returns:
+            An observation with its age, or None when hero movement is disabled,
+            visibility is unknown, or no eligible living sample exists at the
+            visible cutoff. No fallback to spectator snapshots or future samples.
+
+        Raises:
+            ValueError: For an invalid slot or tick.
+        """
+        _validate_slot(player_id)
+        _validate_tick(tick, "tick")
+        if self._sample is None:
+            return None
+        line = self._timelines[player_id]
+        i = bisect_right(line.ticks, tick) - 1
+        hidden_since = None
+        through = tick
+        if line.states[i] is VisibilityState.HIDDEN:
+            if i == 0:
+                return None
+            hidden_since = line.ticks[i]
+            through = hidden_since - 1
+            i -= 1
+        identity = line.identities[i]
+        if identity is None:
+            return None
+        sample = self._sample(player_id, identity, line.ticks[i], through)
+        if sample is None:
+            return None
+        observed, position = sample
+        return HeroSighting(
+            position=position,
+            observed_tick=observed,
+            age_ticks=tick - observed,
+            age_seconds=self._seconds_since(observed, tick),
+            hidden_since_tick=hidden_since,
+            hidden_seconds=self._seconds_since(hidden_since, tick),
+        )
 
     def at(self, *, player_id: int, tick: int) -> VisibilityState:
         """Look up the team's last recorded state through a tick by binary search.

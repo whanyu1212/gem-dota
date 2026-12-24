@@ -689,6 +689,24 @@ impl StateIndex {
         &self.clock
     }
 
+    /// Read the latest living hero movement sample in an inclusive window.
+    ///
+    /// The caller supplies a visible interval and its (entity index, serial).
+    /// This primitive checks the movement binding and sample time only. It
+    /// returns the observed packet tick and XY without the hidden change tick.
+    #[must_use]
+    pub fn hero_observation(
+        &self,
+        player: usize,
+        identity: (u32, u32),
+        visible_from: u32,
+        through: u32,
+    ) -> Option<(u32, (f32, f32))> {
+        self.movement
+            .as_ref()?
+            .hero_observation(player, identity, visible_from, through)
+    }
+
     /// Reconstructs world state at `tick` using strictly causal (`<= tick`) observations.
     #[must_use]
     pub fn at_tick(&self, tick: u32) -> WorldState {

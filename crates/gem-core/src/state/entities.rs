@@ -14,7 +14,7 @@ use super::string_table::StringTables;
 pub use error::EntityError;
 pub use fields::{EntityFieldFilter, resolve_field};
 
-const INDEX_BITS: u32 = 14;
+pub(crate) const INDEX_BITS: u32 = 14;
 const SLOT_COUNT: usize = 1 << INDEX_BITS;
 pub(crate) const SLOT_MASK: u32 = (1 << INDEX_BITS) - 1;
 
