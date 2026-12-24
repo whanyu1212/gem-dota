@@ -29,6 +29,7 @@ from tests._state_oracle import verify
 _MODES = {
     "six": gem.StateConfig(),
     "observed": gem.StateConfig(VALID_STATE_LAYERS),
+    "30hz": gem.StateConfig(VALID_STATE_LAYERS, movement_hz=30),
     "full": gem.StateConfig(VALID_STATE_LAYERS, movement_hz=30, estimate_tracking=True),
     "5hz": gem.StateConfig.from_layers("heroes", "couriers", movement_hz=5),
     "15hz": gem.StateConfig.from_layers("heroes", "couriers", movement_hz=15),
@@ -76,7 +77,41 @@ def _write_ipc(path: Path, batches: Iterator[tuple[str, pa.RecordBatch]]) -> int
     return count
 
 
-def _run(path: Path, config: gem.StateConfig, root: Path) -> dict:
+def _prefix(
+    match: gem.ParsedMatch, path: Path, config: gem.StateConfig, root: Path, row: dict
+) -> dict:
+    # Use a neutral filename so a partial replay cannot inherit an ID from its path.
+    cut = root / "cut.dem"
+    remaining = row["cut_bytes"]
+    with path.open("rb") as source, cut.open("xb") as output:
+        while remaining:
+            chunk = source.read(min(remaining, 1 << 20))
+            if not chunk:
+                raise ValueError(f"Short prefix for {path}")
+            output.write(chunk)
+            remaining -= len(chunk)
+    partial = gem.parse(cut, state=config)
+    end, horn = row["cut_tick"], row["horn"]
+    if (
+        partial.match_id != match.match_id
+        or partial.parse_error
+        or partial.truncated_at_tick is not None
+        or partial.game_end_tick != end
+    ):
+        raise ValueError(f"Unexpected prefix identity or end tick for {path}")
+    ticks = sorted(
+        {
+            horn,
+            (horn + end) // 2,
+            *range(end - 11, end + 1),
+            *(end - delta for delta in (30, 120, 300, 600)),
+        }
+    )
+    differences = [t for t in ticks if match.at(tick=t) != partial.at(tick=t)]
+    return {"prefix_checks": len(ticks), "prefix_mismatches": differences}
+
+
+def _run(path: Path, config: gem.StateConfig, root: Path, *, check_prefix: bool = False) -> dict:
     replay = _input(path)
     result = {"id": replay["match_id"], "sha256": replay["dem_sha256"]}
     wall, cpu = time.perf_counter(), time.process_time()
@@ -129,6 +164,11 @@ def _run(path: Path, config: gem.StateConfig, root: Path) -> dict:
     ticks = _ticks(match, tables)
     result.update(verify(match, tables, ticks))
     mark("verify")
+    if check_prefix:
+        del tables
+        result.update(_prefix(match, path, config, root, replay))
+    else:
+        result.update(prefix_checks=0, prefix_mismatches=[])
     return result
 
 
