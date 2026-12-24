@@ -2,6 +2,8 @@
 //! and Clarity Entities.java. Controller and resource bindings follow OpenDota
 //! Parse.java. Unit families and modifier evidence were checked on 7.41/7.42.
 
+mod creeps;
+pub use creeps::{CreepHistory, CreepIdentity, CreepKind, CreepState, UpgradeTier};
 mod markers;
 mod reading;
 
@@ -124,12 +126,16 @@ struct Slot {
     first_seen: u32,
     life_start: Option<u32>,
     history: Option<usize>,
+    spawn_team: Option<i64>,
+    creep: Option<usize>,
 }
 
 #[derive(Default)]
 pub(super) struct UnitTracker {
     pub(super) histories: Vec<UnitHistory>,
     paths: Vec<Option<Box<Paths>>>,
+    creeps: Option<creeps::Tracker>,
+    units: bool,
     slots: Vec<Option<Slot>>,
     pending: Vec<u32>,
     observed: HashSet<u32>,
@@ -143,13 +149,33 @@ pub(super) struct UnitTracker {
 }
 
 impl UnitTracker {
+    pub(super) fn enable(&mut self, units: bool, creeps: bool) {
+        self.units |= units;
+        if creeps {
+            self.creeps.get_or_insert_with(creeps::Tracker::default);
+        }
+    }
+
+    pub(super) fn finish_creeps(&mut self, horizon: u32) -> Option<CreepHistory> {
+        self.creeps.take().map(|c| c.finish(horizon))
+    }
+
+    pub(super) fn finish_units(self) -> Option<Vec<UnitHistory>> {
+        self.units.then_some(self.histories)
+    }
+
     pub(super) fn on_schema(&mut self, schema: &SendTableSchema) {
         self.epoch = None;
         self.pending.clear();
+        if let Some(c) = &mut self.creeps {
+            c.pending.clear();
+        }
         self.paths.clear();
         self.paths.resize_with(schema.serializers().len(), || None);
         for &id in schema.roots() {
-            self.paths[id.index()] = Paths::new(schema, id).map(Box::new);
+            self.paths[id.index()] = Paths::new(schema, id, self.creeps.is_some())
+                .filter(|p| self.units || p.is_creep())
+                .map(Box::new);
         }
     }
 
@@ -160,7 +186,10 @@ impl UnitTracker {
                 "CDOTAPlayerController" | "CDOTA_PlayerResource"
             ) {
                 self.bindings = None;
-            } else if e.class_name.starts_with(HERO_PREFIX) {
+            } else if e.class_name.starts_with(HERO_PREFIX)
+                || (self.creeps.as_ref().is_some_and(|c| c.uses_abilities)
+                    && reading::creep_ability(&e.class_name))
+            {
                 self.owners_dirty = true;
             }
         }
@@ -177,6 +206,11 @@ impl UnitTracker {
         else {
             return;
         };
+        if paths.is_creep()
+            && let Some(c) = &mut self.creeps
+        {
+            c.pending.push(e.index);
+        }
         if op != EntityOp::UPDATED || paths.changed(e, slot.is_some_and(|s| s.history.is_some())) {
             self.pending.push(e.index);
         }
@@ -188,10 +222,13 @@ impl UnitTracker {
     }
 
     fn retire(&mut self, index: u32, tick: u32) {
-        if let Some(old) = self.slots.get_mut(index as usize).and_then(Option::take) {
+        if let Some(mut old) = self.slots.get_mut(index as usize).and_then(Option::take) {
+            if let Some(c) = &mut self.creeps {
+                c.close(&mut old, tick);
+            }
+            self.observed.remove(&index);
             if let Some(id) = old.history {
                 self.histories[id].close(tick);
-                self.observed.remove(&index);
             }
             self.markers.forget(old.handle);
         }
@@ -205,6 +242,9 @@ impl UnitTracker {
     ) {
         let tick = state.tick;
         if tick < self.last_tick {
+            if let Some(c) = &mut self.creeps {
+                c.pending.clear();
+            }
             self.markers.clear(&mut self.pending);
             self.pending.sort_unstable();
             self.pending.dedup();
@@ -214,7 +254,13 @@ impl UnitTracker {
         let epoch = state.manager.slot_epoch();
         if self.epoch != Some(epoch) {
             for i in self.observed.drain() {
-                if let Some(id) = self.slots[i as usize].as_ref().and_then(|s| s.history) {
+                let Some(s) = self.slots[i as usize].as_mut() else {
+                    continue;
+                };
+                if let Some(c) = &mut self.creeps {
+                    c.close(s, tick);
+                }
+                if let Some(id) = s.history {
                     self.histories[id].close(tick);
                 }
             }
@@ -252,6 +298,9 @@ impl UnitTracker {
             self.refresh(state, heroes, index);
         }
         self.pending = pending;
+        if let Some(c) = &mut self.creeps {
+            c.sample(state, &self.slots, &self.paths);
+        }
     }
 
     fn refresh(&mut self, state: EntityReplayState<'_>, heroes: &CanonicalHeroes, index: u32) {
@@ -284,23 +333,42 @@ impl UnitTracker {
             first_seen: tick,
             life_start: None,
             history: None,
+            creep: None,
+            spawn_team: None,
         });
-        let status = if !e.active {
-            None
-        } else if !paths.alive(e) {
-            s.life_start = None;
-            None
-        } else {
-            let start = *s.life_start.get_or_insert(tick);
-            paths.read(
-                state,
-                heroes,
-                e,
-                start,
-                self.markers.for_parent(s.handle, start),
-            )
-        };
-        let Some(status) = status else {
+        if !e.active || !paths.alive(e) {
+            // Dormancy ends visibility, but only a nonliving observation
+            // resets the life shared by converted units and creeps.
+            if e.active {
+                s.life_start = None;
+                s.spawn_team = None;
+            }
+            if let Some(c) = &mut self.creeps {
+                c.close(s, tick);
+            }
+            if let Some(id) = s.history {
+                self.histories[id].close(tick);
+            }
+            return;
+        }
+        let start = *s.life_start.get_or_insert(tick);
+        let evidence = self.markers.for_parent(s.handle, start);
+        if paths.is_creep()
+            && let Some(c) = &mut self.creeps
+        {
+            if let Some(identity) = paths.creep_identity(state, heroes, e, &evidence) {
+                if s.creep.is_none() {
+                    self.observed.insert(index);
+                }
+                c.observe(s, tick, e, start, identity);
+            } else {
+                c.close(s, tick);
+            }
+        }
+        if !self.units {
+            return;
+        }
+        let Some(status) = paths.read(state, heroes, e, start, evidence) else {
             if let Some(id) = s.history {
                 self.histories[id].close(tick);
             }

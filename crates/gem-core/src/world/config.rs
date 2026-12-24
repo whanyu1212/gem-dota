@@ -22,6 +22,8 @@ impl StateLayers {
     pub const BUILDINGS: Self = Self(1 << 4);
     /// Living summons, hero copies and converted units.
     pub const UNITS: Self = Self(1 << 5);
+    /// Explicitly selected living lane and siege creeps.
+    pub const CREEPS: Self = Self(1 << 6);
     /// Default layer set enabled by `state=True`.
     pub const DEFAULT: Self = Self(
         Self::HEROES.0
@@ -32,7 +34,7 @@ impl StateLayers {
             | Self::UNITS.0,
     );
     /// Every layer currently implemented by the world-state index.
-    pub const ALL: Self = Self::DEFAULT;
+    pub const ALL: Self = Self::DEFAULT.union(Self::CREEPS);
 
     /// Returns `true` when no layers are enabled.
     #[must_use]
@@ -52,13 +54,14 @@ impl StateLayers {
         Self(self.0 | other.0)
     }
 
-    /// Parses one canonical layer name (`"heroes"`, `"wards"`, `"runes"`, `"couriers"`, `"buildings"`, `"units"`).
+    /// Parses one canonical layer name (`"heroes"`, `"wards"`, `"runes"`, `"couriers"`, `"buildings"`, `"units"`, `"creeps"`).
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
             "heroes" => Some(Self::HEROES),
             "wards" => Some(Self::WARDS),
             "runes" => Some(Self::RUNES),
+            "creeps" => Some(Self::CREEPS),
             "units" => Some(Self::UNITS),
             "buildings" => Some(Self::BUILDINGS),
             "couriers" => Some(Self::COURIERS),
@@ -69,7 +72,7 @@ impl StateLayers {
     /// Returns canonical names for all enabled layers in deterministic order.
     #[must_use]
     pub fn names(self) -> Vec<&'static str> {
-        let mut out = Vec::with_capacity(6);
+        let mut out = Vec::with_capacity(7);
         if self.contains(Self::HEROES) {
             out.push("heroes");
         }
@@ -87,6 +90,9 @@ impl StateLayers {
         }
         if self.contains(Self::UNITS) {
             out.push("units");
+        }
+        if self.contains(Self::CREEPS) {
+            out.push("creeps");
         }
         out
     }
@@ -129,7 +135,7 @@ impl fmt::Display for StateConfigError {
             Self::EmptyLayers => f.write_str("state layers cannot be empty"),
             Self::UnknownLayer(name) => write!(
                 f,
-                "unknown state layer {name:?}; expected one of: heroes, wards, runes, couriers, buildings, units"
+                "unknown state layer {name:?}; expected one of: heroes, wards, runes, couriers, buildings, units, creeps"
             ),
         }
     }
@@ -154,7 +160,7 @@ impl Default for StateConfig {
 }
 
 impl StateConfig {
-    /// Returns the default world-state configuration (all currently supported layers).
+    /// Returns the default world-state configuration (excludes creeps).
     #[must_use]
     pub fn new() -> Self {
         Self::default()
