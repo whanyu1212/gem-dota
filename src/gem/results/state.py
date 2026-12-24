@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from gem.catalog import hero_npc_name
 from gem.results._native_collectors import _VISIBILITY_STATES
+from gem.results.projectiles import ProjectileState, _materialize_projectiles
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -19,11 +20,11 @@ if TYPE_CHECKING:
 
 #: Every world-state layer currently supported by :class:`StateConfig`.
 VALID_STATE_LAYERS: frozenset[str] = frozenset(
-    {"heroes", "wards", "runes", "couriers", "buildings", "units", "creeps"}
+    {"heroes", "wards", "runes", "couriers", "buildings", "units", "creeps", "projectiles"}
 )
 
 #: Default layer set enabled when passing ``state=True`` to :func:`gem.parse`.
-DEFAULT_STATE_LAYERS: frozenset[str] = VALID_STATE_LAYERS - {"creeps"}
+DEFAULT_STATE_LAYERS: frozenset[str] = VALID_STATE_LAYERS - {"creeps", "projectiles"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,8 +36,10 @@ class StateConfig:
 
     Attributes:
         layers: Non-empty set of world-state layers to index. Valid names are
-            ``"heroes"``, ``"wards"``, ``"runes"``, ``"couriers"``, ``"buildings"``, ``"units"`` and
-            ``"creeps"``. Creeps require explicit selection.
+            ``"heroes"``, ``"wards"``, ``"runes"``, ``"couriers"``, ``"buildings"``, ``"units"``,
+            ``"creeps"`` and ``"projectiles"``. The last two require explicit selection.
+        estimate_tracking: Enable approximate fixed-target flights separately from
+            observed launches. Requires the projectiles layer. Defaults to False.
         movement_hz: Optional integer from 5 through 30. Sample living heroes
             and couriers in the selected layers at packet end. Defaults to None.
             The recording limits the effective rate. Try 15 for current replays.
@@ -44,6 +47,7 @@ class StateConfig:
 
     layers: frozenset[str] = DEFAULT_STATE_LAYERS
     movement_hz: int | None = None
+    estimate_tracking: bool = False
 
     def __post_init__(self) -> None:
         normalized = frozenset(self.layers)
@@ -55,6 +59,11 @@ class StateConfig:
             valid = ", ".join(sorted(VALID_STATE_LAYERS))
             raise ValueError(f"Unknown state layer(s): {', '.join(unknown)}; expected: {valid}")
 
+        if not isinstance(self.estimate_tracking, bool):
+            raise TypeError("estimate_tracking must be a bool")
+        if self.estimate_tracking and "projectiles" not in normalized:
+            raise ValueError("estimate_tracking requires projectiles")
+
         if self.movement_hz is not None:
             if type(self.movement_hz) is not int or not 5 <= self.movement_hz <= 30:
                 raise ValueError("movement_hz must be an integer from 5 to 30")
@@ -63,16 +72,19 @@ class StateConfig:
 
     @classmethod
     def default(cls) -> StateConfig:
-        """Return the six default layers without creep histories or movement sampling."""
+        """Return the six default layers without creeps, projectiles or movement sampling."""
         return cls()
 
     @classmethod
-    def from_layers(cls, *layers: str, movement_hz: int | None = None) -> StateConfig:
+    def from_layers(
+        cls, *layers: str, movement_hz: int | None = None, estimate_tracking: bool = False
+    ) -> StateConfig:
         """Build a :class:`StateConfig` from explicit layer names.
 
         Args:
             *layers: One or more layer names from :data:`VALID_STATE_LAYERS`.
             movement_hz: Optional movement rate for heroes or couriers.
+            estimate_tracking: Include tracking estimates with the projectiles layer.
 
         Returns:
             A validated :class:`StateConfig`.
@@ -80,7 +92,9 @@ class StateConfig:
         Raises:
             ValueError: If no layers are given or any layer name is unknown.
         """
-        return cls(layers=frozenset(layers), movement_hz=movement_hz)
+        return cls(
+            layers=frozenset(layers), movement_hz=movement_hz, estimate_tracking=estimate_tracking
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -716,6 +730,8 @@ class GameState:
             order. Empty with the units layer disabled.
         creeps: Living lane and siege creeps in interval start order. Empty unless
             explicitly selected, and beyond the end of the recording.
+        projectiles: Exact-tick events, active linear flights and separately requested
+            tracking estimates. None when the layer is disabled.
         glyphs: Observed team glyph records in team order with the buildings layer.
     """
 
@@ -731,6 +747,7 @@ class GameState:
     glyphs: tuple[GlyphState, ...] = ()
     units: tuple[UnitState, ...] = ()
     creeps: tuple[CreepState, ...] = ()
+    projectiles: ProjectileState | None = None
 
     def glyph(self, team: int) -> GlyphState | None:
         """Look up the latest glyph evidence for a team.
@@ -869,6 +886,7 @@ def _materialize_game_state(raw: tuple[Any, ...]) -> GameState:
         raw_glyphs,
         raw_units,
         raw_creeps,
+        raw_projectiles,
     ) = raw
 
     heroes = tuple(
@@ -946,6 +964,7 @@ def _materialize_game_state(raw: tuple[Any, ...]) -> GameState:
             for identity, status, protection in raw_buildings
         ),
         glyphs=tuple(GlyphState(*row) for row in raw_glyphs),
+        projectiles=_materialize_projectiles(raw_projectiles),
         creeps=tuple(
             CreepState(*identity, *vitals, *ownership) for identity, vitals, ownership in raw_creeps
         ),

@@ -1319,6 +1319,9 @@ class ParsedMatch:
         ``StateConfig.from_layers("creeps")`` or ``StateConfig(layers=VALID_STATE_LAYERS)``.
         A converted creep may also appear in ``units``. Match the full handle and
         life start tick to count it once.
+        Select ``"projectiles"`` for exact-tick events and linear flights with
+        estimated positions. Add ``estimate_tracking=True`` for separate straight-line
+        estimates. A tracking launch alone says nothing about impact.
         The buildings layer retains destroyed map structures from the first
         observed zero HP, independently of later life-state changes and deletion.
         The same layer includes observed glyph and backdoor effects on each

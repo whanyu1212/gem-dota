@@ -3,6 +3,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use crate::collectors::projectiles;
 use crate::collectors::{
     ActiveModifier, BuildingHistory, BuildingState, Cooldown, CourierHistory, CourierInventory,
     CourierSnapshot, CourierStatus, CreepHistory, CreepState, GlyphHistory, GlyphState, HeroFacing,
@@ -170,6 +171,7 @@ pub struct WorldState {
     pub couriers: Vec<CourierState>,
     pub units: Vec<UnitState>,
     pub creeps: Vec<CreepState>,
+    pub projectiles: Option<projectiles::ProjectileState>,
     pub buildings: Vec<BuildingState>,
     pub glyphs: Vec<GlyphState>,
 }
@@ -456,6 +458,7 @@ pub struct StateIndex {
     movement: Option<Box<MovementHistory>>,
     units: Vec<UnitHistory>,
     creeps: Option<CreepHistory>,
+    projectiles: Option<Box<projectiles::History>>,
     buildings: Vec<BuildingHistory>,
     glyphs: Option<GlyphHistory>,
     courier_histories: Option<Vec<CourierHistory>>,
@@ -469,6 +472,13 @@ impl StateIndex {
     pub fn with_movement(mut self, history: Option<Box<MovementHistory>>) -> Self {
         if self.config.movement_hz().is_some() {
             self.movement = history;
+        }
+        self
+    }
+
+    pub(crate) fn with_projectiles(mut self, history: Option<Box<projectiles::History>>) -> Self {
+        if self.config.layers.contains(StateLayers::PROJECTILES) {
+            self.projectiles = history;
         }
         self
     }
@@ -604,6 +614,7 @@ impl StateIndex {
             movement: None,
             units: Vec::new(),
             creeps: None,
+            projectiles: None,
             buildings: Vec::new(),
             glyphs: None,
             courier_histories: None,
@@ -764,6 +775,10 @@ impl StateIndex {
                 .as_ref()
                 .map(|g| g.at_tick(tick))
                 .unwrap_or_default(),
+            projectiles: self
+                .projectiles
+                .as_ref()
+                .map(|p| p.at(tick, self.config.estimate_tracking())),
             creeps: self
                 .creeps
                 .as_ref()

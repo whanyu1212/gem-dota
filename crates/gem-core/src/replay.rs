@@ -167,6 +167,27 @@ pub trait ReplayObserver {
         false
     }
 
+    /// Dispatch a selected payload without an allocation for borrowed decoders.
+    /// The default preserves the owned message callback.
+    ///
+    /// # Errors
+    /// Decoding errors stop dispatch at the offending message.
+    fn on_inner_payload(
+        &mut self,
+        replay: &Replay,
+        type_id: u32,
+        data: &[u8],
+    ) -> Result<(), ReplayError> {
+        self.on_inner_message(
+            replay,
+            &InnerMessage {
+                type_id,
+                data: data.to_vec(),
+            },
+        );
+        Ok(())
+    }
+
     /// Runs after core processing of a selected inner message.
     fn on_inner_message(&mut self, _replay: &Replay, _message: &InnerMessage) {}
 
@@ -496,11 +517,7 @@ impl Replay {
         let result: Result<(), ReplayError> = buf.iter(data).try_for_each(|(type_id, payload)| {
             self.dispatch_inner(type_id, payload, signon, observer)?;
             if observer.wants_inner_message(type_id) {
-                let message = InnerMessage {
-                    type_id,
-                    data: payload.to_vec(),
-                };
-                observer.on_inner_message(self, &message);
+                observer.on_inner_payload(self, type_id, payload)?;
             }
             Ok(())
         });

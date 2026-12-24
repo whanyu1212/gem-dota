@@ -245,6 +245,7 @@ pub fn assemble_match_with_state(
         movement,
         unit_histories,
         creeps,
+        projectiles,
         building_histories,
         glyph_history,
         courier_histories,
@@ -287,6 +288,7 @@ pub fn assemble_match_with_state(
         .with_movement(movement)
         .with_units(unit_histories)
         .with_creeps(creeps)
+        .with_projectiles(projectiles)
         .with_buildings(building_histories)
         .with_glyphs(glyph_history)
     });

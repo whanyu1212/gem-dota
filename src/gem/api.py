@@ -187,6 +187,16 @@ from gem.results.models import (
     VisionModifierSemantic,
     VisionModifierTeamSource,
 )
+from gem.results.projectiles import (
+    LinearFlight,
+    LinearLaunch,
+    ProjectileControlPoint,
+    ProjectileDestroy,
+    ProjectileDodge,
+    ProjectileState,
+    TrackingEstimate,
+    TrackingLaunch,
+)
 from gem.results.serialization import (
     SCHEMA_VERSION,
     to_dict,
@@ -237,7 +247,9 @@ def parse(path: str | Path, *, state: bool | StateConfig = False) -> ParsedMatch
             (``heroes``, ``wards``, ``runes``, ``couriers``, ``buildings``, ``units``) or a
             :class:`StateConfig` to pick layers or enable movement with
             ``StateConfig(movement_hz=15)``. Select ``"creeps"`` explicitly to retain
-            living lane and siege creeps with packet-level positions. Defaults to
+            living lane and siege creeps with packet-level positions. Select
+            ``"projectiles"`` for observed launches and linear flights. Set
+            ``estimate_tracking=True`` separately for tracking estimates. Defaults to
             ``False`` (zero extra memory or parse overhead).
 
     Returns:
@@ -462,6 +474,14 @@ __all__ = [
     "GameState",
     "UnitState",
     "CreepState",
+    "ProjectileState",
+    "LinearLaunch",
+    "LinearFlight",
+    "TrackingLaunch",
+    "TrackingEstimate",
+    "ProjectileDestroy",
+    "ProjectileDodge",
+    "ProjectileControlPoint",
     "BuildingState",
     "GlyphState",
     "HeroState",

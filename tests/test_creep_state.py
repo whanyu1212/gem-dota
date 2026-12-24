@@ -9,7 +9,7 @@ import gem
 
 
 def test_creeps_require_explicit_selection() -> None:
-    assert gem.DEFAULT_STATE_LAYERS | {"creeps"} == gem.VALID_STATE_LAYERS
+    assert gem.DEFAULT_STATE_LAYERS | {"creeps", "projectiles"} == gem.VALID_STATE_LAYERS
     assert "creeps" not in gem.StateConfig.default().layers
     with pytest.raises(ValueError, match="heroes or couriers"):
         gem.StateConfig.from_layers("creeps", movement_hz=15)

@@ -14,6 +14,7 @@ mod neutral_camps;
 mod objectives;
 mod players;
 mod postgame;
+pub mod projectiles;
 mod runes;
 #[cfg(test)]
 mod test_entities;
@@ -80,6 +81,7 @@ pub struct CollectedRecords {
     pub glyph_history: Option<GlyphHistory>,
     pub movement: Option<Box<MovementHistory>>,
     pub creeps: Option<CreepHistory>,
+    pub projectiles: Option<Box<projectiles::History>>,
     pub unit_histories: Option<Vec<UnitHistory>>,
     pub building_histories: Option<Vec<BuildingHistory>>,
     pub courier_histories: Option<Vec<CourierHistory>>,
@@ -107,6 +109,7 @@ pub struct MatchCollectorRecords {
     pub glyph_history: Option<GlyphHistory>,
     pub movement: Option<Box<MovementHistory>>,
     pub creeps: Option<CreepHistory>,
+    pub projectiles: Option<Box<projectiles::History>>,
     pub unit_histories: Option<Vec<UnitHistory>>,
     pub building_histories: Option<Vec<BuildingHistory>>,
     pub courier_histories: Option<Vec<CourierHistory>>,
@@ -152,6 +155,7 @@ pub struct EntityCollectors {
     courier: CourierCollector,
     modifier_batch: Option<Box<modifiers::ModifierBatch>>,
     movement: Option<Box<MovementTracker>>,
+    projectiles: Option<Box<projectiles::Tracker>>,
     unit_tracker: Option<Box<UnitTracker>>,
     building_tracker: Option<Box<BuildingTracker>>,
     courier_tracker: Option<Box<CourierTracker>>,
@@ -175,6 +179,7 @@ impl EntityCollectors {
             courier: CourierCollector::new(courier_interval),
             modifier_batch: None,
             movement: None,
+            projectiles: None,
             unit_tracker: None,
             building_tracker: None,
             courier_tracker: None,
@@ -218,6 +223,11 @@ impl EntityCollectors {
         }
         if config.layers.contains(StateLayers::COURIERS) {
             self = self.with_courier_state();
+        }
+        if config.layers.contains(StateLayers::PROJECTILES) {
+            self.projectiles = Some(Box::new(projectiles::Tracker::new(
+                config.estimate_tracking(),
+            )));
         }
         self.movement = config
             .movement_hz()
@@ -284,6 +294,7 @@ impl EntityCollectors {
             courier: self.courier.finish(),
             glyph_history,
             movement: self.movement.map(|t| t.history),
+            projectiles: self.projectiles.map(|t| Box::new(t.finish(replay))),
             creeps: self
                 .unit_tracker
                 .as_mut()
@@ -330,6 +341,7 @@ impl EntityCollectors {
             courier: self.courier.finish(),
             glyph_history,
             movement: self.movement.map(|t| t.history),
+            projectiles: self.projectiles.map(|t| Box::new(t.finish(replay))),
             creeps: self
                 .unit_tracker
                 .as_mut()
@@ -519,6 +531,9 @@ impl ReplayObserver for EntityCollectors {
         }
         self.canonical.on_schema(schema);
         self.courier.on_schema();
+        if let Some(tracker) = &mut self.projectiles {
+            tracker.on_schema();
+        }
         if let Some(tracker) = &mut self.courier_tracker {
             tracker.on_schema(schema);
         }
@@ -722,7 +737,32 @@ impl ReplayObserver for EntityCollectors {
         }
     }
 
+    fn wants_inner_message(&self, id: u32) -> bool {
+        self.projectiles.is_some() && projectiles::accepts(id)
+    }
+
+    fn on_inner_payload(
+        &mut self,
+        replay: &Replay,
+        id: u32,
+        data: &[u8],
+    ) -> Result<(), crate::replay::ReplayError> {
+        if let Some(tracker) = &mut self.projectiles {
+            tracker.observe(replay, id, data).map_err(|source| {
+                crate::replay::ReplayError::Protobuf {
+                    layer: "inner",
+                    type_id: id,
+                    source,
+                }
+            })?;
+        }
+        Ok(())
+    }
+
     fn on_packet_end(&mut self, replay: &Replay) {
+        if let Some(tracker) = &mut self.projectiles {
+            tracker.packet_end(replay);
+        }
         self.visibility.on_packet_end(replay, &self.canonical);
         if let Some(batch) = &mut self.modifier_batch {
             batch.finish(&replay.string_tables);

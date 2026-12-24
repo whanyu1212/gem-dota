@@ -130,6 +130,78 @@ absolute engine timestamps. A team can have a charge while the next one
 recharges. On 7.41 the replay omits charges and the team active deadline.
 Check individual buildings for glyph coverage on either patch.
 
+## Projectiles at a tick
+
+Select `projectiles` to read exact-tick messages and open linear flights.
+Plain `state=True` keeps the six default layers and returns `None` for
+`state.projectiles`. To keep those layers as well, pass
+`gem.DEFAULT_STATE_LAYERS | {"projectiles"}` as the `layers` argument to
+`gem.StateConfig`.
+
+```python
+import gem
+
+config = gem.StateConfig.from_layers(
+    "projectiles"
+)
+match = gem.parse(
+    "8974053011.dem", state=config
+)
+shots = match.at(tick=37544).projectiles
+handles = [
+    f.launch.handle for f in shots.linear
+]
+assert handles == [3086, 3087]
+assert shots.estimated_tracking is None
+later = match.at(tick=37550).projectiles
+assert not later.linear
+```
+
+- `events` preserves message order on the queried replay tick. Use
+  `event_id` to distinguish launches even when a handle repeats.
+  Same-tick creates and destroys remain visible here.
+- `linear` contains creations through the tick before destruction or handle
+  reuse. `launch.origin` is observed world XY. `estimated_position` advances it
+  by velocity and unpaused time from first observation. Unsupported motion
+  or missing coordinates leave the estimate unavailable.
+- `launches` selects tracking launches from `events`. Use `observed_tick` for
+  replay joins. The raw `launch_tick` follows the engine clock. Entity handles
+  include serials. An associated entity need not be the caster or owner.
+
+### Optional tracking estimates
+
+```python
+config = gem.StateConfig.from_layers(
+    "projectiles", estimate_tracking=True
+)
+match = gem.parse(
+    "9101190574.dem", state=config
+)
+shots = match.at(tick=34186).projectiles
+for flight in shots.estimated_tracking:
+    print(
+        flight.launch.handle,
+        flight.position,
+    )
+```
+
+Tracking projectiles rarely report destruction. Even selecting every layer
+leaves `estimated_tracking` disabled unless you set the flag. When enabled,
+the tuple contains straight-line estimates toward a fixed launch-time point.
+The model uses reported locations or packet-end entity centers. A source
+that leaves during the packet can use its pre-delta center. This ignores
+attachment offsets and later target movement. Flights without usable endpoints,
+positive speed or nonzero distance are omitted.
+
+The estimate ends at nominal arrival, earlier explicit destruction or handle
+reuse. Both models freeze movement from the first packet showing a pause
+until the first packet showing play has resumed. Those observation ticks
+can differ from the final game clock. A dodge message identifies a target slot and
+a particle control point changes an effect. Neither closes a flight.
+After a parse error the last complete packet bounds the projectile history.
+No projectile rows are returned beyond the recording. Never infer a hit,
+damage, successful dodge or actual expiry from these estimates.
+
 ## Lane and siege creeps at a tick
 
 Select `creeps` explicitly. Plain `state=True` keeps the six default layers.
@@ -1072,7 +1144,7 @@ Signature: `def ParsedMatch.duration_seconds(self) -> float`
 
 Game duration in seconds, derived from ``game_start_tick`` and ``game_end_tick``.
 
-Source: [src/gem/results/models.py:1348](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1348)
+Source: [src/gem/results/models.py:1351](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1351)
 
 ##### `duration_minutes`
 
@@ -1080,7 +1152,7 @@ Signature: `def ParsedMatch.duration_minutes(self) -> float`
 
 Game duration in minutes, derived from ``game_start_tick`` and ``game_end_tick``.
 
-Source: [src/gem/results/models.py:1354](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1354)
+Source: [src/gem/results/models.py:1357](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1357)
 
 #### Methods
 
@@ -1102,7 +1174,7 @@ class StateConfig
 
 Configuration for opt-in point-in-time world-state reconstruction.
 
-Source: [src/gem/results/state.py:30](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L30)
+Source: [src/gem/results/state.py:31](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L31)
 
 #### Dataclass fields
 
@@ -1110,6 +1182,7 @@ Source: [src/gem/results/state.py:30](https://github.com/whanyu1212/gem-dota/blo
 |---|---|---|
 | `layers` | `frozenset[str]` | `DEFAULT_STATE_LAYERS` |
 | `movement_hz` | `int \| None` | `None` |
+| `estimate_tracking` | `bool` | `False` |
 
 #### Methods
 
@@ -1117,17 +1190,17 @@ Source: [src/gem/results/state.py:30](https://github.com/whanyu1212/gem-dota/blo
 
 Signature: `def StateConfig.default(cls) -> StateConfig`
 
-Return the six default layers without creep histories or movement sampling.
+Return the six default layers without creeps, projectiles or movement sampling.
 
-Source: [src/gem/results/state.py:65](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L65)
+Source: [src/gem/results/state.py:74](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L74)
 
 ##### `from_layers`
 
-Signature: `def StateConfig.from_layers(cls, *layers: str, movement_hz: int | None = None) -> StateConfig`
+Signature: `def StateConfig.from_layers(cls, *layers: str, movement_hz: int | None = None, estimate_tracking: bool = False) -> StateConfig`
 
 Build a :class:`StateConfig` from explicit layer names.
 
-Source: [src/gem/results/state.py:70](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L70)
+Source: [src/gem/results/state.py:79](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L79)
 
 ## `gem.results.state.GameState`
 
@@ -1139,7 +1212,7 @@ class GameState
 
 Immutable point-in-time match snapshot returned by :meth:`gem.ParsedMatch.at`.
 
-Source: [src/gem/results/state.py:697](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L697)
+Source: [src/gem/results/state.py:711](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L711)
 
 #### Dataclass fields
 
@@ -1157,6 +1230,7 @@ Source: [src/gem/results/state.py:697](https://github.com/whanyu1212/gem-dota/bl
 | `glyphs` | `tuple[GlyphState, ...]` | `()` |
 | `units` | `tuple[UnitState, ...]` | `()` |
 | `creeps` | `tuple[CreepState, ...]` | `()` |
+| `projectiles` | `ProjectileState \| None` | `None` |
 
 #### Methods
 
@@ -1166,7 +1240,7 @@ Signature: `def GameState.glyph(self, team: int) -> GlyphState | None`
 
 Look up the latest glyph evidence for a team.
 
-Source: [src/gem/results/state.py:735](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L735)
+Source: [src/gem/results/state.py:752](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L752)
 
 ##### `building`
 
@@ -1174,7 +1248,7 @@ Signature: `def GameState.building(self, name: str) -> BuildingState | None`
 
 Look up a building by its exact map entity name.
 
-Source: [src/gem/results/state.py:746](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L746)
+Source: [src/gem/results/state.py:763](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L763)
 
 ##### `hero`
 
@@ -1182,7 +1256,7 @@ Signature: `def GameState.hero(self, hero: str) -> HeroState | None`
 
 Look up a hero snapshot by display name, NPC name, or bare suffix.
 
-Source: [src/gem/results/state.py:758](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L758)
+Source: [src/gem/results/state.py:775](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L775)
 
 ##### `player`
 
@@ -1190,7 +1264,7 @@ Signature: `def GameState.player(self, player_id: int) -> HeroState | None`
 
 Look up a hero snapshot by player slot (``0``-``9``).
 
-Source: [src/gem/results/state.py:775](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L775)
+Source: [src/gem/results/state.py:792](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L792)
 
 ## `gem.results.state.UnitState`
 
@@ -1202,7 +1276,7 @@ class UnitState
 
 One supported unit observed alive at the query tick.
 
-Source: [src/gem/results/state.py:546](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L546)
+Source: [src/gem/results/state.py:560](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L560)
 
 #### Dataclass fields
 
@@ -1245,7 +1319,7 @@ class CreepState
 
 One living lane or siege creep observed at the query tick.
 
-Source: [src/gem/results/state.py:494](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L494)
+Source: [src/gem/results/state.py:508](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L508)
 
 #### Dataclass fields
 
@@ -1272,6 +1346,206 @@ Source: [src/gem/results/state.py:494](https://github.com/whanyu1212/gem-dota/bl
 | `dominated` | `bool` | `-` |
 | `infested` | `bool` | `-` |
 
+## `gem.results.projectiles.ProjectileState`
+
+### `ProjectileState`
+
+```python
+class ProjectileState
+```
+
+Projectile evidence and opt-in estimates at one replay tick.
+
+Source: [src/gem/results/projectiles.py:126](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/projectiles.py#L126)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `events` | `tuple[ProjectileEvent, ...]` | `-` |
+| `linear` | `tuple[LinearFlight, ...]` | `-` |
+| `estimated_tracking` | `tuple[TrackingEstimate, ...] \| None` | `-` |
+
+#### Properties
+
+##### `launches`
+
+Signature: `def ProjectileState.launches(self) -> tuple[TrackingLaunch, ...]`
+
+Return only tracking launches observed on this exact tick.
+
+Source: [src/gem/results/projectiles.py:141](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/projectiles.py#L141)
+
+## `gem.results.projectiles.LinearLaunch`
+
+### `LinearLaunch`
+
+```python
+class LinearLaunch
+```
+
+Observed linear creation (471). The associated entity need not be the caster.
+
+Source: [src/gem/results/projectiles.py:13](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/projectiles.py#L13)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `event_id` | `int` | `-` |
+| `observed_tick` | `int` | `-` |
+| `handle` | `int` | `-` |
+| `entity_index` | `int \| None` | `-` |
+| `entity_handle` | `int \| None` | `-` |
+| `origin` | `tuple[float, float] \| None` | `-` |
+| `origin_z` | `float \| None` | `-` |
+| `velocity` | `tuple[float, float] \| None` | `-` |
+| `acceleration` | `tuple[float, float] \| None` | `-` |
+| `max_speed` | `float \| None` | `-` |
+| `distance` | `float \| None` | `-` |
+| `particle_index` | `int \| None` | `-` |
+
+## `gem.results.projectiles.LinearFlight`
+
+### `LinearFlight`
+
+```python
+class LinearFlight
+```
+
+Open linear interval with pause-aware, constant-velocity world XY if supported.
+
+Source: [src/gem/results/projectiles.py:97](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/projectiles.py#L97)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `launch` | `LinearLaunch` | `-` |
+| `estimated_position` | `tuple[float, float] \| None` | `-` |
+
+## `gem.results.projectiles.TrackingLaunch`
+
+### `TrackingLaunch`
+
+```python
+class TrackingLaunch
+```
+
+Observed tracking launch (518 or 519), independent of estimated flight.
+
+Source: [src/gem/results/projectiles.py:35](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/projectiles.py#L35)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `event_id` | `int` | `-` |
+| `observed_tick` | `int` | `-` |
+| `handle` | `int` | `-` |
+| `from_location` | `bool` | `-` |
+| `launch_tick` | `int \| None` | `-` |
+| `source_handle` | `int \| None` | `-` |
+| `source_attachment` | `int \| None` | `-` |
+| `target_handle` | `int \| None` | `-` |
+| `target_projectile_handle` | `int \| None` | `-` |
+| `ability_handle` | `int \| None` | `-` |
+| `ability_class` | `str \| None` | `-` |
+| `source_position` | `tuple[float, float] \| None` | `-` |
+| `target_position` | `tuple[float, float] \| None` | `-` |
+| `speed` | `int \| None` | `-` |
+| `is_attack` | `bool \| None` | `-` |
+| `dodgeable` | `bool \| None` | `-` |
+| `particle_system_handle` | `int \| None` | `-` |
+| `expire_time` | `float \| None` | `-` |
+| `max_impact_time` | `float \| None` | `-` |
+
+## `gem.results.projectiles.TrackingEstimate`
+
+### `TrackingEstimate`
+
+```python
+class TrackingEstimate
+```
+
+Straight-line estimate toward a fixed launch-time destination in world XY.
+
+Source: [src/gem/results/projectiles.py:105](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/projectiles.py#L105)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `launch` | `TrackingLaunch` | `-` |
+| `origin` | `tuple[float, float]` | `-` |
+| `destination` | `tuple[float, float]` | `-` |
+| `position` | `tuple[float, float]` | `-` |
+| `source_before_delta` | `bool` | `-` |
+
+## `gem.results.projectiles.ProjectileDestroy`
+
+### `ProjectileDestroy`
+
+```python
+class ProjectileDestroy
+```
+
+Explicit linear (472) or tracking (571) destruction, with no outcome implied.
+
+Source: [src/gem/results/projectiles.py:66](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/projectiles.py#L66)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `event_id` | `int` | `-` |
+| `observed_tick` | `int` | `-` |
+| `handle` | `int` | `-` |
+| `tracking` | `bool` | `-` |
+
+## `gem.results.projectiles.ProjectileDodge`
+
+### `ProjectileDodge`
+
+```python
+class ProjectileDodge
+```
+
+Target-slot dodge signal (473). It identifies no individual projectile.
+
+Source: [src/gem/results/projectiles.py:76](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/projectiles.py#L76)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `event_id` | `int` | `-` |
+| `observed_tick` | `int` | `-` |
+| `entity_index` | `int` | `-` |
+| `attacks_only` | `bool \| None` | `-` |
+
+## `gem.results.projectiles.ProjectileControlPoint`
+
+### `ProjectileControlPoint`
+
+```python
+class ProjectileControlPoint
+```
+
+Linear particle control update (622) with a raw, effect-specific vector.
+
+Source: [src/gem/results/projectiles.py:86](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/projectiles.py#L86)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `event_id` | `int` | `-` |
+| `observed_tick` | `int` | `-` |
+| `handle` | `int` | `-` |
+| `control_point` | `int \| None` | `-` |
+| `vector` | `tuple[float, float, float] \| None` | `-` |
+
 ## `gem.results.state.BuildingState`
 
 ### `BuildingState`
@@ -1282,7 +1556,7 @@ class BuildingState
 
 One observed map building, including its terminal state after destruction.
 
-Source: [src/gem/results/state.py:609](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L609)
+Source: [src/gem/results/state.py:623](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L623)
 
 #### Dataclass fields
 
@@ -1322,7 +1596,7 @@ class GlyphState
 
 Team glyph observations from chat events and GameRules.
 
-Source: [src/gem/results/state.py:671](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L671)
+Source: [src/gem/results/state.py:685](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L685)
 
 #### Dataclass fields
 
@@ -1345,7 +1619,7 @@ class HeroState
 
 Causal snapshot of one canonical player hero at a queried tick.
 
-Source: [src/gem/results/state.py:312](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L312)
+Source: [src/gem/results/state.py:326](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L326)
 
 #### Dataclass fields
 
@@ -1393,7 +1667,7 @@ class ActiveModifier
 
 One instance reported on a canonical hero by the ActiveModifiers table.
 
-Source: [src/gem/results/state.py:230](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L230)
+Source: [src/gem/results/state.py:244](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L244)
 
 #### Dataclass fields
 
@@ -1426,7 +1700,7 @@ class Teleport
 
 One observed ``modifier_teleporting`` on a canonical hero.
 
-Source: [src/gem/results/state.py:271](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L271)
+Source: [src/gem/results/state.py:285](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L285)
 
 #### Dataclass fields
 
@@ -1457,7 +1731,7 @@ class HeroFacing
 
 Last packet observation of hero yaw.
 
-Source: [src/gem/results/state.py:194](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L194)
+Source: [src/gem/results/state.py:208](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L208)
 
 #### Dataclass fields
 
@@ -1477,7 +1751,7 @@ class Movement
 
 Latest selected packet-end XY for one active, living entity.
 
-Source: [src/gem/results/state.py:171](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L171)
+Source: [src/gem/results/state.py:185](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L185)
 
 #### Dataclass fields
 
@@ -1499,7 +1773,7 @@ class HeroTimer
 
 Observed hero timer and its derived countdown at the query tick.
 
-Source: [src/gem/results/state.py:209](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L209)
+Source: [src/gem/results/state.py:223](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L223)
 
 #### Dataclass fields
 
@@ -1520,7 +1794,7 @@ class Cooldown
 
 Last packet observation of a learned ability or occupied item slot.
 
-Source: [src/gem/results/state.py:143](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L143)
+Source: [src/gem/results/state.py:157](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L157)
 
 #### Dataclass fields
 
@@ -1545,7 +1819,7 @@ class HeroInventory
 
 Last observed inventory change at or before the query tick.
 
-Source: [src/gem/results/state.py:122](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L122)
+Source: [src/gem/results/state.py:136](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L136)
 
 #### Dataclass fields
 
@@ -1566,7 +1840,7 @@ class InventoryItem
 
 An occupied hero slot at a replay packet boundary.
 
-Source: [src/gem/results/state.py:87](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L87)
+Source: [src/gem/results/state.py:101](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L101)
 
 #### Dataclass fields
 
@@ -1586,7 +1860,7 @@ Signature: `def InventoryItem.location(self) -> Literal['main', 'backpack', 'sta
 
 Return the inventory area for this slot.
 
-Source: [src/gem/results/state.py:106](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L106)
+Source: [src/gem/results/state.py:120](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L120)
 
 ## `gem.results.state.WardState`
 
@@ -1598,7 +1872,7 @@ class WardState
 
 Causal snapshot of one active ward at a queried tick.
 
-Source: [src/gem/results/state.py:388](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L388)
+Source: [src/gem/results/state.py:402](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L402)
 
 #### Dataclass fields
 
@@ -1622,7 +1896,7 @@ class RuneState
 
 Snapshot of one active map rune at a queried tick (half-open lifetime).
 
-Source: [src/gem/results/state.py:407](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L407)
+Source: [src/gem/results/state.py:421](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L421)
 
 #### Dataclass fields
 
@@ -1643,7 +1917,7 @@ class CourierState
 
 One courier entity as of the query tick.
 
-Source: [src/gem/results/state.py:453](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L453)
+Source: [src/gem/results/state.py:467](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L467)
 
 #### Dataclass fields
 
@@ -1673,7 +1947,7 @@ Signature: `def CourierState.alive(self) -> bool | None`
 
 Derive aliveness from life state alone, preserving unknown readings.
 
-Source: [src/gem/results/state.py:488](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L488)
+Source: [src/gem/results/state.py:502](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L502)
 
 ## `gem.results.state.CourierInventory`
 
@@ -1685,7 +1959,7 @@ class CourierInventory
 
 Packet-end contents of raw courier slots 0–24 on patches 7.41 and 7.42.
 
-Source: [src/gem/results/state.py:436](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L436)
+Source: [src/gem/results/state.py:450](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L450)
 
 #### Dataclass fields
 
@@ -1706,7 +1980,7 @@ class CourierItem
 
 One occupied raw courier slot, without hero inventory area labels.
 
-Source: [src/gem/results/state.py:417](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L417)
+Source: [src/gem/results/state.py:431](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L431)
 
 #### Dataclass fields
 

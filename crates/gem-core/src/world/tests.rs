@@ -73,8 +73,8 @@ fn validates_state_config_layer_names() {
         Err(StateConfigError::EmptyLayers)
     );
     assert_eq!(
-        StateConfig::try_from_layer_names(["heroes", "projectiles"]),
-        Err(StateConfigError::UnknownLayer("projectiles".to_owned()))
+        StateConfig::try_from_layer_names(["heroes", "bogus"]),
+        Err(StateConfigError::UnknownLayer("bogus".to_owned()))
     );
 }
 
