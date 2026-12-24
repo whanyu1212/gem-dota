@@ -230,6 +230,8 @@ Run focused tests during iteration and fast tests plus lint/type checks for ever
 PR. Parser changes also need relevant offline integration; changes to
 OpenDota-compatible output also need the `corpus` tier and the audit below. Broader parity matrices
 and performance benchmarks belong to releases or changes that warrant them.
+For historical state changes, see [on-demand GCP corpus validation](benchmarks/state-corpus.md)
+to compare two commits across 113 replays.
 
 For changes that affect OpenDota-compatible output, run the offline parity audit
 before and after and compare the two:
