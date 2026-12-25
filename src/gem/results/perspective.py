@@ -1,4 +1,4 @@
-"""Team observations of canonical heroes, independent of spectator snapshots.
+"""Team observations of canonical heroes and visible NPCs, independent of spectator snapshots.
 
 Slot numbering follows OpenDota Parse.java. HeroVisibilityIndex handles entity
 generations and restricts each sample to the observing team's visible interval.
@@ -11,6 +11,7 @@ from typing import Literal
 
 from gem.analysis.visibility_index import HeroSighting, HeroVisibilityIndex
 from gem.results.models import VisibilityState
+from gem.results.team_entities import TeamEntityState
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,18 +36,22 @@ class TeamHeroState:
 
 @dataclass(frozen=True, slots=True)
 class TeamGameState:
-    """What one team could observe of canonical heroes at a replay tick.
+    """What one team could observe at a replay tick.
 
     Attributes:
         tick: Resolved replay tick.
         perspective: Observing side, "radiant" or "dire".
         heroes: Ten fixed player slots, including unknown slots. Neither
             roster membership nor hidden activity changes the shape.
+        visible_entities: Anonymous visible non-hero observations when requested,
+            otherwise None. An empty tuple means no supported observations.
+            Identical rows can represent distinct entities.
     """
 
     tick: int
     perspective: Literal["radiant", "dire"]
     heroes: tuple[TeamHeroState, ...]
+    visible_entities: tuple[TeamEntityState, ...] | None = None
 
     @property
     def observing_team(self) -> int:
@@ -80,7 +85,9 @@ class TeamGameState:
         return tuple(h for h in self.enemies if h.last_seen is not None)
 
 
-def _team_view(index: HeroVisibilityIndex, tick: int) -> TeamGameState:
+def _team_view(
+    index: HeroVisibilityIndex, tick: int, visible_entities: tuple[TeamEntityState, ...] | None
+) -> TeamGameState:
     # Construct only these values. Never retain a match, index or spectator row.
     heroes = []
     for slot in range(10):
@@ -94,4 +101,6 @@ def _team_view(index: HeroVisibilityIndex, tick: int) -> TeamGameState:
                 last_seen=sighting if visibility is VisibilityState.HIDDEN else None,
             )
         )
-    return TeamGameState(tick, "radiant" if index.observing_team == 2 else "dire", tuple(heroes))
+    return TeamGameState(
+        tick, "radiant" if index.observing_team == 2 else "dire", tuple(heroes), visible_entities
+    )

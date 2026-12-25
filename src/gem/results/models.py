@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from gem.analysis.visibility_index import HeroVisibilityIndex
     from gem.results.perspective import TeamGameState
     from gem.results.state import GameState
+    from gem.results.team_entities import _TeamEntityIndex
 
 from gem.combat.log import CombatLogEntry, CombatLogSource
 from gem.extractors.courier import CourierSnapshot
@@ -1302,6 +1303,10 @@ class ParsedMatch:
         # Keep lazy query caches out of dataclass equality and serialization.
         return {}
 
+    @cached_property
+    def _team_entities(self) -> dict[int, _TeamEntityIndex]:
+        return {}
+
     @overload
     def at(
         self,
@@ -1309,6 +1314,7 @@ class ParsedMatch:
         *,
         tick: int | None = None,
         perspective: Literal["spectator"] = "spectator",
+        include_entities: Literal[False] = False,
     ) -> GameState: ...
 
     @overload
@@ -1318,6 +1324,7 @@ class ParsedMatch:
         *,
         tick: int | None = None,
         perspective: Literal["radiant", "dire"],
+        include_entities: bool = False,
     ) -> TeamGameState: ...
 
     def at(
@@ -1326,6 +1333,7 @@ class ParsedMatch:
         *,
         tick: int | None = None,
         perspective: Literal["spectator", "radiant", "dire"] = "spectator",
+        include_entities: bool = False,
     ) -> GameState | TeamGameState:
         """Reconstruct causal world state at a timestamp, game time, or replay tick.
 
@@ -1366,13 +1374,18 @@ class ParsedMatch:
             tick: Explicit replay tick (``>= 0``). Mutually exclusive with
                 ``timestamp``.
             perspective: "spectator" (default), "radiant" or "dire".
+            include_entities: For team perspectives, include currently visible
+                supported NPCs from the entity visibility stream. This builds
+                a separate index on first use, independent of movement and
+                spectator world layers.
 
         Returns:
             An immutable spectator GameState or a TeamGameState restricted
-            to that team's hero visibility and observations through the tick.
+            to that team's observations through the tick.
 
         Raises:
             RuntimeError: When state or the required heroes layer is disabled.
+            TypeError: When include_entities is not a bool.
             ValueError: When arguments are invalid or the clock cannot resolve
                 the requested game time.
         """
@@ -1380,7 +1393,11 @@ class ParsedMatch:
 
         if type(perspective) is not str or perspective not in ("spectator", "radiant", "dire"):
             raise ValueError("perspective must be 'spectator', 'radiant' or 'dire'")
+        if type(include_entities) is not bool:
+            raise TypeError("include_entities must be a bool")
         if perspective == "spectator":
+            if include_entities:
+                raise ValueError("include_entities requires a team perspective")
             return query_state_index(self._state_index, timestamp, tick=tick)
 
         from gem.analysis.visibility_index import HeroVisibilityIndex
@@ -1392,7 +1409,16 @@ class ParsedMatch:
         if index is None:
             index = HeroVisibilityIndex(self, observing_team=team)
             self._team_visibility[team] = index
-        return _team_view(index, resolved)
+        entities = None
+        if include_entities:
+            from gem.results.team_entities import _TeamEntityIndex
+
+            npc_index = self._team_entities.get(team)
+            if npc_index is None:
+                npc_index = _TeamEntityIndex(self, team)
+                self._team_entities[team] = npc_index
+            entities = npc_index.at(resolved)
+        return _team_view(index, resolved, entities)
 
     @property
     def duration_seconds(self) -> float:
