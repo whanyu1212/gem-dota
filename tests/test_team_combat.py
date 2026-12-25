@@ -161,6 +161,8 @@ def test_private_payload_other_team_flags_and_future_cannot_change_the_view() ->
         ("attacker_name", "Axe"),
         ("attacker_name", "npc_dota_hero_lina"),
         ("inflictor_name", "blink"),
+        ("inflictor_name", None),
+        ("inflictor_name", "fake_blink"),
         ("inflictor_name", "item_private"),
     ],
 )
