@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `include_combat=True` to Radiant and Dire queries for anonymous combat
+  counts at a tick and historical enemy item uses matched by visible hero
+  name (HY-637). Item observations persist in fog and do not establish
+  current inventory.
+
 - Request visible non-hero entities with
   `match.at(tick=..., perspective="radiant", include_entities=True)` (HY-637).
   Each anonymous observation reports a category, affiliation and the tick
