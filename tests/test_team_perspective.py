@@ -65,11 +65,12 @@ def test_team_view_exposes_only_frozen_observation_data() -> None:
     view = tick.match.at(tick=tick, perspective="radiant")
     assert isinstance(view, gem.TeamGameState)
     assert type(view.tick) is int and view.tick == 14
+    assert view.visible_entities is None
     hero = view.player(9)
     assert isinstance(hero, gem.TeamHeroState)
     assert isinstance(hero.last_seen, gem.HeroSighting)
     for value, allowed in [
-        (view, {"tick", "perspective", "heroes"}),
+        (view, {"tick", "perspective", "heroes", "visible_entities"}),
         (hero, {"player_id", "visibility", "current", "last_seen"}),
         (
             hero.last_seen,

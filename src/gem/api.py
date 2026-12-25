@@ -231,6 +231,7 @@ from gem.results.state import (
     WardState,
 )
 from gem.results.state_export import STATE_SCHEMA_VERSION, iter_state_batches, write_state_parquet
+from gem.results.team_entities import TeamEntityState
 from gem.state.game_clock import GameClock, GamePause, parse_timestamp
 
 try:
@@ -480,6 +481,7 @@ __all__ = [
     "DEFAULT_STATE_LAYERS",
     "VALID_STATE_LAYERS",
     "GameState",
+    "TeamEntityState",
     "TeamGameState",
     "TeamHeroState",
     "UnitState",

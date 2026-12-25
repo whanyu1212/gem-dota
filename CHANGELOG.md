@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Request visible non-hero entities with
+  `match.at(tick=..., perspective="radiant", include_entities=True)` (HY-637).
+  Each anonymous observation reports a category, affiliation and the tick
+  when the current period of visibility began. The default stays hero-only.
+
 - Query Radiant or Dire hero observations with
   `match.at(tick=..., perspective="radiant")` or `perspective="dire"` (HY-637).
   The immutable team view separates visible samples from hidden heroes'
