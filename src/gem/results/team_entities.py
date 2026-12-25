@@ -62,7 +62,7 @@ class TeamEntityState:
 
 
 def _observation(
-    event: EntityVisibilityEvent, observing_team: int, previous: TeamEntityState | None
+    event: EntityVisibilityEvent, tick: int, observing_team: int, previous: TeamEntityState | None
 ) -> TeamEntityState | None:
     state = event.radiant_state if observing_team == 2 else event.dire_state
     if not event.active or state is not VisibilityState.VISIBLE:
@@ -75,12 +75,12 @@ def _observation(
         if previous.team == team:
             return previous
         return TeamEntityState(kind, team, previous.visible_since_tick)
-    return TeamEntityState(kind, team, event.tick)
+    return TeamEntityState(kind, team, tick)
 
 
 def _packet_events(
     events: list[EntityVisibilityEvent], end: int
-) -> Iterator[EntityVisibilityEvent]:
+) -> Iterator[tuple[int, EntityVisibilityEvent]]:
     def event_tick(event: EntityVisibilityEvent) -> int:
         if type(event.tick) is not int or event.tick < 0:
             raise ValueError("event.tick must be a nonnegative integer")
@@ -91,7 +91,10 @@ def _packet_events(
             break
         # Collapse same-tick changes before deciding whether an interval ended.
         final = {(e.entity_index, e.entity_serial): e for e in group}
-        yield from final.values()
+        # Use one tick object for the whole packet. Otherwise, equal integers
+        # from the native bridge could distinguish simultaneous observations.
+        for event in final.values():
+            yield tick, event
 
 
 # Keep one small map per block of visible changes instead of a copy per tick.
@@ -111,14 +114,14 @@ class _TeamEntityIndex:
         visible: dict[int, TeamEntityState] = {}
         serials: dict[int, int] = {}
 
-        for event in _packet_events(match.entity_visibility_events, self._end):
+        for tick, event in _packet_events(match.entity_visibility_events, self._end):
             slot, serial = event.entity_index, event.entity_serial
             # A terminal for the outgoing serial can sort after its replacement.
             same = serials.get(slot) == serial
             if not same and not event.active:
                 continue
             before = visible.get(slot)
-            after = _observation(event, observing_team, before if same else None)
+            after = _observation(event, tick, observing_team, before if same else None)
             if before is after:
                 continue
             if after is None:
@@ -128,7 +131,7 @@ class _TeamEntityIndex:
                 visible[slot] = after
                 serials[slot] = serial
             self._edits.append((slot, after))
-            self._ticks.append(event.tick)
+            self._ticks.append(tick)
             if len(self._edits) % _BLOCK == 0:
                 self._blocks.append(visible.copy())
 
@@ -144,6 +147,7 @@ class _TeamEntityIndex:
             else:
                 visible[slot] = row
         # Neither handle allocation nor insertion order may affect the result.
-        return tuple(
-            sorted(visible.values(), key=lambda r: (r.kind, r.team or 0, r.visible_since_tick))
-        )
+        rows = sorted(visible.values(), key=lambda r: (r.kind, r.team or 0, r.visible_since_tick))
+        # A cached object would let callers track which of two equal rows
+        # survived using Python identity, even without an explicit handle.
+        return tuple(TeamEntityState(r.kind, r.team, r.visible_since_tick) for r in rows)

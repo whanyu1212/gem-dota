@@ -140,6 +140,21 @@ def test_public_order_and_multiplicity_do_not_depend_on_handles() -> None:
     assert _rows(_match(*remapped), 4) == expected
 
 
+def test_identical_observations_cannot_be_tracked_by_object_identity() -> None:
+    # Real event ticks above the small-int cache may be independently allocated.
+    match = _match(
+        replace(_WARD, tick=int("1000")),
+        replace(_WARD, tick=int("1000"), entity_index=43),
+        replace(_WARD, tick=1001, radiant_state=HIDDEN),
+    )
+    match.game_end_tick = 1001
+    a, b = _rows(match, 1000)
+    (remaining,) = _rows(match, 1001)
+    assert a == b == remaining
+    assert remaining is not a and remaining is not b
+    assert a.visible_since_tick is b.visible_since_tick
+
+
 def test_packet_final_state_and_serial_reuse() -> None:
     new = replace(_WARD, tick=3, entity_serial=1)
     match = _match(
