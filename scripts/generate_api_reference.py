@@ -97,6 +97,8 @@ TARGETS_BY_PAGE: dict[str, list[str]] = {
         "gem.results.models",
         "gem.results.state.StateConfig",
         "gem.results.state.GameState",
+        "gem.results.perspective.TeamGameState",
+        "gem.results.perspective.TeamHeroState",
         "gem.results.state.UnitState",
         "gem.results.state.CreepState",
         "gem.results.projectiles.ProjectileState",
@@ -413,7 +415,10 @@ def _public_methods(
     for cur_cls, cur_ctx in _iter_class_hierarchy(cls, context):
         for node in cur_cls.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                if _is_property(node):
+                # The implementation carries the full signature and docstring.
+                if _is_property(node) or any(
+                    isinstance(d, ast.Name) and d.id == "overload" for d in node.decorator_list
+                ):
                     continue
                 if node.name == "__init__" and ast.get_docstring(node, clean=True) is None:
                     continue

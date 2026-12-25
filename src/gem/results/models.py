@@ -10,9 +10,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Any
+from functools import cached_property
+from typing import TYPE_CHECKING, Any, Literal, overload
 
 if TYPE_CHECKING:
+    from gem.analysis.visibility_index import HeroVisibilityIndex
+    from gem.results.perspective import TeamGameState
     from gem.results.state import GameState
 
 from gem.combat.log import CombatLogEntry, CombatLogSource
@@ -1294,15 +1297,44 @@ class ParsedMatch:
 
         return state_index_layers(self._state_index)
 
+    @cached_property
+    def _team_visibility(self) -> dict[int, HeroVisibilityIndex]:
+        # Keep lazy query caches out of dataclass equality and serialization.
+        return {}
+
+    @overload
     def at(
         self,
         timestamp: str | int | float | None = None,
         *,
         tick: int | None = None,
-    ) -> GameState:
+        perspective: Literal["spectator"] = "spectator",
+    ) -> GameState: ...
+
+    @overload
+    def at(
+        self,
+        timestamp: str | int | float | None = None,
+        *,
+        tick: int | None = None,
+        perspective: Literal["radiant", "dire"],
+    ) -> TeamGameState: ...
+
+    def at(
+        self,
+        timestamp: str | int | float | None = None,
+        *,
+        tick: int | None = None,
+        perspective: Literal["spectator", "radiant", "dire"] = "spectator",
+    ) -> GameState | TeamGameState:
         """Reconstruct causal world state at a timestamp, game time, or replay tick.
 
         Requires parsing with ``state=True`` or ``state=StateConfig(...)``.
+        Team perspectives require the heroes layer and cache the selected
+        team's visibility on first use. Treat the parsed replay as read-only.
+        Enable hero movement for positions. The following layer options apply
+        to the default spectator view.
+
         Set ``StateConfig(movement_hz=15)`` to access ``movement`` on existing hero
         and courier rows. It has its own sample tick and remains None before a
         valid living observation or while dead, inactive or unbound.
@@ -1333,19 +1365,34 @@ class ParsedMatch:
                 Mutually exclusive with ``tick``.
             tick: Explicit replay tick (``>= 0``). Mutually exclusive with
                 ``timestamp``.
+            perspective: "spectator" (default), "radiant" or "dire".
 
         Returns:
-            An immutable :class:`~gem.GameState` snapshot containing only
-            observations recorded at or before the resolved tick.
+            An immutable spectator GameState or a TeamGameState restricted
+            to that team's hero visibility and observations through the tick.
 
         Raises:
-            RuntimeError: When this match was parsed without ``state`` enabled.
+            RuntimeError: When state or the required heroes layer is disabled.
             ValueError: When arguments are invalid or the clock cannot resolve
                 the requested game time.
         """
-        from gem.results.state import query_state_index
+        from gem.results.state import _resolve_team_tick, query_state_index
 
-        return query_state_index(self._state_index, timestamp, tick=tick)
+        if type(perspective) is not str or perspective not in ("spectator", "radiant", "dire"):
+            raise ValueError("perspective must be 'spectator', 'radiant' or 'dire'")
+        if perspective == "spectator":
+            return query_state_index(self._state_index, timestamp, tick=tick)
+
+        from gem.analysis.visibility_index import HeroVisibilityIndex
+        from gem.results.perspective import _team_view
+
+        resolved = _resolve_team_tick(self._state_index, timestamp, tick)
+        team = 2 if perspective == "radiant" else 3
+        index = self._team_visibility.get(team)
+        if index is None:
+            index = HeroVisibilityIndex(self, observing_team=team)
+            self._team_visibility[team] = index
+        return _team_view(index, resolved)
 
     @property
     def duration_seconds(self) -> float:

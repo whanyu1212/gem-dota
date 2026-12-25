@@ -453,6 +453,18 @@ impl NativeStateIndex {
             .hero_observation(player, identity, visible_from, through)
     }
 
+    fn resolve_seconds(&self, game_time_s: f64) -> PyResult<u32> {
+        self.inner
+            .resolve_seconds(game_time_s)
+            .map_err(query_error_to_py)
+    }
+
+    fn resolve_timestamp(&self, timestamp: &str) -> PyResult<u32> {
+        self.inner
+            .resolve_timestamp(timestamp)
+            .map_err(query_error_to_py)
+    }
+
     fn at_tick<'py>(
         &self,
         py: Python<'py>,

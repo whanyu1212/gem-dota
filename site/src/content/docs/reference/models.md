@@ -17,6 +17,56 @@ See also: [Full Match Data](../guides/04_match_data.md), [Time Series and DataFr
 | `HeroVisibilityEvent` / `EntityVisibilityEvent` | Authoritative per-team visibility transitions for player heroes and networked NPC entities |
 | `VisionModifierEvent` / `VisionModifierPairingIssue` | *(Experimental)* Evidence-preserving reveal modifier lifecycles and pairing diagnostics |
 
+## Team perspective
+
+What could Radiant see one tick before the gank? Pass `perspective="radiant"`
+or `"dire"` to `match.at()` for an immutable `TeamGameState`. The same query
+accepts a clock string such as `"32:15"`, game seconds or a replay tick.
+
+```python
+import gem
+from gem import StateConfig
+
+config = StateConfig.from_layers(
+    "heroes", movement_hz=30
+)
+match = gem.parse(
+    "9097870389.dem", state=config
+)
+view = match.at(
+    tick=62691,
+    perspective="radiant",
+)
+hero = view.player(6)
+if hero and hero.last_seen:
+    sample = hero.last_seen
+    print(sample.position)
+    print(sample.age_seconds)
+```
+
+At tick 62691, slot 6 is hidden. Radiant last saw that hero at tick 62362,
+about 10.97 game seconds earlier. The position belongs to that earlier tick.
+At 62692 the hero becomes visible again. This records what the team could
+see. It cannot tell you whether anyone noticed.
+
+- `heroes` always has ten slots. `player(0)` through `player(4)` are Radiant
+  and slots 5–9 are Dire. `allies` and `enemies` use the same observation rules.
+- `visible_enemies` includes every visible enemy. A hero's `current` sample
+  can be old or absent. Each reveal requires a fresh eligible observation.
+- `last_seen_enemies` contains only hidden enemies with a `last_seen` sample.
+  Its position stays fixed while hidden. `age_seconds` measures time since
+  observation and `hidden_seconds` measures time since vision was lost.
+  Both exclude pauses. Tick counts include them.
+- Unknown visibility clears both samples, including past the recording.
+  With `state=True` alone you get visibility without positions. Enable the
+  heroes layer and movement for positions. Treat parsed data as read-only
+  because each team's visibility index is cached on first use.
+
+The team view omits hero names, entity handles, health, inventory, the
+other team's vision, non-hero layers and estimates. Omitting `perspective`
+or passing `"spectator"` returns the full `GameState`. Keep the parsed
+match and its exports separate from data you share with a team.
+
 ## Hero and courier movement
 
 Pass `movement_hz` to sample living heroes and couriers at packet end.
@@ -539,7 +589,7 @@ class VisibilityState(str, Enum)
 
 A team's authoritative visibility state for one hero entity.
 
-Source: [src/gem/results/models.py:38](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L38)
+Source: [src/gem/results/models.py:41](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L41)
 
 ### `HeroVisibilityEvent`
 
@@ -549,7 +599,7 @@ class HeroVisibilityEvent
 
 A visibility-state transition for one canonical player hero identity.
 
-Source: [src/gem/results/models.py:55](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L55)
+Source: [src/gem/results/models.py:58](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L58)
 
 #### Dataclass fields
 
@@ -571,7 +621,7 @@ class EntityVisibilityEvent
 
 Packet-boundary visibility evidence for one networked Dota NPC entity.
 
-Source: [src/gem/results/models.py:78](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L78)
+Source: [src/gem/results/models.py:81](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L81)
 
 #### Dataclass fields
 
@@ -595,7 +645,7 @@ class VisionModifierSemantic(str, Enum)
 
 How a tracked modifier contributes vision evidence.
 
-Source: [src/gem/results/models.py:109](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L109)
+Source: [src/gem/results/models.py:112](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L112)
 
 ### `VisionModifierLifecycleStatus`
 
@@ -605,7 +655,7 @@ class VisionModifierLifecycleStatus(str, Enum)
 
 Best-supported lifecycle state for a modifier application.
 
-Source: [src/gem/results/models.py:120](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L120)
+Source: [src/gem/results/models.py:123](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L123)
 
 ### `VisionModifierCloseEvidence`
 
@@ -615,7 +665,7 @@ class VisionModifierCloseEvidence(str, Enum)
 
 Evidence supporting the lifecycle close classification.
 
-Source: [src/gem/results/models.py:131](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L131)
+Source: [src/gem/results/models.py:134](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L134)
 
 ### `VisionModifierPairingStatus`
 
@@ -625,7 +675,7 @@ class VisionModifierPairingStatus(str, Enum)
 
 Confidence with which a removal was paired to an application.
 
-Source: [src/gem/results/models.py:142](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L142)
+Source: [src/gem/results/models.py:145](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L145)
 
 ### `VisionModifierTeamSource`
 
@@ -635,7 +685,7 @@ class VisionModifierTeamSource(str, Enum)
 
 Evidence source used to attribute a modifier participant's team.
 
-Source: [src/gem/results/models.py:153](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L153)
+Source: [src/gem/results/models.py:156](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L156)
 
 ### `VisionModifierEvent`
 
@@ -645,7 +695,7 @@ class VisionModifierEvent
 
 One tracked vision-relevant modifier application and its evidence.
 
-Source: [src/gem/results/models.py:164](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L164)
+Source: [src/gem/results/models.py:167](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L167)
 
 #### Dataclass fields
 
@@ -703,7 +753,7 @@ class VisionModifierPairingIssue
 
 Removal evidence that could not be paired to one application safely.
 
-Source: [src/gem/results/models.py:264](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L264)
+Source: [src/gem/results/models.py:267](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L267)
 
 #### Dataclass fields
 
@@ -737,7 +787,7 @@ class SmokeParticipant
 
 One hero's observed Smoke of Deceit modifier lifecycle.
 
-Source: [src/gem/results/models.py:308](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L308)
+Source: [src/gem/results/models.py:311](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L311)
 
 #### Dataclass fields
 
@@ -764,7 +814,7 @@ class SmokeEvent
 
 One Smoke of Deceit activation.
 
-Source: [src/gem/results/models.py:347](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L347)
+Source: [src/gem/results/models.py:350](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L350)
 
 #### Dataclass fields
 
@@ -789,7 +839,7 @@ class BuybackEvent
 
 One buyback and its gold cost.
 
-Source: [src/gem/results/models.py:382](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L382)
+Source: [src/gem/results/models.py:385](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L385)
 
 #### Dataclass fields
 
@@ -811,7 +861,7 @@ class AssistLogEntry
 
 One scoreboard-credited assist paired with its same-tick hero death.
 
-Source: [src/gem/results/models.py:427](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L427)
+Source: [src/gem/results/models.py:430](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L430)
 
 #### Dataclass fields
 
@@ -830,7 +880,7 @@ class GoldLedgerSnapshot
 
 One reading of a player's gold ledger from the team data entity.
 
-Source: [src/gem/results/models.py:455](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L455)
+Source: [src/gem/results/models.py:458](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L458)
 
 #### Dataclass fields
 
@@ -870,7 +920,7 @@ class GoldLedger
 
 A player's gold ledger at game end and at every game minute.
 
-Source: [src/gem/results/models.py:537](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L537)
+Source: [src/gem/results/models.py:540](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L540)
 
 #### Dataclass fields
 
@@ -887,7 +937,7 @@ class ChatEntry
 
 A single chat message from the match.
 
-Source: [src/gem/results/models.py:553](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L553)
+Source: [src/gem/results/models.py:556](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L556)
 
 #### Dataclass fields
 
@@ -906,7 +956,7 @@ class NeutralItemFoundEvent
 
 A neutral item found event emitted by DOTA_UM_FoundNeutralItem.
 
-Source: [src/gem/results/models.py:572](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L572)
+Source: [src/gem/results/models.py:575](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L575)
 
 #### Dataclass fields
 
@@ -931,7 +981,7 @@ class ParsedPlayer
 
 Aggregated statistics for one player over a full match.
 
-Source: [src/gem/results/models.py:606](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L606)
+Source: [src/gem/results/models.py:609](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L609)
 
 #### Dataclass fields
 
@@ -1076,7 +1126,7 @@ class ParsedMatch
 
 Top-level parsed output for a single Dota 2 replay.
 
-Source: [src/gem/results/models.py:1095](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1095)
+Source: [src/gem/results/models.py:1098](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1098)
 
 #### Dataclass fields
 
@@ -1145,7 +1195,7 @@ Signature: `def ParsedMatch.state_layers(self) -> frozenset[str]`
 
 World-state layers indexed for :meth:`at`, or an empty set when disabled.
 
-Source: [src/gem/results/models.py:1291](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1291)
+Source: [src/gem/results/models.py:1294](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1294)
 
 ##### `duration_seconds`
 
@@ -1153,7 +1203,7 @@ Signature: `def ParsedMatch.duration_seconds(self) -> float`
 
 Game duration in seconds, derived from ``game_start_tick`` and ``game_end_tick``.
 
-Source: [src/gem/results/models.py:1351](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1351)
+Source: [src/gem/results/models.py:1398](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1398)
 
 ##### `duration_minutes`
 
@@ -1161,17 +1211,17 @@ Signature: `def ParsedMatch.duration_minutes(self) -> float`
 
 Game duration in minutes, derived from ``game_start_tick`` and ``game_end_tick``.
 
-Source: [src/gem/results/models.py:1357](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1357)
+Source: [src/gem/results/models.py:1404](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1404)
 
 #### Methods
 
 ##### `at`
 
-Signature: `def ParsedMatch.at(self, timestamp: str | int | float | None = None, *, tick: int | None = None) -> GameState`
+Signature: `def ParsedMatch.at(self, timestamp: str | int | float | None = None, *, tick: int | None = None, perspective: Literal['spectator', 'radiant', 'dire'] = 'spectator') -> GameState | TeamGameState`
 
 Reconstruct causal world state at a timestamp, game time, or replay tick.
 
-Source: [src/gem/results/models.py:1297](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1297)
+Source: [src/gem/results/models.py:1323](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/models.py#L1323)
 
 ## `gem.results.state.StateConfig`
 
@@ -1274,6 +1324,99 @@ Signature: `def GameState.player(self, player_id: int) -> HeroState | None`
 Look up a hero snapshot by player slot (``0``-``9``).
 
 Source: [src/gem/results/state.py:798](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/state.py#L798)
+
+## `gem.results.perspective.TeamGameState`
+
+### `TeamGameState`
+
+```python
+class TeamGameState
+```
+
+What one team could observe of canonical heroes at a replay tick.
+
+Source: [src/gem/results/perspective.py:37](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/perspective.py#L37)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `tick` | `int` | `-` |
+| `perspective` | `Literal['radiant', 'dire']` | `-` |
+| `heroes` | `tuple[TeamHeroState, ...]` | `-` |
+
+#### Properties
+
+##### `observing_team`
+
+Signature: `def TeamGameState.observing_team(self) -> int`
+
+Return the replay team number, 2 for Radiant or 3 for Dire.
+
+Source: [src/gem/results/perspective.py:52](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/perspective.py#L52)
+
+##### `allies`
+
+Signature: `def TeamGameState.allies(self) -> tuple[TeamHeroState, ...]`
+
+Return the five allied slots under the same visibility rules.
+
+Source: [src/gem/results/perspective.py:63](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/perspective.py#L63)
+
+##### `enemies`
+
+Signature: `def TeamGameState.enemies(self) -> tuple[TeamHeroState, ...]`
+
+Return the five opposing slots regardless of visibility.
+
+Source: [src/gem/results/perspective.py:68](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/perspective.py#L68)
+
+##### `visible_enemies`
+
+Signature: `def TeamGameState.visible_enemies(self) -> tuple[TeamHeroState, ...]`
+
+Return visible enemies, including those without position samples.
+
+Source: [src/gem/results/perspective.py:73](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/perspective.py#L73)
+
+##### `last_seen_enemies`
+
+Signature: `def TeamGameState.last_seen_enemies(self) -> tuple[TeamHeroState, ...]`
+
+Return hidden enemies with a remembered position.
+
+Source: [src/gem/results/perspective.py:78](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/perspective.py#L78)
+
+#### Methods
+
+##### `player`
+
+Signature: `def TeamGameState.player(self, player_id: int) -> TeamHeroState | None`
+
+Look up an integer player slot from 0 through 9, or None for an invalid slot.
+
+Source: [src/gem/results/perspective.py:56](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/perspective.py#L56)
+
+## `gem.results.perspective.TeamHeroState`
+
+### `TeamHeroState`
+
+```python
+class TeamHeroState
+```
+
+One fixed player slot as observed by a single team.
+
+Source: [src/gem/results/perspective.py:17](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/results/perspective.py#L17)
+
+#### Dataclass fields
+
+| Name | Type | Default |
+|---|---|---|
+| `player_id` | `int` | `-` |
+| `visibility` | `VisibilityState` | `-` |
+| `current` | `HeroSighting \| None` | `-` |
+| `last_seen` | `HeroSighting \| None` | `-` |
 
 ## `gem.results.state.UnitState`
 
