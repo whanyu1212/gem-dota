@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from gem.analysis.visibility_index import HeroVisibilityIndex
     from gem.results.perspective import TeamGameState
     from gem.results.state import GameState
+    from gem.results.team_combat import _TeamCombatIndex
     from gem.results.team_entities import _TeamEntityIndex
 
 from gem.combat.log import CombatLogEntry, CombatLogSource
@@ -1307,6 +1308,10 @@ class ParsedMatch:
     def _team_entities(self) -> dict[int, _TeamEntityIndex]:
         return {}
 
+    @cached_property
+    def _team_combat(self) -> dict[int, _TeamCombatIndex]:
+        return {}
+
     @overload
     def at(
         self,
@@ -1315,6 +1320,7 @@ class ParsedMatch:
         tick: int | None = None,
         perspective: Literal["spectator"] = "spectator",
         include_entities: Literal[False] = False,
+        include_combat: Literal[False] = False,
     ) -> GameState: ...
 
     @overload
@@ -1325,6 +1331,7 @@ class ParsedMatch:
         tick: int | None = None,
         perspective: Literal["radiant", "dire"],
         include_entities: bool = False,
+        include_combat: bool = False,
     ) -> TeamGameState: ...
 
     def at(
@@ -1334,6 +1341,7 @@ class ParsedMatch:
         tick: int | None = None,
         perspective: Literal["spectator", "radiant", "dire"] = "spectator",
         include_entities: bool = False,
+        include_combat: bool = False,
     ) -> GameState | TeamGameState:
         """Reconstruct causal world state at a timestamp, game time, or replay tick.
 
@@ -1378,6 +1386,9 @@ class ParsedMatch:
                 supported NPCs from the entity visibility stream. This builds
                 a separate index on first use, independent of movement and
                 spectator world layers.
+            include_combat: For team perspectives, include exact-tick combat
+                counts and historical enemy item-use observations. Builds a
+                separate index for this side on first request.
 
         Returns:
             An immutable spectator GameState or a TeamGameState restricted
@@ -1385,7 +1396,7 @@ class ParsedMatch:
 
         Raises:
             RuntimeError: When state or the required heroes layer is disabled.
-            TypeError: When include_entities is not a bool.
+            TypeError: When a team option is not a bool.
             ValueError: When arguments are invalid or the clock cannot resolve
                 the requested game time.
         """
@@ -1395,30 +1406,25 @@ class ParsedMatch:
             raise ValueError("perspective must be 'spectator', 'radiant' or 'dire'")
         if type(include_entities) is not bool:
             raise TypeError("include_entities must be a bool")
+        if type(include_combat) is not bool:
+            raise TypeError("include_combat must be a bool")
         if perspective == "spectator":
+            if include_combat:
+                raise ValueError("include_combat requires a team perspective")
             if include_entities:
                 raise ValueError("include_entities requires a team perspective")
             return query_state_index(self._state_index, timestamp, tick=tick)
 
-        from gem.analysis.visibility_index import HeroVisibilityIndex
         from gem.results.perspective import _team_view
 
         resolved = _resolve_team_tick(self._state_index, timestamp, tick)
-        team = 2 if perspective == "radiant" else 3
-        index = self._team_visibility.get(team)
-        if index is None:
-            index = HeroVisibilityIndex(self, observing_team=team)
-            self._team_visibility[team] = index
-        entities = None
-        if include_entities:
-            from gem.results.team_entities import _TeamEntityIndex
-
-            npc_index = self._team_entities.get(team)
-            if npc_index is None:
-                npc_index = _TeamEntityIndex(self, team)
-                self._team_entities[team] = npc_index
-            entities = npc_index.at(resolved)
-        return _team_view(index, resolved, entities)
+        return _team_view(
+            self,
+            perspective,
+            resolved,
+            include_entities=include_entities,
+            include_combat=include_combat,
+        )
 
     @property
     def duration_seconds(self) -> float:

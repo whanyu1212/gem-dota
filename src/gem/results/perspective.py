@@ -1,4 +1,4 @@
-"""Team observations of canonical heroes and visible NPCs, independent of spectator snapshots.
+"""Team observations of heroes, NPCs and combat, independent of spectator snapshots.
 
 Slot numbering follows OpenDota Parse.java. HeroVisibilityIndex handles entity
 generations and restricts each sample to the observing team's visible interval.
@@ -10,8 +10,9 @@ from dataclasses import dataclass
 from typing import Literal
 
 from gem.analysis.visibility_index import HeroSighting, HeroVisibilityIndex
-from gem.results.models import VisibilityState
-from gem.results.team_entities import TeamEntityState
+from gem.results.models import ParsedMatch, VisibilityState
+from gem.results.team_combat import EnemyItemKnowledge, TeamCombatEvent, _TeamCombatIndex
+from gem.results.team_entities import TeamEntityState, _TeamEntityIndex
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,12 +47,18 @@ class TeamGameState:
         visible_entities: Anonymous visible non-hero observations when requested,
             otherwise None. An empty tuple means no supported observations.
             Identical rows can represent distinct entities.
+        combat_events: Visible combat counts at this exact tick, or None
+            when combat is disabled. Event visibility does not reveal actors.
+        known_enemy_items: Historical evidence from visible item uses through
+            this tick, or None when combat is disabled.
     """
 
     tick: int
     perspective: Literal["radiant", "dire"]
     heroes: tuple[TeamHeroState, ...]
     visible_entities: tuple[TeamEntityState, ...] | None = None
+    combat_events: tuple[TeamCombatEvent, ...] | None = None
+    known_enemy_items: tuple[EnemyItemKnowledge, ...] | None = None
 
     @property
     def observing_team(self) -> int:
@@ -85,9 +92,7 @@ class TeamGameState:
         return tuple(h for h in self.enemies if h.last_seen is not None)
 
 
-def _team_view(
-    index: HeroVisibilityIndex, tick: int, visible_entities: tuple[TeamEntityState, ...] | None
-) -> TeamGameState:
+def _hero_rows(index: HeroVisibilityIndex, tick: int) -> tuple[TeamHeroState, ...]:
     # Construct only these values. Never retain a match, index or spectator row.
     heroes = []
     for slot in range(10):
@@ -101,6 +106,44 @@ def _team_view(
                 last_seen=sighting if visibility is VisibilityState.HIDDEN else None,
             )
         )
+    return tuple(heroes)
+
+
+def _team_view(
+    match: ParsedMatch,
+    perspective: Literal["radiant", "dire"],
+    tick: int,
+    *,
+    include_entities: bool,
+    include_combat: bool,
+) -> TeamGameState:
+    team = 2 if perspective == "radiant" else 3
+    index = match._team_visibility.get(team)
+    if index is None:
+        index = HeroVisibilityIndex(match, observing_team=team)
+        match._team_visibility[team] = index
+
+    entities = None
+    if include_entities:
+        npc_index = match._team_entities.get(team)
+        if npc_index is None:
+            npc_index = _TeamEntityIndex(match, team)
+            match._team_entities[team] = npc_index
+        entities = npc_index.at(tick)
+
+    events = items = None
+    if include_combat:
+        combat_index = match._team_combat.get(team)
+        if combat_index is None:
+            combat_index = _TeamCombatIndex(match, team)
+            match._team_combat[team] = combat_index
+        events, items = combat_index.at(tick)
+
     return TeamGameState(
-        tick, "radiant" if index.observing_team == 2 else "dire", tuple(heroes), visible_entities
+        tick=tick,
+        perspective=perspective,
+        heroes=_hero_rows(index, tick),
+        visible_entities=entities,
+        combat_events=events,
+        known_enemy_items=items,
     )
