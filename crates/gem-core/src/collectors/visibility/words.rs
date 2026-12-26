@@ -115,6 +115,24 @@ impl TeamWords {
     }
 
     #[inline]
+    pub fn live_visible(
+        &self,
+        manager: &crate::state::entities::EntityManager,
+        side: usize,
+        index: u32,
+    ) -> bool {
+        self.teams[side].is_some_and(|(slot, serial)| {
+            manager
+                .find(slot)
+                .is_some_and(|team| team.active && team.serial == serial)
+        }) && self.values[side]
+            .get((index >> 6) as usize)
+            .copied()
+            .flatten()
+            .is_some_and(|word| word & (1 << (index & 63)) != 0)
+    }
+
+    #[inline]
     pub fn sampled(&self, word: u32) -> bool {
         self.sampled.get(word as usize).is_some_and(Option::is_some)
     }

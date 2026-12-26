@@ -366,6 +366,13 @@ fn world_state_to_py<'py>(
 }
 
 /// Rust-owned point-in-time world-state index backing `ParsedMatch.at()`.
+type VitalsRow = (
+    Option<(u32, i64)>,
+    Option<(u32, i64)>,
+    Option<(u32, f64)>,
+    Option<(u32, f64)>,
+);
+
 #[pyclass(frozen, name = "StateIndex")]
 pub(crate) struct NativeStateIndex {
     inner: StateIndex,
@@ -393,6 +400,16 @@ impl NativeStateIndex {
     #[getter]
     fn layers(&self) -> Vec<&'static str> {
         self.inner.layers().names()
+    }
+
+    #[getter]
+    fn capture_vitals(&self) -> bool {
+        self.inner.config().capture_vitals()
+    }
+
+    fn enemy_vitals(&self, team: u8, player: usize, tick: u32) -> Option<VitalsRow> {
+        let v = self.inner.enemy_vitals(team, player, tick)?;
+        Some((v.hp, v.max_hp, v.mana, v.max_mana))
     }
 
     #[getter]

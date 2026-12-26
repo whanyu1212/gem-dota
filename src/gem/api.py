@@ -190,7 +190,7 @@ from gem.results.models import (
     VisionModifierSemantic,
     VisionModifierTeamSource,
 )
-from gem.results.perspective import TeamGameState, TeamHeroState
+from gem.results.perspective import HeroVitals, TeamGameState, TeamHeroState
 from gem.results.projectiles import (
     LinearFlight,
     LinearLaunch,
@@ -487,6 +487,7 @@ __all__ = [
     "TeamEntityState",
     "TeamGameState",
     "TeamHeroState",
+    "HeroVitals",
     "UnitState",
     "CreepState",
     "ProjectileState",

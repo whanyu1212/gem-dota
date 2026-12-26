@@ -20,6 +20,9 @@ mod runes;
 mod test_entities;
 mod units;
 mod visibility;
+mod vitals;
+pub use vitals::HeroVitals;
+pub(crate) use vitals::VitalsHistory;
 mod wards;
 
 use crate::replay::{ChatEvent, EntityReplayState, Replay, ReplayObserver};
@@ -104,6 +107,7 @@ pub struct CollectedRecords {
 
 /// Lean collector output for `parse_match`, omitting fields assembly recomputes or ignores.
 pub struct MatchCollectorRecords {
+    pub(crate) vitals: Option<Box<VitalsHistory>>,
     pub draft: Vec<DraftEvent>,
     pub courier: Vec<CourierSnapshot>,
     pub glyph_history: Option<GlyphHistory>,
@@ -155,6 +159,7 @@ pub struct EntityCollectors {
     courier: CourierCollector,
     modifier_batch: Option<Box<modifiers::ModifierBatch>>,
     movement: Option<Box<MovementTracker>>,
+    vitals: Option<Box<vitals::Tracker>>,
     projectiles: Option<Box<projectiles::Tracker>>,
     unit_tracker: Option<Box<UnitTracker>>,
     building_tracker: Option<Box<BuildingTracker>>,
@@ -179,6 +184,7 @@ impl EntityCollectors {
             courier: CourierCollector::new(courier_interval),
             modifier_batch: None,
             movement: None,
+            vitals: None,
             projectiles: None,
             unit_tracker: None,
             building_tracker: None,
@@ -229,6 +235,7 @@ impl EntityCollectors {
                 config.estimate_tracking(),
             )));
         }
+        self.vitals = config.capture_vitals().then(Box::default);
         self.movement = config
             .movement_hz()
             .map(|hz| Box::new(MovementTracker::new(hz, config.layers)));
@@ -337,6 +344,7 @@ impl EntityCollectors {
             .map(|t| (t.histories, t.glyphs.history))
             .unzip();
         MatchCollectorRecords {
+            vitals: self.vitals.map(|tracker| tracker.finish(replay.tick)),
             draft: self.draft.finish(),
             courier: self.courier.finish(),
             glyph_history,
@@ -529,6 +537,9 @@ impl ReplayObserver for EntityCollectors {
         if let Some(tracker) = &mut self.movement {
             tracker.on_schema(schema);
         }
+        if let Some(tracker) = &mut self.vitals {
+            tracker.on_schema(schema);
+        }
         self.canonical.on_schema(schema);
         self.courier.on_schema();
         if let Some(tracker) = &mut self.projectiles {
@@ -569,6 +580,9 @@ impl ReplayObserver for EntityCollectors {
             } else if let Some(previous) = displaced.as_deref() {
                 tracker.on_departure(state.tick, previous);
             }
+        }
+        if let Some(tracker) = &mut self.vitals {
+            tracker.on_entity(entity, op);
         }
         if displaced.is_some()
             && let Some(tracker) = &mut self.unit_tracker
@@ -764,6 +778,9 @@ impl ReplayObserver for EntityCollectors {
             tracker.packet_end(replay);
         }
         self.visibility.on_packet_end(replay, &self.canonical);
+        if let Some(tracker) = &mut self.vitals {
+            tracker.on_packet_end(replay, &self.canonical, &self.visibility);
+        }
         if let Some(batch) = &mut self.modifier_batch {
             batch.finish(&replay.string_tables);
             if let Some(tracker) = &mut self.unit_tracker

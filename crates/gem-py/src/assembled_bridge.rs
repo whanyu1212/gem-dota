@@ -1503,7 +1503,7 @@ impl NativeAssembledMatch {
 
 /// Parses and runs the full post-parse assembly pipeline in Rust inside `py.detach()`.
 #[pyfunction]
-#[pyo3(signature = (path, hero_catalog, camp_centres, ancients, state_layers = None, movement_hz = None, estimate_tracking = false))]
+#[pyo3(signature = (path, hero_catalog, camp_centres, ancients, state_layers = None, movement_hz = None, estimate_tracking = false, capture_vitals = false))]
 #[allow(clippy::too_many_arguments)] // Preserve the positional Python extension API.
 fn parse_assembled_match(
     py: Python<'_>,
@@ -1514,6 +1514,7 @@ fn parse_assembled_match(
     state_layers: Option<Vec<String>>,
     movement_hz: Option<u8>,
     estimate_tracking: bool,
+    capture_vitals: bool,
 ) -> PyResult<NativeAssembledMatch> {
     let mut state_config = match state_layers {
         Some(names) => Some(
@@ -1522,6 +1523,15 @@ fn parse_assembled_match(
         ),
         None => None,
     };
+    if capture_vitals {
+        let config =
+            state_config.ok_or_else(|| PyValueError::new_err("capture_vitals requires heroes"))?;
+        state_config = Some(
+            config
+                .with_vitals()
+                .map_err(|err| PyValueError::new_err(err.to_string()))?,
+        );
+    }
     if estimate_tracking {
         let config = state_config
             .ok_or_else(|| PyValueError::new_err("estimate_tracking requires projectiles"))?;
