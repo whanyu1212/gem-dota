@@ -136,6 +136,13 @@ impl Tracker {
     // and bindings no longer establish continuous vision, even on catch-up.
     fn accept_packet(&mut self, tick: u32) -> bool {
         if tick < self.last_tick {
+            // An out-of-order hide/reveal also invalidates previously
+            // recorded rows in the overlapping span. Keep only its prefix.
+            for slot in 0..PLAYERS {
+                let rows = &mut self.history.slots[slot];
+                rows.truncate(rows.partition_point(|(t, _)| *t < tick));
+                self.history.record(slot, tick, HeroVitals::default());
+            }
             self.bindings.fill(None);
             self.writes.clear();
             return false;

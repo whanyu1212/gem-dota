@@ -139,11 +139,14 @@ fn regressing_packets_cannot_backdate_or_carry_forward_writes() {
     message(&mut r, &mut c, 1, 0, 0, 1, &[20]);
     packet(&r, &mut c, 20, Some(0));
     message(&mut r, &mut c, 1, 0, 0, 1, &[15]);
-    packet(&r, &mut c, 15, Some(0));
+    packet(&r, &mut c, 15, None);
+    packet(&r, &mut c, 16, Some(0));
     message(&mut r, &mut c, 1, 0, 0, 1, &[30]);
     packet(&r, &mut c, 30, Some(0));
     let h = c.vitals.unwrap().finish(30);
-    assert_eq!(h.at(3, 0, 15).unwrap().hp, Some((10, 10)));
-    assert_eq!(h.at(3, 0, 20).unwrap().hp, Some((20, 20)));
+    assert_eq!(h.at(3, 0, 14).unwrap().hp, Some((10, 10)));
+    assert_eq!(h.at(3, 0, 16), None);
+    assert_eq!(h.at(3, 0, 20), None);
+    assert_eq!(h.at(3, 0, 30).unwrap().hp, Some((30, 30)));
     assert_eq!(h.at(3, 0, 30).unwrap().max_hp, None);
 }
