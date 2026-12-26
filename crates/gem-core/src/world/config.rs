@@ -131,6 +131,7 @@ pub enum StateConfigError {
     InvalidMovementRate,
     MissingMovementLayer,
     MissingProjectiles,
+    MissingHeroes,
     UnknownLayer(String),
 }
 
@@ -139,6 +140,7 @@ impl fmt::Display for StateConfigError {
         match self {
             Self::InvalidMovementRate => f.write_str("movement_hz must be an integer from 5 to 30"),
             Self::MissingMovementLayer => f.write_str("movement_hz requires heroes or couriers"),
+            Self::MissingHeroes => f.write_str("capture_vitals requires heroes"),
             Self::MissingProjectiles => f.write_str("estimate_tracking requires projectiles"),
             Self::EmptyLayers => f.write_str("state layers cannot be empty"),
             Self::UnknownLayer(name) => write!(
@@ -157,6 +159,7 @@ pub struct StateConfig {
     pub layers: StateLayers,
     movement_hz: Option<u8>,
     estimate_tracking: bool,
+    capture_vitals: bool,
 }
 
 impl Default for StateConfig {
@@ -165,6 +168,7 @@ impl Default for StateConfig {
             layers: StateLayers::DEFAULT,
             movement_hz: None,
             estimate_tracking: false,
+            capture_vitals: false,
         }
     }
 }
@@ -188,7 +192,26 @@ impl StateConfig {
             layers,
             movement_hz: None,
             estimate_tracking: false,
+            capture_vitals: false,
         })
+    }
+
+    /// Collect explicitly written enemy vitals for team queries.
+    ///
+    /// # Errors
+    /// Returns [`StateConfigError::MissingHeroes`] without the heroes layer.
+    pub fn with_vitals(mut self) -> Result<Self, StateConfigError> {
+        if !self.layers.contains(StateLayers::HEROES) {
+            return Err(StateConfigError::MissingHeroes);
+        }
+        self.capture_vitals = true;
+        Ok(self)
+    }
+
+    /// Whether the caller opted into enemy vitals collection.
+    #[must_use]
+    pub const fn capture_vitals(self) -> bool {
+        self.capture_vitals && self.layers.contains(StateLayers::HEROES)
     }
 
     /// Enable fixed-target tracking estimates separately from observations.

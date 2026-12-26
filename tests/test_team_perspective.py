@@ -81,7 +81,7 @@ def test_team_view_exposes_only_frozen_observation_data() -> None:
                 "known_enemy_items",
             },
         ),
-        (hero, {"player_id", "visibility", "current", "last_seen"}),
+        (hero, {"player_id", "visibility", "current", "last_seen", "vitals"}),
         (
             hero.last_seen,
             {

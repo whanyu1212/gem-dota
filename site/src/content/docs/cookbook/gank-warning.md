@@ -72,3 +72,25 @@ check after the fact. Visibility describes each canonical hero's team bit.
 The log can give a clone the same name as its hero, and damage over time can
 come from an earlier exchange. These rows alone cannot establish a coordinated
 gank, a player's camera view or whether anyone noticed a threat.
+
+## Was the target low before the hit?
+
+Switch to the attacking team's perspective. Supply the opposing player slot
+and damage tick from your review. The [enemy vitals query](../reference/models.md#enemy-vitals)
+checks what that team had observed at the previous tick. It cannot tell you
+who dealt the damage.
+
+```sh
+replay=tests/fixtures/opendota/9098298585.dem
+python examples/cookbook/low_before_hit.py "$replay" radiant 6 79624
+```
+
+This prints **Above 30%**. Radiant's latest observations for slot 6 give
+657 of 1,915 HP, or 34.3%. The hit reduces the recorded value to 347 HP.
+Including that tick would misclassify the target as already low.
+
+In match 9097870389, slot 5 reappears to Radiant at tick 64,704 with
+1,126 HP. The maximum is missing. Using 64,705 as the cutoff prints
+**Unknown**. Keep these cases separate when calculating a rate.
+
+<<< @/examples/cookbook/low_before_hit.py{python}

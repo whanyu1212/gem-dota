@@ -5,13 +5,13 @@ pub use export::{ExportBatch, ExportColumn};
 use std::fmt;
 use std::sync::Arc;
 
-use crate::collectors::projectiles;
 use crate::collectors::{
     ActiveModifier, BuildingHistory, BuildingState, Cooldown, CourierHistory, CourierInventory,
     CourierSnapshot, CourierStatus, CreepHistory, CreepState, GlyphHistory, GlyphState, HeroFacing,
     HeroInventory, HeroTimer, HeroVisibilityEvent, InventoryHistory, Movement, MovementHistory,
     PlayerSnapshot, Rune, Teleport, UnitHistory, UnitState, VisibilityState, WardEvent, WardType,
 };
+use crate::collectors::{HeroVitals, VitalsHistory, projectiles};
 use crate::state::game_clock::{ClockError, GameClock, ParseTimestampError, parse_timestamp};
 
 use super::config::{StateConfig, StateLayers};
@@ -459,6 +459,7 @@ pub struct StateIndex {
     wards: Vec<WardRecord>,
     runes: Vec<RuneRecord>,
     movement: Option<Box<MovementHistory>>,
+    vitals: Option<Box<VitalsHistory>>,
     units: Vec<UnitHistory>,
     creeps: Option<CreepHistory>,
     projectiles: Option<Box<projectiles::History>>,
@@ -470,6 +471,19 @@ pub struct StateIndex {
 }
 
 impl StateIndex {
+    pub(crate) fn with_vitals(mut self, history: Option<Box<VitalsHistory>>) -> Self {
+        if self.config.capture_vitals() {
+            self.vitals = history;
+        }
+        self
+    }
+
+    /// Read only the opposing team's eligible writes through this tick.
+    #[must_use]
+    pub fn enemy_vitals(&self, team: u8, player: usize, tick: u32) -> Option<HeroVitals> {
+        self.vitals.as_ref()?.at(team, player, tick)
+    }
+
     /// Attach movement only when the index opted in.
     #[must_use]
     pub fn with_movement(mut self, history: Option<Box<MovementHistory>>) -> Self {
@@ -619,6 +633,7 @@ impl StateIndex {
             wards,
             runes,
             movement: None,
+            vitals: None,
             units: Vec::new(),
             creeps: None,
             projectiles: None,

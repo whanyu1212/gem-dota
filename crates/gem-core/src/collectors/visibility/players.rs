@@ -352,6 +352,22 @@ impl CanonicalHeroes {
         self.resource_handles[self.resource_indices?[player]]
     }
 
+    /// Bind an observation to a live, complete resource scan, never a fallback row.
+    pub(in crate::collectors) fn selected_row(
+        &self,
+        manager: &EntityManager,
+        player: usize,
+        handle: u32,
+    ) -> Option<(u32, usize, usize)> {
+        let team_slot = self.observed_team_slot(player, 2 + (player / 5) as i64)?;
+        let resource = self.resource_handle?;
+        let entity = manager.find_by_handle(resource)?;
+        (entity.active
+            && entity.class_name.as_ref() == "CDOTA_PlayerResource"
+            && self.current_selection(player) == Some(handle))
+        .then_some((resource, self.resource_index(player), team_slot))
+    }
+
     fn unit_claims<'a>(
         &'a self,
         manager: &'a EntityManager,

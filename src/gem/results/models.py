@@ -1321,6 +1321,7 @@ class ParsedMatch:
         perspective: Literal["spectator"] = "spectator",
         include_entities: Literal[False] = False,
         include_combat: Literal[False] = False,
+        include_vitals: Literal[False] = False,
     ) -> GameState: ...
 
     @overload
@@ -1332,6 +1333,7 @@ class ParsedMatch:
         perspective: Literal["radiant", "dire"],
         include_entities: bool = False,
         include_combat: bool = False,
+        include_vitals: bool = False,
     ) -> TeamGameState: ...
 
     def at(
@@ -1342,6 +1344,7 @@ class ParsedMatch:
         perspective: Literal["spectator", "radiant", "dire"] = "spectator",
         include_entities: bool = False,
         include_combat: bool = False,
+        include_vitals: bool = False,
     ) -> GameState | TeamGameState:
         """Reconstruct causal world state at a timestamp, game time, or replay tick.
 
@@ -1386,6 +1389,8 @@ class ParsedMatch:
                 supported NPCs from the entity visibility stream. This builds
                 a separate index on first use, independent of movement and
                 spectator world layers.
+            include_vitals: Show explicit HP and mana writes for currently visible
+                enemies. Requires a team perspective and capture_vitals=True at parse time.
             include_combat: For team perspectives, include exact-tick combat
                 counts and historical enemy item-use observations. Builds a
                 separate index for this side on first request.
@@ -1406,9 +1411,13 @@ class ParsedMatch:
             raise ValueError("perspective must be 'spectator', 'radiant' or 'dire'")
         if type(include_entities) is not bool:
             raise TypeError("include_entities must be a bool")
+        if type(include_vitals) is not bool:
+            raise TypeError("include_vitals must be a bool")
         if type(include_combat) is not bool:
             raise TypeError("include_combat must be a bool")
         if perspective == "spectator":
+            if include_vitals:
+                raise ValueError("include_vitals requires a team perspective")
             if include_combat:
                 raise ValueError("include_combat requires a team perspective")
             if include_entities:
@@ -1418,12 +1427,17 @@ class ParsedMatch:
         from gem.results.perspective import _team_view
 
         resolved = _resolve_team_tick(self._state_index, timestamp, tick)
+        if include_vitals and not self._state_index.capture_vitals:
+            raise RuntimeError(
+                "include_vitals requires parsing with StateConfig(capture_vitals=True)"
+            )
         return _team_view(
             self,
             perspective,
             resolved,
             include_entities=include_entities,
             include_combat=include_combat,
+            include_vitals=include_vitals,
         )
 
     @property

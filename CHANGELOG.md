@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Opt into enemy HP and mana observations with `StateConfig(capture_vitals=True)`
+  and `match.at(..., perspective="radiant", include_vitals=True)` (HY-637).
+  Each value and maximum has its own write tick and pause-adjusted age.
+  Losing vision clears all four fields. Existing spectator exports are unchanged.
+
 - Add `include_combat=True` to Radiant and Dire queries for anonymous combat
   counts at a tick and historical enemy item uses matched by visible hero
   name (HY-637). Item observations persist in fog and do not establish

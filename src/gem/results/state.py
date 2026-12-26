@@ -40,6 +40,8 @@ class StateConfig:
             ``"creeps"`` and ``"projectiles"``. The last two require explicit selection.
         estimate_tracking: Enable approximate fixed-target flights separately from
             observed launches. Requires the projectiles layer. Defaults to False.
+        capture_vitals: Retain explicit, visible enemy HP and mana writes for team
+            queries. Requires heroes. Defaults to False.
         movement_hz: Optional integer from 5 through 30. Sample living heroes
             and couriers in the selected layers at packet end. Defaults to None.
             The recording limits the effective rate. Try 15 for current replays.
@@ -48,6 +50,7 @@ class StateConfig:
     layers: frozenset[str] = DEFAULT_STATE_LAYERS
     movement_hz: int | None = None
     estimate_tracking: bool = False
+    capture_vitals: bool = False
 
     def __post_init__(self) -> None:
         normalized = frozenset(self.layers)
@@ -58,6 +61,11 @@ class StateConfig:
         if unknown:
             valid = ", ".join(sorted(VALID_STATE_LAYERS))
             raise ValueError(f"Unknown state layer(s): {', '.join(unknown)}; expected: {valid}")
+
+        if type(self.capture_vitals) is not bool:
+            raise TypeError("capture_vitals must be a bool")
+        if self.capture_vitals and "heroes" not in normalized:
+            raise ValueError("capture_vitals requires heroes")
 
         if not isinstance(self.estimate_tracking, bool):
             raise TypeError("estimate_tracking must be a bool")
@@ -77,13 +85,18 @@ class StateConfig:
 
     @classmethod
     def from_layers(
-        cls, *layers: str, movement_hz: int | None = None, estimate_tracking: bool = False
+        cls,
+        *layers: str,
+        movement_hz: int | None = None,
+        estimate_tracking: bool = False,
+        capture_vitals: bool = False,
     ) -> StateConfig:
         """Build a :class:`StateConfig` from explicit layer names.
 
         Args:
             *layers: One or more layer names from :data:`VALID_STATE_LAYERS`.
             movement_hz: Optional movement rate for heroes or couriers.
+            capture_vitals: Retain visible enemy vitals with the heroes layer.
             estimate_tracking: Include tracking estimates with the projectiles layer.
 
         Returns:
@@ -93,7 +106,10 @@ class StateConfig:
             ValueError: If no layers are given or any layer name is unknown.
         """
         return cls(
-            layers=frozenset(layers), movement_hz=movement_hz, estimate_tracking=estimate_tracking
+            layers=frozenset(layers),
+            movement_hz=movement_hz,
+            estimate_tracking=estimate_tracking,
+            capture_vitals=capture_vitals,
         )
 
 

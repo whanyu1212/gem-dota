@@ -243,6 +243,7 @@ pub fn assemble_match_with_state(
         draft,
         courier,
         movement,
+        vitals,
         unit_histories,
         creeps,
         projectiles,
@@ -286,6 +287,7 @@ pub fn assemble_match_with_state(
         .with_inventories(player_records.inventories)
         .with_couriers(courier_histories)
         .with_movement(movement)
+        .with_vitals(vitals)
         .with_units(unit_histories)
         .with_creeps(creeps)
         .with_projectiles(projectiles)
