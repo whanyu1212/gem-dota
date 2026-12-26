@@ -69,6 +69,7 @@ pub(super) struct Tracker {
     paths: Vec<Option<Paths>>,
     writes: HashMap<u32, [bool; 4]>,
     bindings: [Option<Binding>; PLAYERS],
+    last_tick: u32,
     history: Box<VitalsHistory>,
 }
 
@@ -131,12 +132,27 @@ impl Tracker {
         }
     }
 
+    // Keep histories ordered. After a regressing packet the retained values
+    // and bindings no longer establish continuous vision, even on catch-up.
+    fn accept_packet(&mut self, tick: u32) -> bool {
+        if tick < self.last_tick {
+            self.bindings.fill(None);
+            self.writes.clear();
+            return false;
+        }
+        self.last_tick = tick;
+        true
+    }
+
     pub(super) fn on_packet_end(
         &mut self,
         replay: &Replay,
         heroes: &CanonicalHeroes,
         vision: &VisibilityCollector,
     ) {
+        if !self.accept_packet(replay.tick) {
+            return;
+        }
         let manager = replay.entity_manager.as_ref();
         let claims = manager
             .map(|m| heroes.movement_handles(m))

@@ -211,7 +211,7 @@ impl StateConfig {
     /// Whether the caller opted into enemy vitals collection.
     #[must_use]
     pub const fn capture_vitals(self) -> bool {
-        self.capture_vitals
+        self.capture_vitals && self.layers.contains(StateLayers::HEROES)
     }
 
     /// Enable fixed-target tracking estimates separately from observations.

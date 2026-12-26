@@ -122,9 +122,15 @@ impl TeamWords {
         index: u32,
     ) -> bool {
         self.teams[side].is_some_and(|(slot, serial)| {
-            manager
-                .find(slot)
-                .is_some_and(|team| team.active && team.serial == serial)
+            manager.find(slot).is_some_and(|team| {
+                team.active
+                    && team.serial == serial
+                    && matches!(
+                        (side, team.class_name.as_ref()),
+                        (0, "CDOTADataRadiant" | "CDOTA_DataRadiant")
+                            | (1, "CDOTADataDire" | "CDOTA_DataDire")
+                    )
+            })
         }) && self.values[side]
             .get((index >> 6) as usize)
             .copied()
@@ -182,4 +188,24 @@ fn bits(value: &FieldValue) -> Option<u64> {
         FieldValue::Bool(bit) => Some(u64::from(*bit)),
         _ => None,
     }
+}
+
+#[test]
+fn same_serial_replacement_cannot_authorize_enemy_vitals() {
+    use crate::collectors::{
+        EntityCollectors,
+        test_entities::{message, replay},
+    };
+    use crate::replay::ReplayObserver;
+
+    let mut r = replay(&["CDOTA_DataRadiant", "CDOTADataDire"], &["m_iTeamNum"]);
+    let mut c = EntityCollectors::new([], 150);
+    c.on_schema(r.entity_manager.as_ref().unwrap().schema());
+    message(&mut r, &mut c, 1, 2, 0, 1, &[2]);
+    let mut words = TeamWords::default();
+    words.teams[0] = Some((1, 1));
+    words.values[0][0] = Some(1 << 5);
+    assert!(words.live_visible(r.entity_manager.as_ref().unwrap(), 0, 5));
+    message(&mut r, &mut c, 1, 2, 1, 1, &[3]);
+    assert!(!words.live_visible(r.entity_manager.as_ref().unwrap(), 0, 5));
 }

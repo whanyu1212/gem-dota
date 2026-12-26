@@ -34,6 +34,9 @@ fn setup() -> (Replay, EntityCollectors) {
 fn packet(r: &Replay, c: &mut EntityCollectors, tick: u32, row: Option<usize>) {
     let hero = r.entity_manager.as_ref().unwrap().find(1).unwrap();
     let tracker = c.vitals.as_mut().unwrap();
+    if !tracker.accept_packet(tick) {
+        return;
+    }
     let current = row.map(|index| {
         (
             Binding {
@@ -119,4 +122,28 @@ fn same_tick_writes_survive_only_with_continuous_identity() {
         })
     );
     assert_eq!(h.at(3, 0, 5), None);
+}
+
+#[test]
+fn changing_layers_after_configuration_disables_capture() {
+    let mut config = StateConfig::new().with_vitals().unwrap();
+    config.layers = crate::world::StateLayers::WARDS;
+    assert!(!config.capture_vitals());
+}
+
+#[test]
+fn regressing_packets_cannot_backdate_or_carry_forward_writes() {
+    let (mut r, mut c) = setup();
+    message(&mut r, &mut c, 1, 2, 0, 1, &[10, 100]);
+    packet(&r, &mut c, 10, Some(0));
+    message(&mut r, &mut c, 1, 0, 0, 1, &[20]);
+    packet(&r, &mut c, 20, Some(0));
+    message(&mut r, &mut c, 1, 0, 0, 1, &[15]);
+    packet(&r, &mut c, 15, Some(0));
+    message(&mut r, &mut c, 1, 0, 0, 1, &[30]);
+    packet(&r, &mut c, 30, Some(0));
+    let h = c.vitals.unwrap().finish(30);
+    assert_eq!(h.at(3, 0, 15).unwrap().hp, Some((10, 10)));
+    assert_eq!(h.at(3, 0, 20).unwrap().hp, Some((20, 20)));
+    assert_eq!(h.at(3, 0, 30).unwrap().max_hp, None);
 }
