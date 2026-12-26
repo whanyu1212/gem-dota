@@ -62,6 +62,9 @@ def hero_npc_name(name: str) -> str | None:
 
     normalised = _norm(name)
     compact = normalised.replace(" ", "")
+    # The bundled display name is still "Bex". Keep its NPC suffix stable.
+    if compact in {"bex&bogg", "bexandbogg"}:
+        return "npc_dota_hero_bex"
     for npc, data in HEROES.items():
         loc = _norm(str(data.get("localized_name") or ""))
         suffix = _norm(npc.removeprefix("npc_dota_hero_"))

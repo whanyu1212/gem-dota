@@ -122,3 +122,34 @@ digests, horn and end ticks, and a verified physical cut offset and tick.
 See `_validate_match` in [the controller](../scripts/validate_state_corpus.py)
 for accepted paths and fields. Check that the corpus fits the disk and time
 budget before running.
+
+## Per-hero coverage
+
+Add `--hero-coverage` to the same command for complete five-a-side matches
+with ten distinct picks. Only the last mode uses this check. It reuses each
+build's parsed match and validated Parquet tables after the timed phases.
+There is no extra parse, scheduled job or change to the library defaults.
+
+The worker checks draft, roster and catalog identity. It queries 41 evenly
+spaced replay ticks from horn through end, including both endpoints. It
+checks the spectator slot and compares the opposing team's visibility with
+the corresponding spectator visibility bit. Registered aliases
+must select the same hero as the player slot in the candidate. This permits
+a baseline that predates an alias fix. To cover another hero, add its
+alternate names to `ALIASES` in [the collector](../scripts/_state_heroes.py).
+
+`heroes.csv` sums the candidate counters by observed NPC key. `matches`
+counts picks and `checks` counts sampled ticks. The six history columns
+from `heroes` through `modifiers` count export rows. `casts` sums the
+player's ability uses, including helper actions and copied abilities.
+`damage` is the player's hero damage. Zero casts or damage, missing movement
+samples, unknown visibility and missing sightings can all be legitimate.
+
+Missing player samples, upgrade records, history tables for a player, required
+spectator fields or learned abilities fail the check. Empty cooldown and
+modifier collections count as available. A current sighting while hidden or
+unknown also fails. This check leaves enemy vitals disabled. Inspect
+`results.json` for per-match counters when the two builds differ. Differences
+fail the comparison except for repaired alias failures. A passing report
+measures observed opportunities and API agreement. It cannot establish
+coverage of unplayed heroes, unused mechanics or every tick.

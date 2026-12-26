@@ -14,6 +14,8 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
+from scripts._state_heroes import ALIASES, CHECKS, COUNTS, HISTORIES, REQUIRED
+
 _PHASES = ("parse", "parquet", "ipc", "read_parquet", "ipc_validate_compare", "verify")
 _METRICS = {
     "parse_cpu_s": "Parse CPU (s)",
@@ -250,6 +252,64 @@ def _readme(plan: dict[str, Any], rows: list[dict[str, Any]], failures: list[str
     return "\n".join(lines)
 
 
+def _hero_rows(run: dict[str, Any], side: str) -> dict[str, dict[str, int]]:
+    heroes = run.get("heroes")
+    if not isinstance(heroes, dict) or len(heroes) != 10:
+        raise ValueError(f"{side} expected ten heroes")
+    for name, row in heroes.items():
+        _require(
+            isinstance(name, str) and re.fullmatch(r"npc_dota_hero_[a-z0-9_]+", name) is not None,
+            f"{side} invalid hero key",
+        )
+        _require(_counts(row) and set(row) == set(COUNTS), f"{side} invalid hero counts for {name}")
+        _require(
+            row["alias_checks"] == len(ALIASES.get(name, ())) * CHECKS
+            and row["alias_failures"] <= row["alias_checks"]
+            and row["visible"] + row["hidden"] + row["unknown"] == CHECKS
+            and row["last_seen"] <= row["hidden"]
+            and row["hidden_current"] <= row["current"] <= row["visible"] + row["hidden_current"]
+            and all(row[field] <= CHECKS for field in (*REQUIRED, "movement")),
+            f"{side} inconsistent observations for {name}",
+        )
+    return heroes
+
+
+def _compare_heroes(result: dict[str, Any], totals: dict[str, Counter[str]]) -> list[str]:
+    baseline, candidate = (_hero_rows(result[side], side) for side in _SIDES)
+    failures = []
+    if baseline.keys() != candidate.keys():
+        failures.append("changed hero roster")
+    for name, row in candidate.items():
+        counts = totals.setdefault(name, Counter())
+        counts.update(row)
+        counts["matches"] += 1
+        counts["checks"] += CHECKS
+        if name in baseline:
+            # An alias fix may improve a baseline that predates the lookup.
+            changes = [
+                key for key in COUNTS if key != "alias_failures" and baseline[name][key] != row[key]
+            ]
+            if changes:
+                failures.append(f"{name} changed {', '.join(changes)}")
+        missing = [key for key in ("samples", "upgrades", *HISTORIES) if not row[key]]
+        missing.extend(field for field in REQUIRED if row[field] != CHECKS)
+        if missing:
+            failures.append(f"{name} missing {', '.join(missing)}")
+        if row["alias_failures"]:
+            failures.append(f"{name} failed alias lookup")
+        if row["hidden_current"]:
+            failures.append(f"{name} hidden current sighting")
+    return failures
+
+
+def _write_heroes(output: Path, totals: dict[str, Counter[str]]) -> None:
+    with (output / "heroes.csv").open("w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=["hero", "matches", "checks", *COUNTS])
+        writer.writeheader()
+        for name, row in sorted(totals.items()):
+            writer.writerow({"hero": name, **row})
+
+
 def write_report(
     output: Path, plan: dict[str, Any], matches: list[dict[str, Any]], results: list[dict[str, Any]]
 ) -> bool:
@@ -268,6 +328,7 @@ def write_report(
         ValueError: The plan, manifest selection, or batch is malformed or incomplete.
     """
     _require(isinstance(plan, dict), "invalid plan")
+    _require(type(plan.get("hero_coverage", False)) is bool, "invalid hero coverage setting")
     modes = plan.get("modes", ())
     _require(_items(modes, _name) and bool(modes), "missing or invalid modes")
     _require(len(set(modes)) == len(modes), "duplicate mode")
@@ -293,6 +354,7 @@ def write_report(
 
     expected = {(match_id, mode) for match_id in manifest for mode in modes}
     _require(_items(results, lambda x: isinstance(x, dict)), "invalid result list")
+    heroes: dict[str, Counter[str]] = {}
     rows = {}
     failures = []
     for result in results:
@@ -308,6 +370,8 @@ def write_report(
             rows[key], differences = _pair(
                 result, manifest[match_id], 18 if mode == modes[-1] else 0
             )
+            if plan.get("hero_coverage") and mode == modes[-1]:
+                differences.extend(_compare_heroes(result, heroes))
         except ValueError as exc:
             raise ValueError(f"{context} has an invalid result ({exc})") from exc
         if differences:
@@ -320,5 +384,9 @@ def write_report(
         writer = csv.DictWriter(csv_file, fieldnames=list(ordered[0]))
         writer.writeheader()
         writer.writerows(ordered)
-    (output / "README.md").write_text(_readme(plan, ordered, failures), encoding="utf-8")
+    summary = _readme(plan, ordered, failures)
+    if heroes:
+        _write_heroes(output, heroes)
+        summary += f"\n[Hero coverage](heroes.csv) includes {len(heroes)} candidate heroes across {len(matches)} matches in {modes[-1]} mode.\n"
+    (output / "README.md").write_text(summary, encoding="utf-8")
     return not failures

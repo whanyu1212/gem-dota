@@ -40,6 +40,7 @@ _RUNNER = (
     "scripts/__init__.py",
     "scripts/benchmark_state_export.py",
     "scripts/_state_worker.py",
+    "scripts/_state_heroes.py",
     "scripts/_state_setup.sh",
     "tests/_state_oracle.py",
     "tests/__init__.py",
@@ -85,6 +86,7 @@ def _plan(args: argparse.Namespace) -> dict:
         "candidate": _revision(args.candidate),
         "harness": _revision("HEAD"),
         "include_estimates": args.include_estimates,
+        "hero_coverage": args.hero_coverage,
         "modes": ["six", "observed", "5hz", "15hz", "full" if args.include_estimates else "30hz"],
         "workers": 16 if args.machine_type == "c3-standard-22" else 6,
     }
@@ -188,6 +190,11 @@ def main() -> int:
     parser.add_argument("--candidate", default="HEAD")
     parser.add_argument("--corpus", default=_FROZEN)
     parser.add_argument("--manifest-sha256")
+    parser.add_argument(
+        "--hero-coverage",
+        action="store_true",
+        help="Check per-hero coverage in the final mode and write heroes.csv",
+    )
     parser.add_argument("--include-estimates", action="store_true")
     parser.add_argument("--output", type=Path, help="New local report directory")
     args = parser.parse_args()
