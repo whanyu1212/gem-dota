@@ -74,7 +74,7 @@ def test_projection_is_detached_with_per_field_pause_adjusted_ages() -> None:
     v = view.player(9).vitals
     assert v == gem.HeroVitals(30, 100, 0.0, 0.0, 8, 4, 7, 8, 4 / 30, 6 / 30, 4 / 30, 4 / 30)
     assert v.hp_pct == 30 and v.mana_pct is None
-    assert replace(v, max_mana=100).mana_pct == 0
+    assert replace(v, max_mana=0.5).mana_pct == 0
     assert replace(v, max_hp=30).hp_pct == 100
     assert replace(v, max_hp=29).hp_pct is None
     assert replace(v, hp=None).hp_pct is None
@@ -110,6 +110,15 @@ def test_no_lookup_for_fog_allies_unknown_or_truncation() -> None:
         )
     assert low_before_hit(match, "radiant", 9, 16) is None
     assert low_before_hit(match, "radiant", 9, 0) is None
+
+
+def test_visible_without_a_write_stays_unknown() -> None:
+    match = _match()
+    match._state_index.enemy_vitals = lambda *_: None
+    hero = match.at(tick=12, perspective="radiant", include_vitals=True).player(9)
+    assert hero.visibility is State.VISIBLE
+    assert hero.vitals is None
+    assert low_before_hit(match, "radiant", 9, 13) is None
 
 
 def test_clock_missing_does_not_erase_observations() -> None:

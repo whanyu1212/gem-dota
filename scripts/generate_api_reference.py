@@ -99,6 +99,7 @@ TARGETS_BY_PAGE: dict[str, list[str]] = {
         "gem.results.state.GameState",
         "gem.results.perspective.TeamGameState",
         "gem.results.perspective.TeamHeroState",
+        "gem.results.perspective.HeroVitals",
         "gem.results.team_combat.TeamCombatEvent",
         "gem.results.team_combat.EnemyItemKnowledge",
         "gem.results.team_entities.TeamEntityState",
