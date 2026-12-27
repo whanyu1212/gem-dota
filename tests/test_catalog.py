@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from importlib.resources import files
 
+import pytest
+
 import gem
 import gem.catalog as catalog
 import gem.constants as constants
@@ -77,3 +79,30 @@ def test_map_catalog_loads_neutral_camp_centers() -> None:
     assert centers
     assert all(isinstance(camp_id, int) for camp_id in centers)
     assert all(len(center) == 2 for center in centers.values())
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "Bex & Bogg",
+        "Bex and Bogg",
+        "  BEX & bOGG ",
+        "bex_and_bogg",
+        "Bex&Bogg",
+        "npc_dota_hero_bex",
+    ],
+)
+def test_bex_roster_aliases(alias):
+    match = gem.ParsedMatch()
+    player = match.players[4]
+    player.hero_name = "npc_dota_hero_bex"
+    assert catalog.hero_npc_name(alias) == player.hero_name
+    assert constants.hero_npc_name(alias) == player.hero_name
+    assert gem.find_player(match, alias) is player
+
+
+@pytest.mark.parametrize(
+    "name", ["Bogg", "Bex and", "Bex & Bog", "Bex & Bogg Jr", "npc_dota_hero_bex_and_bogg"]
+)
+def test_bex_aliases_require_the_whole_name(name):
+    assert catalog.hero_npc_name(name) is None

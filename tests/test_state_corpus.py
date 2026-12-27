@@ -31,6 +31,7 @@ def test_planning_cannot_provision(arguments, monkeypatch, capsys, estimates):
     assert cli.main() == 0
     plan = json.loads(capsys.readouterr().out)
     assert plan["include_estimates"] is estimates
+    assert plan["hero_coverage"] is False
     assert plan["modes"] == ["six", "observed", "5hz", "15hz", "full" if estimates else "30hz"]
 
 
@@ -306,3 +307,10 @@ def test_uncertain_create_rechecks_before_claiming_removal(monkeypatch, capsys, 
             worker._cleanup(None)
         assert not deleted and 1 < polls < 20
         assert "Confirmed removal" not in capsys.readouterr().err
+
+
+def test_hero_coverage_is_explicit(arguments, capsys):
+    arguments.append("--hero-coverage")
+    assert cli.main() == 0
+    assert json.loads(capsys.readouterr().out)["hero_coverage"] is True
+    assert "scripts/_state_heroes.py" in cli._RUNNER

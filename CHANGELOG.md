@@ -137,6 +137,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Resolve `Bex & Bogg` and `Bex and Bogg` in hero, player and historical state
+  lookups while preserving the `Bex` display name and hero ID 150 (HY-727).
+
 - Include Arc Warden’s Tempest Double in historical unit queries and state
   exports as `kind="tempest_double"` (HY-683). Repeated lives can share a
   handle. Use `life_start_tick` to distinguish them.

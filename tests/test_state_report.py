@@ -140,3 +140,75 @@ def test_reports_detected_differences(tmp_path: Path, batch) -> None:
     assert "candidate oracle mismatches at 1 ticks (heroes (1))" in readme
     assert "Match 456 in full mode had baseline prefix mismatches at ticks 10, 17" in readme
     assert "changed tables (state_heroes, state_pauses)" in readme
+
+
+@pytest.fixture
+def hero_batch(batch):
+    from scripts._state_heroes import CHECKS, COUNTS, REQUIRED
+
+    plan, _, results = batch
+    plan["hero_coverage"] = True
+    row = dict.fromkeys(COUNTS, 1)
+    row.update(alias_checks=0, alias_failures=0)
+    row.update(dict.fromkeys(REQUIRED, CHECKS))
+    row.update(casts=0, visible=0, hidden=CHECKS, unknown=0, current=0, hidden_current=0)
+    for result in results:
+        if result["mode"] == "full":
+            for side in ("baseline", "candidate"):
+                result[side]["heroes"] = {f"npc_dota_hero_{n}": row.copy() for n in range(10)}
+    return batch
+
+
+def test_hero_report_counts_each_game_once(tmp_path, hero_batch):
+    assert write_report(tmp_path, *hero_batch)
+    with (tmp_path / "heroes.csv").open() as file:
+        rows = list(csv.DictReader(file))
+    assert len(rows) == 10
+    assert rows[0]["matches"] == "2"
+    assert rows[0]["checks"] == rows[0]["hidden"] == "82"
+    assert rows[0]["casts"] == "0"
+    assert "heroes.csv" in (tmp_path / "README.md").read_text()
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [("hero_items", 0), ("inventory", 40), ("upgrades", 0), ("hidden_current", 1), ("casts", 1)],
+)
+def test_report_fails_on_gaps_or_changed_opportunities(tmp_path, hero_batch, key, value):
+    result = next(x for x in hero_batch[2] if x["mode"] == "full")
+    for side in ["candidate"] if key == "casts" else ["baseline", "candidate"]:
+        row = result[side]["heroes"]["npc_dota_hero_2"]
+        row[key] = value
+        if key == "hidden_current":
+            row["current"] = 1
+    assert not write_report(tmp_path, *hero_batch)
+    assert "npc_dota_hero_2" in (tmp_path / "README.md").read_text()
+
+
+@pytest.mark.parametrize("bad", ["missing", "partial", "unsafe", "bool", "total"])
+def test_reject_invalid_hero_evidence(tmp_path, hero_batch, bad):
+    run = next(x for x in hero_batch[2] if x["mode"] == "full")["candidate"]
+    heroes = run["heroes"]
+    if bad == "missing":
+        del run["heroes"]
+    elif bad == "partial":
+        heroes.pop("npc_dota_hero_0")
+    elif bad == "unsafe":
+        heroes["=unsafe"] = heroes.pop("npc_dota_hero_0")
+    elif bad == "bool":
+        heroes["npc_dota_hero_0"]["hp"] = True
+    else:
+        heroes["npc_dota_hero_0"]["hidden"] = 42
+    with pytest.raises(ValueError, match="candidate"):
+        write_report(tmp_path, *hero_batch)
+
+
+@pytest.mark.parametrize("broken", [False, True])
+def test_alias_improvement_can_pass_an_older_baseline(tmp_path, hero_batch, broken):
+    result = next(x for x in hero_batch[2] if x["mode"] == "full")
+    for side in ("baseline", "candidate"):
+        heroes = result[side]["heroes"]
+        bex = heroes.pop("npc_dota_hero_0")
+        bex.update(alias_checks=82, alias_failures=82 if side == "baseline" or broken else 0)
+        heroes["npc_dota_hero_bex"] = bex
+    assert write_report(tmp_path, *hero_batch) is not broken

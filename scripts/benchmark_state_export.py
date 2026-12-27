@@ -110,7 +110,14 @@ def _prefix(
     return {"prefix_checks": len(ticks), "prefix_mismatches": differences}
 
 
-def _run(path: Path, config: gem.StateConfig, root: Path, *, check_prefix: bool = False) -> dict:
+def _run(
+    path: Path,
+    config: gem.StateConfig,
+    root: Path,
+    *,
+    check_prefix: bool = False,
+    hero_coverage: bool = False,
+) -> dict:
     import resource
 
     replay = _input(path)
@@ -165,6 +172,10 @@ def _run(path: Path, config: gem.StateConfig, root: Path, *, check_prefix: bool 
     ticks = _ticks(match, tables)
     result.update(verify(match, tables, ticks))
     mark("verify")
+    if hero_coverage:
+        from scripts._state_heroes import measure_heroes
+
+        result["heroes"] = measure_heroes(match, tables, replay["horn"], replay["end"])
     if check_prefix:
         del tables
         result.update(_prefix(match, path, config, root, replay))

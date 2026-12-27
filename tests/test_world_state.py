@@ -226,6 +226,11 @@ class TestWorldStateAPI:
         assert state.hero("axe") is axe
         assert state.hero("npc_dota_hero_axe") is axe
         assert state.hero("Anti-Mage") is None
+        bex = replace(axe, hero_name="npc_dota_hero_bex")
+        bex_state = replace(state, heroes=(bex,))
+        assert bex_state.hero("Bex & Bogg") is bex
+        assert bex_state.hero("Bex and Bogg") is bex
+        assert bex_state.hero("Bogg") is None
         assert state.player(2) is axe
         assert state.player(0) is None
 
