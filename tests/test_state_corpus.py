@@ -326,3 +326,49 @@ def test_bex_mechanics_uses_frozen_replays_and_hero_coverage(arguments, capsys):
     arguments.extend(["--corpus", "other", "--manifest-sha256", "b" * 64])
     assert cli.main() == 1
     assert "requires the frozen" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "version,digest",
+    [
+        ("hy-682-v1", "21d09d49d4644c655dc411de7817725138c2789deadddcfd296064927b059852"),
+        ("hy-728-v1", "8e12e20b87e18a98ee332e2dc4fe1a342ac899351e6f21c4826e68f5eb1669d7"),
+    ],
+)
+def test_frozen_versions_pin_their_own_digest(arguments, capsys, version, digest):
+    arguments.extend(["--corpus", version, "--bex-mechanics"])
+    assert cli.main() == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["manifest_sha256"] == digest
+    assert plan["hero_coverage"] and plan["bex_mechanics"]
+    assert "scripts/_state_bex_cases.py" in cli._RUNNER
+    arguments.extend(["--manifest-sha256", "b" * 64])
+    assert cli.main() == 1
+    assert "Cannot override" in capsys.readouterr().err
+
+
+def test_only_supplement_can_reuse_base_version_paths(match):
+    inherited = match | {"object": "corpus/versions/hy-682-v1/matches/23.dem.bz2"}
+    cli._validate_match(inherited, "hy-728-v1")
+    with pytest.raises(ValueError, match="archive object"):
+        cli._validate_match(inherited, "other")
+    with pytest.raises(ValueError, match="archive object"):
+        cli._validate_match(
+            match | {"object": "corpus/versions/other/matches/23.dem.bz2"}, "hy-728-v1"
+        )
+
+
+def test_supplement_requires_all_127_replays(monkeypatch, match):
+    data = json.dumps({"version": "hy-728-v1", "schema_version": 1, "matches": [match]}).encode()
+    monkeypatch.setattr(
+        subprocess, "run", lambda *a, **kw: subprocess.CompletedProcess([], 0, data)
+    )
+    with pytest.raises(ValueError, match="corpus size"):
+        cli._manifest(
+            {
+                "corpus": "hy-728-v1",
+                "manifest_sha256": hashlib.sha256(data).hexdigest(),
+                "bucket": "gs://bucket",
+                "project": "test-project",
+            }
+        )

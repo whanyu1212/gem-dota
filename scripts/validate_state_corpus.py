@@ -20,11 +20,13 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts._state_gce import provision
-from scripts._state_report import write_report
+from scripts._state_report import BASE_CORPUS, BEX_CORPUS, write_report
 
 _ROOT = Path(__file__).resolve().parents[1]
-_FROZEN = "hy-682-v1"
-_SHA = "21d09d49d4644c655dc411de7817725138c2789deadddcfd296064927b059852"
+_FROZEN = {
+    BASE_CORPUS: ("21d09d49d4644c655dc411de7817725138c2789deadddcfd296064927b059852", 113),
+    BEX_CORPUS: ("8e12e20b87e18a98ee332e2dc4fe1a342ac899351e6f21c4826e68f5eb1669d7", 127),
+}
 _SOURCES = (
     "Cargo.toml",
     "Cargo.lock",
@@ -42,6 +44,7 @@ _RUNNER = (
     "scripts/_state_worker.py",
     "scripts/_state_heroes.py",
     "scripts/_state_bex.py",
+    "scripts/_state_bex_cases.py",
     "scripts/_state_setup.sh",
     "tests/_state_oracle.py",
     "tests/__init__.py",
@@ -69,13 +72,14 @@ def _plan(args: argparse.Namespace) -> dict:
         raise ValueError("Specify a gs:// bucket using --bucket or GEM_CORPUS_BUCKET")
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", args.corpus):
         raise ValueError("Invalid corpus version")
-    if args.bex_mechanics and args.corpus != _FROZEN:
-        raise ValueError("--bex-mechanics requires the frozen hy-682-v1 corpus")
+    if args.bex_mechanics and args.corpus not in _FROZEN:
+        raise ValueError("--bex-mechanics requires the frozen hy-682-v1 or hy-728-v1 corpus")
     digest = args.manifest_sha256
-    if args.corpus == _FROZEN:
-        if digest and digest != _SHA:
+    if args.corpus in _FROZEN:
+        pinned, _ = _FROZEN[args.corpus]
+        if digest and digest != pinned:
             raise ValueError("Cannot override the frozen manifest digest")
-        digest = _SHA
+        digest = pinned
     if not re.fullmatch(r"[0-9a-f]{64}", digest or ""):
         raise ValueError("Supply the trusted --manifest-sha256 for this corpus version")
     return {
@@ -102,7 +106,10 @@ def _validate_match(row: dict, version: str) -> None:
         raise ValueError(f"Invalid patch for {mid}")
     if type(mid) is not int or mid <= 0 or row["dem"] != f"{mid}.dem":
         raise ValueError("Invalid match ID or filename")
-    prefixes = ("fixtures", "corpus/matches", f"corpus/versions/{version}/matches")
+    prefixes: tuple[str, ...] = ("fixtures", "corpus/matches", f"corpus/versions/{version}/matches")
+    if version == BEX_CORPUS:
+        # The combined manifest reuses the original 113 objects in place.
+        prefixes += (f"corpus/versions/{BASE_CORPUS}/matches",)
     if row["object"] not in {f"{p}/{mid}.dem.bz2" for p in prefixes}:
         raise ValueError(f"Invalid archive object for {mid}")
     for key in ("archive_sha256", "dem_sha256"):
@@ -132,7 +139,8 @@ def _manifest(plan: dict) -> bytes:
     if manifest["version"] != plan["corpus"] or manifest["schema_version"] != 1:
         raise ValueError("Incorrect corpus version or manifest schema")
     rows = manifest["matches"]
-    if not rows or (plan["corpus"] == _FROZEN and len(rows) != 113):
+    pinned = _FROZEN.get(plan["corpus"])
+    if not rows or (pinned and len(rows) != pinned[1]):
         raise ValueError("Unexpected corpus size")
     for row in rows:
         _validate_match(row, plan["corpus"])
@@ -192,7 +200,7 @@ def main() -> int:
     )
     parser.add_argument("--baseline", default="origin/main")
     parser.add_argument("--candidate", default="HEAD")
-    parser.add_argument("--corpus", default=_FROZEN)
+    parser.add_argument("--corpus", default=BASE_CORPUS)
     parser.add_argument("--manifest-sha256")
     parser.add_argument(
         "--hero-coverage",
@@ -202,7 +210,7 @@ def main() -> int:
     parser.add_argument(
         "--bex-mechanics",
         action="store_true",
-        help="Include per-hero coverage and frozen Bex & Bogg checks on hy-682-v1",
+        help="Include per-hero coverage and frozen Bex & Bogg checks on hy-682-v1 or hy-728-v1",
     )
     parser.add_argument("--include-estimates", action="store_true")
     parser.add_argument("--output", type=Path, help="New local report directory")

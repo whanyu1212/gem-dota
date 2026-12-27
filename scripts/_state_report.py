@@ -16,6 +16,9 @@ from typing import Any
 
 from scripts._state_heroes import ALIASES, CHECKS, COUNTS, HISTORIES, REQUIRED
 
+BASE_CORPUS = "hy-682-v1"
+BEX_CORPUS = "hy-728-v1"
+
 _PHASES = ("parse", "parquet", "ipc", "read_parquet", "ipc_validate_compare", "verify")
 _METRICS = {
     "parse_cpu_s": "Parse CPU (s)",
@@ -310,12 +313,26 @@ def _write_heroes(output: Path, totals: dict[str, Counter[str]]) -> None:
             writer.writerow({"hero": name, **row})
 
 
-def _check_bex(output: Path, results: list[dict], mode: str) -> list[str]:
-    fixture = Path(__file__).resolve().parents[1] / "benchmarks/bex-hy-682-v1.csv"
-    with fixture.open(encoding="utf-8") as file:
-        reader = csv.DictReader(file)
-        columns = list(reader.fieldnames or ())
-        expected = {int(row.pop("match_id")): {k: int(v) for k, v in row.items()} for row in reader}
+def _bex_fixtures(corpus: str) -> tuple[list[str], dict[int, dict[str, int]]]:
+    versions = [BASE_CORPUS]
+    if corpus == BEX_CORPUS:
+        versions.append(BEX_CORPUS)
+    columns: list[str] = []
+    expected: dict[int, dict[str, int]] = {}
+    for version in versions:
+        fixture = Path(__file__).resolve().parents[1] / f"benchmarks/bex-{version}.csv"
+        with fixture.open(encoding="utf-8") as file:
+            reader = csv.DictReader(file)
+            columns.extend(key for key in reader.fieldnames or () if key not in columns)
+            for row in reader:
+                mid = int(row.pop("match_id"))
+                _require(mid not in expected, f"duplicate frozen Bex match {mid}")
+                expected[mid] = {k: int(v) for k, v in row.items()}
+    return columns, expected
+
+
+def _check_bex(output: Path, results: list[dict], mode: str, corpus: str) -> list[str]:
+    columns, expected = _bex_fixtures(corpus)
     failures = []
     candidates = {}
     for result in results:
@@ -421,7 +438,7 @@ def write_report(
         writer.writeheader()
         writer.writerows(ordered)
     if plan.get("bex_mechanics"):
-        failures.extend(_check_bex(output, results, modes[-1]))
+        failures.extend(_check_bex(output, results, modes[-1], plan["corpus"]))
     summary = _readme(plan, ordered, failures)
     if plan.get("bex_mechanics"):
         summary += "\n[Bex & Bogg mechanics](bex.csv) lists candidate observations for every match, including negative controls.\n"

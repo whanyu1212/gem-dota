@@ -179,8 +179,10 @@ def _run(
         result["heroes"] = measure_heroes(match, tables, replay["horn"], replay["end"])
     if bex_mechanics:
         from scripts._state_bex import measure_bex
+        from scripts._state_bex_cases import check_cases
 
         result["bex"] = measure_bex(match, tables)
+        check_cases(match, tables)
     if check_prefix:
         del tables
         result.update(_prefix(match, path, config, root, replay))

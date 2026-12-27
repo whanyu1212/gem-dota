@@ -214,12 +214,20 @@ def test_alias_improvement_can_pass_an_older_baseline(tmp_path, hero_batch, brok
     assert write_report(tmp_path, *hero_batch) is not broken
 
 
-def test_bex_frozen_evidence_detects_shared_loss_and_control_false_positive(tmp_path, batch):
+@pytest.mark.parametrize("corpus", ["hy-682-v1", "hy-728-v1"])
+def test_bex_frozen_evidence_detects_shared_loss_and_control_false_positive(
+    tmp_path, batch, corpus
+):
     plan, matches, results = batch
     plan["bex_mechanics"] = True
+    plan["corpus"] = corpus
     with (Path(__file__).parents[1] / "benchmarks/bex-hy-682-v1.csv").open() as file:
         fixtures = list(csv.DictReader(file))
     assert len(fixtures) == 18
+    if corpus == "hy-728-v1":
+        with (Path(__file__).parents[1] / "benchmarks/bex-hy-728-v1.csv").open() as file:
+            fixtures.extend(csv.DictReader(file))
+        assert len({r["match_id"] for r in fixtures}) == 32
     for row in fixtures:
         match = _match(int(row.pop("match_id")), "7.42")
         matches.append(match)
@@ -241,6 +249,16 @@ def test_bex_frozen_evidence_detects_shared_loss_and_control_false_positive(tmp_
     assert evidence[9165330107]["rubick_shriek"] == "5"
     assert evidence[9165301617]["morphling_eldritch_grasp"] == "1"
     assert evidence[9165298331]["tracker_ends"] == "32"
+    if corpus == "hy-728-v1":
+        assert evidence[9172101051]["rubick_tendril"] == "2"
+        assert evidence[9171946591]["morphling_shriek_stop"] == "1"
+        assert evidence[9165348656]["rubick_tendril"] == "0"
+        for side in ("baseline", "candidate"):
+            del final[9172101051][side]["bex"]["rubick_tendril"]
+        assert not write_report(tmp_path, *batch)
+        assert "rubick_tendril" in (tmp_path / "README.md").read_text()
+        for side in ("baseline", "candidate"):
+            final[9172101051][side]["bex"]["rubick_tendril"] = 2
     for side in ("baseline", "candidate"):
         del final[9165348656][side]["bex"]["consumed"]
     control["candidate"]["bex"]["tendril"] = 1
