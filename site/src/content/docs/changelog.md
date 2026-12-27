@@ -8,6 +8,37 @@ This page is a curated narrative summary of the parser, validation, and site cha
 
 It is intentionally short-range. The full per-release SemVer history lives in the canonical [CHANGELOG.md](https://github.com/whanyu1212/gem-dota/blob/main/CHANGELOG.md).
 
+## December 2026 — Historical state and team perspective (v0.19.0)
+
+[Did they see the gank coming?](cookbook/gank-warning.md) checks what the
+victim's team could see **one tick before the first hit**. Pass
+`perspective="radiant"` or `perspective="dire"` to `match.at()` to separate
+current sightings from last-seen positions. The [team view](reference/models.md#team-perspective)
+also supports visible entities, combat counts, item-use history and optional
+enemy HP and mana observations.
+
+From the spectator view, inspect [fight readiness](cookbook/fight-readiness.md),
+[spell cooldowns](cookbook/fight-cooldowns.md), [BKB availability](cookbook/bkb-deaths.md)
+or [courier cargo](cookbook/courier-deaths.md). Use PyArrow to
+[export state histories](reference/api.md#exporting-historical-state)
+for analysis across many ticks. Tracking estimates remain separately opt-in.
+
+**Upgrading from 0.18.2** — Ordinary parsing still leaves indexing off.
+`state=True` now adds buildings and units. Keep the previous layer selection
+with the configuration below. The richer hero and courier histories can
+still increase memory use.
+
+```python
+import gem
+
+layers = gem.StateConfig.from_layers("heroes", "wards", "runes", "couriers")
+match = gem.parse("match.dem", state=layers)
+```
+
+Partial replays now preserve 64-bit match IDs from GameRules. Recheck joins
+that used those IDs. Historical ward queries also leave the placer unknown
+until the replay supplies it. Match JSON stays at schema version 4.
+
 ## December 2026 — Patch 7.42a hero support (Bex), updated protos, and `match.at()` foundation (v0.18.2)
 
 A non-breaking additive release (#402, #416–#417) adding Patch 7.42a hero
