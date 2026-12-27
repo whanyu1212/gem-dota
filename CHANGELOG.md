@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Select `--corpus hy-728-v1` for 127 on-demand replays. With `--bex-mechanics`,
+  check the 14 additional Bex & Bogg games for Scepter transitions, copied
+  spells, Tendril outcomes and summon ownership (HY-728).
+
 - Run the on-demand state corpus with `--bex-mechanics` to check Bex & Bogg
   casts, modifiers and summons against frozen replay observations (HY-727).
 

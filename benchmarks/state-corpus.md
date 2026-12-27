@@ -60,8 +60,9 @@ and zone. Confirm ownership before any manual deletion.
 
 ## What a pass means
 
-The controller checks the version, SHA-256 and 113 entries of the frozen
-`hy-682-v1` manifest before provisioning. On the VM each archive and resulting
+The controller checks the pinned SHA-256, version and size before provisioning.
+The default `hy-682-v1` has 113 replays. Select `--corpus hy-728-v1` for
+the same 113 plus 14 Bex & Bogg matches. On the VM each archive and resulting
 replay must match its recorded size and SHA-256. Each replay runs in five
 configurations per build. The larger replays start first and the first build
 alternates between pairs.
@@ -156,13 +157,41 @@ coverage of unplayed heroes, unused mechanics or every tick.
 
 ## Bex & Bogg regression checks
 
-Add `--bex-mechanics` to the GCE command for `hy-682-v1`. This includes
-`--hero-coverage` and runs after timing in the final mode on both builds.
-Each build must match the [frozen observations](bex-hy-682-v1.csv) from
-the HY-727 audit. The 18 listed picks are all 7.42 build 7053. The other
-95 matches, including two bans, must have zero Bex evidence. Use ordinary
-hero coverage for other corpora. Adding another corpus requires reviewing
-its own opportunities before setting expectations.
+Add `--bex-mechanics` to include `--hero-coverage` and check both builds
+after timing in the final mode. For the expanded set, run
+
+```bash
+uv run --no-project --python 3.10 python scripts/validate_state_corpus.py \
+  --baseline origin/main --candidate HEAD --corpus hy-728-v1 \
+  --bex-mechanics --backend gce --output /tmp/gem-state-127
+```
+
+Both versions use the [18 original picks](bex-hy-682-v1.csv) from build
+7053 and the same 95 negative controls, including two bans. The controls
+must have zero Bex evidence. Only `hy-728-v1` adds the [14 new picks](bex-hy-728-v1.csv)
+and their additional copied-spell columns. The new games are mode 22 on
+7.42 builds 7050, 7057 and 7058. Two are league games. This sample does
+not cover Captains Mode picks or a later patch. For unreviewed corpora
+use `--hero-coverage` alone.
+
+Under `corpus/versions/hy-728-v1/` in the private bucket, `manifest.json`
+lists all 127 matches, preserving the original object paths and hashes.
+`supplement.json` lists just the 14 additions with their source and build,
+and pins the parent manifest. The original screening files and checksums
+are under `evidence/`. Their preview paths describe staging. Use the
+versioned manifest to locate the promoted archives.
+
+The [tick checks](../scripts/_state_bex_cases.py) cover three transitions
+from Scepter item to consumed modifier, overlapping Tendrils, simultaneous
+and near-simultaneous copied casts, Morphling with Shard, and a Lesser
+Horror changing owner within one life. A normal Horror end followed by
+two Lesser starts records timing only. Match 9172101051 has two windows
+around uncompleted casting phases from the source audit. The validator
+checks for a stray cast or summon there. It cannot identify why a phase
+ended. In 9172103960 two Tendrils have no recorded damage, slow or kills.
+In 9170903340 the cast at tick 89398 has three attributed deaths despite
+no damage or slow. These distinctions prevent labeling a quiet cast as a
+confirmed miss.
 
 Read `bex.csv` for candidate values by match. Zero in a first-tick column
 means no such observation in that replay. The report names differing
