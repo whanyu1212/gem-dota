@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Track Cosmic Horrors, Lesser Horrors and Tendrils in spectator unit
+  queries and Arrow and Parquet exports (HY-727). Ownership changes
+  preserve a life, and a reused handle can start a new one.
+
 - Opt into enemy HP and mana observations with `StateConfig(capture_vitals=True)`
   and `match.at(..., perspective="radiant", include_vitals=True)` (HY-637).
   Each value and maximum has its own write tick and pause-adjusted age.

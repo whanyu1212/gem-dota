@@ -19,6 +19,8 @@ struct Fixture {
 const HERO: u32 = 0;
 const CONTROLLER: u32 = 1;
 const CREEP: u32 = 2;
+const HORROR: u32 = 3;
+const ADDITIVE: u32 = 4;
 const LIVE: &[u32] = &[0, 2, 3, 51, 50];
 
 impl Fixture {
@@ -28,7 +30,13 @@ impl Fixture {
 
     fn with_hero(hero: &str) -> Self {
         let mut r = replay(
-            &[hero, "CDOTAPlayerController", "CDOTA_BaseNPC_Creep_Lane"],
+            &[
+                hero,
+                "CDOTAPlayerController",
+                "CDOTA_BaseNPC_Creep_Lane",
+                "CDOTA_Unit_Bex_CosmicHorror",
+                "CDOTA_BaseNPC_Additive",
+            ],
             &[
                 "m_lifeState",
                 "m_iTeamNum",
@@ -39,9 +47,22 @@ impl Fixture {
                 "m_nPlayerID",
                 "m_hAssignedHero",
                 "m_bIsWaitingToSpawn",
+                "m_iUnitNameStringTableIndex",
+                "m_bIsSummoned",
+                "m_nPlayerOwnerID",
+                "m_iIsControllableByPlayer64",
             ],
         );
         for (name, keys) in [
+            (
+                "UnitNames",
+                &[
+                    "npc_dota_bex_cosmic_horror",
+                    "npc_dota_bex_cosmic_horror_lesser",
+                    "npc_dota_bex_tendril",
+                    "npc_dota_invisible_vision_source",
+                ][..],
+            ),
             ("ActiveModifiers", &["0"][..]),
             (
                 "ModifierNames",
@@ -72,6 +93,17 @@ impl Fixture {
         let mut c = EntityCollectors::new([], 1).with_unit_state();
         c.on_schema(r.entity_manager.as_ref().unwrap().schema());
         Self { r, c }
+    }
+    fn reset_entities(&mut self) {
+        self.r
+            .entity_manager
+            .as_mut()
+            .unwrap()
+            .on_server_info(&CsvcMsgServerInfo {
+                max_classes: Some(5),
+                ..Default::default()
+            })
+            .unwrap();
     }
     fn entity(&mut self, index: u32, command: u32, class: u32, serial: u32, values: &[u32]) {
         message(
@@ -129,6 +161,123 @@ impl Fixture {
         assert!(states.next().is_none());
         first
     }
+}
+
+#[test]
+fn bex_summons_require_matching_class_name_and_flag() {
+    for (class, name, summoned) in [
+        (HORROR, 2, 1),
+        (ADDITIVE, 0, 1),
+        (ADDITIVE, 1, 1),
+        (ADDITIVE, 3, 1),
+        (ADDITIVE, 9, 1),
+        (HORROR, 9, 1),
+        (HORROR, 0, 0),
+        (ADDITIVE, 2, 0),
+        (CREEP, 0, 1),
+    ] {
+        let mut f = Fixture::new();
+        f.entity(
+            1,
+            2,
+            class,
+            0,
+            &[0, 2, 3, 51, 60, 0, 0, 0, 0, name, summoned],
+        );
+        f.packet(1, &[]);
+        assert_eq!(f.at(1), None, "class {class}, name {name}, flag {summoned}");
+    }
+}
+
+#[test]
+fn horror_observation_requires_positive_evidence_and_survives_dormancy() {
+    let mut f = Fixture::new();
+    f.entity(1, 2, HORROR, 0, &[0, 2, 3, 51, 60, 0, 0, 0, 0, 0]);
+    f.packet(1, &[]);
+    f.entity(1, 0, 0, 0, &[0, 2, 3, 51, 60, 0, 0, 0, 0, 0, 1]);
+    f.packet(2, &[]);
+    f.entity(1, 1, 0, 0, &[]);
+    f.packet(3, &[]);
+    f.entity(1, 0, 0, 0, LIVE);
+    f.packet(4, &[]);
+
+    assert_eq!(f.at(1), None);
+    assert_eq!(f.at(2).unwrap().status.life_start_tick, 1);
+    assert_eq!(f.at(3), None);
+    assert_eq!(f.at(4).unwrap().status.life_start_tick, 1);
+}
+
+#[test]
+fn horror_transfer_preserves_life_but_reuse_after_death_starts_a_new_one() {
+    let mut f = Fixture::with_hero("CDOTA_Unit_Hero_Bex");
+    f.entity(3, 2, HERO, 0, LIVE);
+    f.entity(4, 2, CONTROLLER, 0, &[0, 3, 0, 0, 0, 0, 8, 3]);
+    f.entity(5, 2, CONTROLLER, 0, &[0, 2, 0, 0, 0, 0, 2, 7]);
+    f.entity(1, 2, HORROR, 0, &[0, 3, 3, 51, 60, 0, 0, 0, 0, 0, 1, 8, 0]);
+    f.packet(10, &[]);
+    f.entity(1, 0, 0, 0, &[0, 2, 5]);
+    f.packet(12, &[(1, 1, 1)]);
+    f.entity(1, 0, 0, 0, &[1]);
+    f.packet(13, &[]);
+    f.entity(1, 0, 0, 0, &[0, 3, 3, 30, 30, 0, 0, 0, 0, 1, 1]);
+    f.packet(15, &[]);
+
+    let first = f.at(11).unwrap().status;
+    assert_eq!(first.kind, UnitKind::Summon);
+    assert_eq!(
+        first.unit_name.as_deref(),
+        Some("npc_dota_bex_cosmic_horror")
+    );
+    assert_eq!(
+        (first.life_start_tick, first.team, first.owner_player_id),
+        (10, 3, Some(8))
+    );
+    let changed = f.at(12).unwrap();
+    assert_eq!(changed.status_tick, 12);
+    let s = changed.status;
+    assert_eq!(s.kind, UnitKind::Summon);
+    assert_eq!(
+        (s.life_start_tick, s.team, s.owner_player_id),
+        (10, 2, Some(2))
+    );
+    assert_eq!(
+        (s.owner_handle, s.player_owner_id, s.control_mask),
+        (Some(5), Some(8), Some(0))
+    );
+    assert_eq!(f.at(13), None);
+    assert_eq!(f.at(14), None);
+    let next = f.at(15).unwrap();
+    assert_eq!((next.handle, next.status.life_start_tick), (1, 15));
+    assert_eq!(next.status.kind, UnitKind::Summon);
+    assert_eq!(
+        next.status.unit_name.as_deref(),
+        Some("npc_dota_bex_cosmic_horror_lesser")
+    );
+    assert_eq!(next.status.owner_player_id, Some(8));
+}
+
+#[test]
+fn tendril_waits_for_spawn_and_cannot_inherit_a_replaced_owner() {
+    let mut f = Fixture::new();
+    f.entity(3, 2, CONTROLLER, 0, &[0, 2, 0, 0, 0, 0, 4, 8]);
+    f.entity(1, 2, ADDITIVE, 0, &[0, 2, 3, 40, 50, 0, 0, 0, 1, 2, 1]);
+    f.packet(1, &[]);
+    f.entity(1, 0, 0, 0, &[0, 2, 3, 40, 50, 0, 0, 0, 0]);
+    f.packet(2, &[]);
+    f.entity(3, 2, CONTROLLER, 1, &[0, 2, 0, 0, 0, 0, 6, 8]);
+    f.packet(3, &[]);
+    f.entity(1, 2, ADDITIVE, 1, &[0, 2, 3, 40, 50, 0, 0, 0, 0, 3, 1]);
+    f.packet(4, &[]);
+
+    assert_eq!(f.at(1), None);
+    let s = f.at(2).unwrap().status;
+    assert_eq!(s.kind, UnitKind::Summon);
+    assert_eq!(s.unit_name.as_deref(), Some("npc_dota_bex_tendril"));
+    assert_eq!((s.life_start_tick, s.owner_player_id), (2, Some(4)));
+    assert_eq!((s.hp, s.max_hp, s.control_mask), (Some(40), Some(50), None));
+    let stale = f.at(3).unwrap().status;
+    assert_eq!((stale.owner_handle, stale.owner_player_id), (Some(3), None));
+    assert_eq!(f.at(4), None);
 }
 
 const ARC: &str = "CDOTA_Unit_Hero_ArcWarden";
@@ -270,14 +419,7 @@ fn reentry_preserves_life_but_recreation_and_reset_end_observability() {
     f.packet(6, &[]);
     f.entity(1, 2, HERO, 1, &[0, 2, 3, 11, 50, 1]);
     f.packet(7, &[]);
-    f.r.entity_manager
-        .as_mut()
-        .unwrap()
-        .on_server_info(&CsvcMsgServerInfo {
-            max_classes: Some(3),
-            ..Default::default()
-        })
-        .unwrap();
+    f.reset_entities();
     f.packet(8, &[]);
     for t in [2, 4, 6, 8] {
         assert_eq!(f.at(t), None);
@@ -330,14 +472,7 @@ fn a_new_epoch_cannot_inherit_a_previous_hero_owner() {
     f.entity(3, 2, HERO, 0, LIVE);
     f.entity(4, 2, CONTROLLER, 0, &[0, 2, 0, 0, 0, 0, 5, 3]);
     f.packet(1, &[(1, 1, 1)]);
-    f.r.entity_manager
-        .as_mut()
-        .unwrap()
-        .on_server_info(&CsvcMsgServerInfo {
-            max_classes: Some(3),
-            ..Default::default()
-        })
-        .unwrap();
+    f.reset_entities();
     f.entity(1, 2, CREEP, 0, LIVE);
     f.entity(3, 2, HERO, 0, LIVE);
     f.packet(2, &[(1, 1, 1)]);
@@ -351,14 +486,7 @@ fn a_recreated_clone_is_not_excluded_by_an_old_assignment() {
     f.entity(3, 2, HERO, 0, LIVE);
     f.entity(4, 2, CONTROLLER, 0, &[0, 2, 0, 0, 0, 0, 5, 3]);
     f.packet(1, &[]);
-    f.r.entity_manager
-        .as_mut()
-        .unwrap()
-        .on_server_info(&CsvcMsgServerInfo {
-            max_classes: Some(3),
-            ..Default::default()
-        })
-        .unwrap();
+    f.reset_entities();
     f.entity(3, 2, HERO, 0, &[0, 2, 3, 51, 50, 1]);
     f.packet(2, &[]);
     assert_eq!(f.at(2).unwrap().status.kind, UnitKind::Clone);

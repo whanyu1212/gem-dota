@@ -14,6 +14,7 @@ use crate::state::entities::{Entity, resolve_field};
 enum Family {
     Hero,
     Summon,
+    NamedSummon(&'static [&'static str]),
     Split,
     Creep,
 }
@@ -27,6 +28,12 @@ impl Family {
             | "CDOTA_BaseNPC_Invoker_Forged_Spirit"
             | "CDOTA_BaseNPC_Warlock_Golem"
             | "CODTA_Unit_Warlock_Imp" => Self::Summon,
+            // Both Horror forms share a class. Additive also includes vision helpers.
+            "CDOTA_Unit_Bex_CosmicHorror" => Self::NamedSummon(&[
+                "npc_dota_bex_cosmic_horror",
+                "npc_dota_bex_cosmic_horror_lesser",
+            ]),
+            "CDOTA_BaseNPC_Additive" => Self::NamedSummon(&["npc_dota_bex_tendril"]),
             "CDOTA_Unit_Brewmaster_PrimalEarth"
             | "CDOTA_Unit_Brewmaster_PrimalStorm"
             | "CDOTA_Unit_Brewmaster_PrimalFire" => Self::Split,
@@ -60,6 +67,9 @@ impl Family {
             Self::Hero if m.projection => Some(UnitKind::Projection),
             Self::Split => Some(UnitKind::Split),
             Self::Summon if summoned => Some(UnitKind::Summon),
+            Self::NamedSummon(names) if summoned && name.is_some_and(|n| names.contains(&n)) => {
+                Some(UnitKind::Summon)
+            }
             Self::Creep if summoned && name.is_some_and(is_summon) => Some(UnitKind::Summon),
             Self::Creep
                 if name == Some("npc_dota_neutral_mud_golem_split")

@@ -473,7 +473,21 @@ short-lived debuff alone cannot identify the double. On 7.42, the raw
 `clone_flag` was false even on confirmed doubles. Ordinary Arc Warden
 illusions still have `kind="illusion"`.
 
-The layer covers the observed summons of Beastmaster, Enigma, Invoker,
+Bex & Bogg’s Cosmic Horrors, Lesser Horrors and Tendrils appear as
+`kind="summon"` in spectator queries and exports. Use `unit_name` to
+distinguish `npc_dota_bex_cosmic_horror`, `npc_dota_bex_cosmic_horror_lesser`
+and `npc_dota_bex_tendril`. Both Horror forms share a network class.
+Tendrils share theirs with unrelated entities. Gem requires a matching
+class, unit name and summon flag.
+
+In match `9165298331`, handle `6538028` starts lives at ticks 6700 and
+7654. Enchantress takes ownership at ticks 6722 and 7702. Each transfer
+changes the owner and team while preserving `life_start_tick`. A copied
+spell can also produce a Rubick-owned Horror. These observations alone
+cannot identify the originating cast, its victim or a Lesser Horror’s
+parent. Team queries omit these summons.
+
+The layer also covers the observed summons of Beastmaster, Enigma, Invoker,
 Lycan and Warlock, Necronomicon units, controlled skeletons, illusions,
 Meepo clones, Dazzle projections, Brewmaster and controlled mud golem
 splits, and creeps with live domination or Infest evidence. Ordinary lane
