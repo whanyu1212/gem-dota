@@ -20,7 +20,7 @@ jobs:
 
   publish-pypi:
     name: Publish to PyPI
-    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+    if: ${{ github.event_name == 'push' && !github.event.deleted && startsWith(github.ref, 'refs/tags/v') }}
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -37,8 +37,13 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Verify tagged commit is on main or develop
+      - name: Verify release version and tagged commit
         run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml)
+          if [[ -z "$version" || "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Release tag does not match the version in pyproject.toml." >&2
+            exit 1
+          fi
           git fetch origin main develop --no-tags
           if git merge-base --is-ancestor "$GITHUB_SHA" origin/main || git merge-base --is-ancestor "$GITHUB_SHA" origin/develop; then
             echo "Tagged commit is reachable from an allowed branch."
@@ -66,6 +71,23 @@ jobs:
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: dist/
+
+  github-release:
+    name: Create GitHub Release
+    needs: publish-pypi
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Publish the tagged changelog entry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/create_github_release.py
 
   publish-testpypi:
     name: Publish to TestPyPI
