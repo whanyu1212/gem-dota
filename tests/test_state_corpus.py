@@ -32,6 +32,7 @@ def test_planning_cannot_provision(arguments, monkeypatch, capsys, estimates):
     plan = json.loads(capsys.readouterr().out)
     assert plan["include_estimates"] is estimates
     assert plan["hero_coverage"] is False
+    assert plan["bex_mechanics"] is False
     assert plan["modes"] == ["six", "observed", "5hz", "15hz", "full" if estimates else "30hz"]
 
 
@@ -314,3 +315,14 @@ def test_hero_coverage_is_explicit(arguments, capsys):
     assert cli.main() == 0
     assert json.loads(capsys.readouterr().out)["hero_coverage"] is True
     assert "scripts/_state_heroes.py" in cli._RUNNER
+
+
+def test_bex_mechanics_uses_frozen_replays_and_hero_coverage(arguments, capsys):
+    arguments.append("--bex-mechanics")
+    assert cli.main() == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["bex_mechanics"] and plan["hero_coverage"]
+    assert "scripts/_state_bex.py" in cli._RUNNER
+    arguments.extend(["--corpus", "other", "--manifest-sha256", "b" * 64])
+    assert cli.main() == 1
+    assert "requires the frozen" in capsys.readouterr().err

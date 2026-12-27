@@ -310,6 +310,41 @@ def _write_heroes(output: Path, totals: dict[str, Counter[str]]) -> None:
             writer.writerow({"hero": name, **row})
 
 
+def _check_bex(output: Path, results: list[dict], mode: str) -> list[str]:
+    fixture = Path(__file__).resolve().parents[1] / "benchmarks/bex-hy-682-v1.csv"
+    with fixture.open(encoding="utf-8") as file:
+        reader = csv.DictReader(file)
+        columns = list(reader.fieldnames or ())
+        expected = {int(row.pop("match_id")): {k: int(v) for k, v in row.items()} for row in reader}
+    failures = []
+    candidates = {}
+    for result in results:
+        if result["mode"] != mode:
+            continue
+        mid = result["candidate"]["id"]
+        # Every unlisted match is a negative control, including draft bans.
+        wanted = expected.get(mid, {})
+        for side in _SIDES:
+            actual = result[side].get("bex")
+            _require(
+                _counts(actual) and all(re.fullmatch(r"[a-z][a-z0-9_]*", key) for key in actual),
+                f"Match {mid} invalid {side} Bex evidence",
+            )
+            changed = sorted(
+                k for k in actual.keys() | wanted.keys() if actual.get(k, 0) != wanted.get(k, 0)
+            )
+            if changed:
+                failures.append(f"Match {mid} {side} Bex differences in {', '.join(changed)}.")
+        candidates[mid] = result["candidate"]["bex"]
+    _require(expected.keys() <= candidates.keys(), "missing frozen Bex replays")
+    with (output / "bex.csv").open("w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=columns, restval=0, extrasaction="ignore")
+        writer.writeheader()
+        for mid, row in sorted(candidates.items()):
+            writer.writerow({**row, "match_id": mid})
+    return failures
+
+
 def write_report(
     output: Path, plan: dict[str, Any], matches: list[dict[str, Any]], results: list[dict[str, Any]]
 ) -> bool:
@@ -329,6 +364,7 @@ def write_report(
     """
     _require(isinstance(plan, dict), "invalid plan")
     _require(type(plan.get("hero_coverage", False)) is bool, "invalid hero coverage setting")
+    _require(type(plan.get("bex_mechanics", False)) is bool, "invalid Bex mechanics setting")
     modes = plan.get("modes", ())
     _require(_items(modes, _name) and bool(modes), "missing or invalid modes")
     _require(len(set(modes)) == len(modes), "duplicate mode")
@@ -384,7 +420,11 @@ def write_report(
         writer = csv.DictWriter(csv_file, fieldnames=list(ordered[0]))
         writer.writeheader()
         writer.writerows(ordered)
+    if plan.get("bex_mechanics"):
+        failures.extend(_check_bex(output, results, modes[-1]))
     summary = _readme(plan, ordered, failures)
+    if plan.get("bex_mechanics"):
+        summary += "\n[Bex & Bogg mechanics](bex.csv) lists candidate observations for every match, including negative controls.\n"
     if heroes:
         _write_heroes(output, heroes)
         summary += f"\n[Hero coverage](heroes.csv) includes {len(heroes)} candidate heroes across {len(matches)} matches in {modes[-1]} mode.\n"

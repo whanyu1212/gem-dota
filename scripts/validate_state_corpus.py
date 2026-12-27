@@ -41,6 +41,7 @@ _RUNNER = (
     "scripts/benchmark_state_export.py",
     "scripts/_state_worker.py",
     "scripts/_state_heroes.py",
+    "scripts/_state_bex.py",
     "scripts/_state_setup.sh",
     "tests/_state_oracle.py",
     "tests/__init__.py",
@@ -68,6 +69,8 @@ def _plan(args: argparse.Namespace) -> dict:
         raise ValueError("Specify a gs:// bucket using --bucket or GEM_CORPUS_BUCKET")
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", args.corpus):
         raise ValueError("Invalid corpus version")
+    if args.bex_mechanics and args.corpus != _FROZEN:
+        raise ValueError("--bex-mechanics requires the frozen hy-682-v1 corpus")
     digest = args.manifest_sha256
     if args.corpus == _FROZEN:
         if digest and digest != _SHA:
@@ -86,7 +89,8 @@ def _plan(args: argparse.Namespace) -> dict:
         "candidate": _revision(args.candidate),
         "harness": _revision("HEAD"),
         "include_estimates": args.include_estimates,
-        "hero_coverage": args.hero_coverage,
+        "hero_coverage": args.hero_coverage or args.bex_mechanics,
+        "bex_mechanics": args.bex_mechanics,
         "modes": ["six", "observed", "5hz", "15hz", "full" if args.include_estimates else "30hz"],
         "workers": 16 if args.machine_type == "c3-standard-22" else 6,
     }
@@ -194,6 +198,11 @@ def main() -> int:
         "--hero-coverage",
         action="store_true",
         help="Check per-hero coverage in the final mode and write heroes.csv",
+    )
+    parser.add_argument(
+        "--bex-mechanics",
+        action="store_true",
+        help="Include per-hero coverage and frozen Bex & Bogg checks on hy-682-v1",
     )
     parser.add_argument("--include-estimates", action="store_true")
     parser.add_argument("--output", type=Path, help="New local report directory")

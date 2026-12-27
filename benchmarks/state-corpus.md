@@ -153,3 +153,43 @@ unknown also fails. This check leaves enemy vitals disabled. Inspect
 fail the comparison except for repaired alias failures. A passing report
 measures observed opportunities and API agreement. It cannot establish
 coverage of unplayed heroes, unused mechanics or every tick.
+
+## Bex & Bogg regression checks
+
+Add `--bex-mechanics` to the GCE command for `hy-682-v1`. This includes
+`--hero-coverage` and runs after timing in the final mode on both builds.
+Each build must match the [frozen observations](bex-hy-682-v1.csv) from
+the HY-727 audit. The 18 listed picks are all 7.42 build 7053. The other
+95 matches, including two bans, must have zero Bex evidence. Use ordinary
+hero coverage for other corpora. Adding another corpus requires reviewing
+its own opportunities before setting expectations.
+
+Read `bex.csv` for candidate values by match. Zero in a first-tick column
+means no such observation in that replay. The report names differing
+fields and `results.json` retains the counters for each build. Inspect the
+replay before revising an expectation, even if both builds agree.
+
+- Columns starting with `bex_`, `rubick_` or `morphling_` count ability
+  events by caster. Only Grasp casts have named targets here. Hero-flagged
+  casts must agree with each player's totals, including copied spells. A cast level can lead a sampled
+  level (`level_lag`). Check agreement again 30 ticks later without
+  backfilling the earlier sample.
+- `item` and `consumed` count Tendril casts with inventory or consumed
+  modifier evidence at the cast tick. Match 9165348656 has both paths
+  at different times. `shard` is the end-of-match player flag.
+  `normal`, `lesser` and `tendril` count distinct unit lives. A Lesser
+  Horror in a Shard game does not identify the parent that split.
+- Modifier columns use the suffix after `modifier_bex_` and count starts
+  on canonical heroes across all casters. Keep Grasp latch and pull,
+  transformation and active form, Shriek Stop casts and radial effects,
+  and Engorge victim and ejection observations separate. Their counts
+  need not match. Avoid inferring forced targets, barrier amounts or paths.
+- `writes` includes refreshes. Compare every payload with spectator
+  state, require a single payload per instance, and check disappearance
+  at clear or replacement (`ends`).
+  An early intrinsic precedes the first hero sample in each pick
+  (`early`). Check it at that first sample. `stacks` counts explicit
+  Madness tracker values including zero. `stack_change` records whether
+  two successive explicit values differed within one instance.
+  `tracker_ends` counts observed resets, with no assumption about expiry
+  or dispel. These checks share the parser and cannot prove engine truth.

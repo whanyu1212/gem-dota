@@ -212,3 +212,41 @@ def test_alias_improvement_can_pass_an_older_baseline(tmp_path, hero_batch, brok
         bex.update(alias_checks=82, alias_failures=82 if side == "baseline" or broken else 0)
         heroes["npc_dota_hero_bex"] = bex
     assert write_report(tmp_path, *hero_batch) is not broken
+
+
+def test_bex_frozen_evidence_detects_shared_loss_and_control_false_positive(tmp_path, batch):
+    plan, matches, results = batch
+    plan["bex_mechanics"] = True
+    with (Path(__file__).parents[1] / "benchmarks/bex-hy-682-v1.csv").open() as file:
+        fixtures = list(csv.DictReader(file))
+    assert len(fixtures) == 18
+    for row in fixtures:
+        match = _match(int(row.pop("match_id")), "7.42")
+        matches.append(match)
+        for mode in plan["modes"]:
+            result = _result(match, mode)
+            results.append(result)
+            if mode == "full":
+                for side in ("baseline", "candidate"):
+                    result[side]["bex"] = {k: int(v) for k, v in row.items() if int(v)}
+    final = {r["candidate"]["id"]: r for r in results if r["mode"] == "full"}
+    control = final[matches[0]["match_id"]]
+    for r in final.values():
+        for side in ("baseline", "candidate"):
+            r[side].setdefault("bex", {})
+    assert write_report(tmp_path, *batch)
+    with (tmp_path / "bex.csv").open() as file:
+        evidence = {int(r["match_id"]): r for r in csv.DictReader(file)}
+    assert evidence[9165348656]["first_consumed_tick"] == "54162"
+    assert evidence[9165330107]["rubick_shriek"] == "5"
+    assert evidence[9165301617]["morphling_eldritch_grasp"] == "1"
+    assert evidence[9165298331]["tracker_ends"] == "32"
+    for side in ("baseline", "candidate"):
+        del final[9165348656][side]["bex"]["consumed"]
+    control["candidate"]["bex"]["tendril"] = 1
+    assert not write_report(tmp_path, *batch)
+    report = (tmp_path / "README.md").read_text()
+    assert "consumed" in report and "tendril" in report
+    del control["candidate"]["bex"]
+    with pytest.raises(ValueError, match="invalid candidate Bex"):
+        write_report(tmp_path, *batch)

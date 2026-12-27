@@ -166,8 +166,8 @@ def test_worker_round_trip_from_committed_fixture(tmp_path, monkeypatch, capsys)
 
 
 def test_measure_keeps_mismatch_locations_without_values(tmp_path, monkeypatch, capsys):
-    def run(path, config, root, *, check_prefix, hero_coverage):
-        assert not hero_coverage
+    def run(path, config, root, *, check_prefix, hero_coverage, bex_mechanics):
+        assert not hero_coverage and not bex_mechanics
         assert check_prefix and config.estimate_tracking
         return {
             "examples": [{"tick": 10, "field": "heroes[0].hp", "expected": "10", "actual": "12"}],
