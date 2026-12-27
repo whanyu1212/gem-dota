@@ -35,10 +35,9 @@ what it cost and what followed. It doesn't score plays or decide whether a Rosha
 "converted"; the [recipes](#recipes) show how to answer questions like that from the
 facts, in code you can change.
 
-**Patch 7.42:** gem has caught up with Dota 2 patch 7.42 (constants, camps,
-fountain anchors, Tormentor drops, and gold ledger fields) and has been checked
-against tournament and ranked replays across all 127 heroes. Because 7.42 is still
-new, do expect the occasional edge case here and there — if you hit one, please
+**Patch 7.42** includes Bex & Bogg. The [historical state checks](https://github.com/whanyu1212/gem-dota/blob/main/benchmarks/state-corpus.md)
+cover 127 replays across patches 7.39–7.42, with all 128 heroes represented.
+If you find an edge case, please
 [open an issue](https://github.com/whanyu1212/gem-dota/issues) with the match ID.
 
 ## Install
@@ -51,7 +50,8 @@ pip install gem-dota
 uv add gem-dota
 ```
 
-Parquet export also needs `pyarrow` or `fastparquet`
+Historical state export needs `pyarrow` for both Arrow and Parquet.
+DataFrame Parquet export accepts either `pyarrow` or `fastparquet`
 ([engine notes](https://whanyu1212.github.io/gem-dota/reference/dataframes)).
 
 The wheels include the Rust parser for CPython on Linux (x86-64 and ARM64),
@@ -153,12 +153,26 @@ for result in gem.parse_many("replays/", state=True):
         print(result.path, snapshot.game_time_str, len(snapshot.wards))
 ```
 
+To check what Radiant could see before a fight, enable movement samples
+and query the tick before it started. The team view keeps current sightings
+separate from the last observed positions of hidden enemies.
+
+```python
+import gem
+
+match = gem.parse("match.dem", state=gem.StateConfig(movement_hz=15))
+for fight in match.fights:
+    view = match.at(tick=fight.start_tick - 1, perspective="radiant")
+    print(fight.start_tick, len(view.visible_enemies), len(view.last_seen_enemies))
+```
+
 ## Recipes
 
 The [historical state recipes](https://whanyu1212.github.io/gem-dota/cookbook/questions#game-state-and-decision-making)
 use `match.at()` to compare health, mana and cooldowns at fight openings,
 check Black King Bar just before a hero dies, and inspect what a courier
-carried when it died.
+carried when it died. [Did they see the gank coming?](https://whanyu1212.github.io/gem-dota/cookbook/gank-warning)
+walks through the victim team's view just before the first hit.
 
 The [recipes](https://whanyu1212.github.io/gem-dota/cookbook/questions) answer one
 question each from gem's facts and pandas. Each page includes a worked example

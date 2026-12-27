@@ -55,7 +55,7 @@ def hero_meta(npc_name: str) -> dict[str, Any]
 
 Return the full hero metadata dict, or an empty dict if not found.
 
-Source: [src/gem/catalog/heroes.py:76](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/catalog/heroes.py#L76)
+Source: [src/gem/catalog/heroes.py:79](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/catalog/heroes.py#L79)
 
 ### `hero_id`
 
@@ -65,7 +65,7 @@ def hero_id(npc_name: str) -> int
 
 Return the numeric Dota 2 hero ID for an ``npc_dota_hero_*`` name.
 
-Source: [src/gem/catalog/heroes.py:88](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/catalog/heroes.py#L88)
+Source: [src/gem/catalog/heroes.py:91](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/catalog/heroes.py#L91)
 
 ## Module `gem.catalog.items`
 

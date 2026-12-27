@@ -7,148 +7,76 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-27
+
+Reconstruct a fight from the spectator's view or from the observations
+available to Radiant or Dire. Query individual ticks with `match.at()`
+or export spectator histories for analysis across many matches.
+
+### Upgrading from 0.18.2
+
+- Ordinary `gem.parse()` still leaves historical indexing off. Match JSON
+  stays at schema version 4. Existing DataFrame and Parquet tables keep
+  their schemas. Historical state exports have their own schema version 1.
+- `state=True` and `StateConfig()` now index buildings and units in addition
+  to heroes, wards, runes and couriers. To keep the four-layer selection,
+  pass `state=gem.StateConfig.from_layers("heroes", "wards", "runes", "couriers")`.
+  Even with those four layers, richer histories take additional time and
+  memory. With indexing enabled, each successful `parse_many` result
+  retains its own index.
+- Recheck cached IDs and joins for partial replays that used the GameRules
+  fallback. These IDs now retain their high bits.
+- If you build from source, rebuild the native extension together with the
+  Python package. The minimum Python version remains 3.10.
+
 ### Added
 
-- Select `--corpus hy-728-v1` for 127 on-demand replays. With `--bex-mechanics`,
-  check the 14 additional Bex & Bogg games for Scepter transitions, copied
-  spells, Tendril outcomes and summon ownership (HY-728).
-
-- Run the on-demand state corpus with `--bex-mechanics` to check Bex & Bogg
-  casts, modifiers and summons against frozen replay observations (HY-727).
-
-- Include visible Cosmic Horrors, Lesser Horrors and Tendrils as anonymous
-  summons in team queries with `include_entities=True` (HY-727). Losing
-  vision ends the sighting. The view omits the form, caster and owner.
-
-- Track Cosmic Horrors, Lesser Horrors and Tendrils in spectator unit
-  queries and Arrow and Parquet exports (HY-727). Ownership changes
-  preserve a life, and a reused handle can start a new one.
-
-- Opt into enemy HP and mana observations with `StateConfig(capture_vitals=True)`
-  and `match.at(..., perspective="radiant", include_vitals=True)` (HY-637).
-  Each value and maximum has its own write tick and pause-adjusted age.
-  Losing vision clears all four fields. Existing spectator exports are unchanged.
-
-- Add `include_combat=True` to Radiant and Dire queries for anonymous combat
-  counts at a tick and historical enemy item uses matched by visible hero
-  name (HY-637). Item observations persist in fog and do not establish
+- **Historical queries** (HY-636, #420–#424, #431–#435). Inspect hero
+  inventories, ability and item cooldowns, facing, respawn and buyback
+  timers, active modifiers and teleport channels. Check courier health and
+  cargo, building health, glyph and backdoor protection. Follow supported
+  summons, illusions, clones and converted units by handle and life start
+  tick, including ownership changes. `gem.parse_many()` now accepts `state`.
+- **Movement, creeps and projectiles** (HY-636, #436–#438). Sample living
+  heroes and couriers at 5–30 Hz with `StateConfig(movement_hz=15)`.
+  Explicitly select `creeps` for lane and siege creeps or `projectiles`
+  for launch events and linear flights. Straight-line tracking estimates
+  require `estimate_tracking=True` and remain separate from observations.
+- **Team perspective** (HY-637, #445–#449, #453). Query
+  `match.at(tick=..., perspective="radiant")` or `perspective="dire"`.
+  Use `HeroVisibilityIndex` for intervals and last-seen positions with
+  pause-aware ages. Movement samples supply positions. Opt into anonymous
+  visible entities with `include_entities=True` or combat counts and
+  historical enemy item uses with `include_combat=True`. An observed item
+  use remains in the history after vision ends. It does not establish
   current inventory.
+- **Enemy vitals** (HY-637, #453). Enable `StateConfig(capture_vitals=True)`
+  and request `include_vitals=True` in a team query. Observed HP, mana
+  and their maxima have independent write ticks and ages. Losing vision
+  clears those fields.
+- **State exports** (HY-636, #439). With PyArrow installed, stream named
+  Arrow batches with `gem.iter_state_batches()` or write a new dataset
+  with `gem.write_state_parquet()`. Exporting tracking estimates also
+  requires `include_estimates=True`.
+- **Bex & Bogg** (HY-727, #455–#456). Spectator queries and exports track
+  Cosmic Horrors, Lesser Horrors and Tendrils. Team queries show visible
+  summons anonymously and drop the sighting when vision ends.
+- **Cookbook** (HY-636, HY-637, #425–#430, #445–#446). Inspect
+  [fight readiness](examples/cookbook/fight_readiness.py),
+  [cooldowns](examples/cookbook/fight_cooldowns.py),
+  [BKB availability before death](examples/cookbook/bkb_deaths.py),
+  [courier cargo](examples/cookbook/courier_deaths.py) and
+  [gank warning time](examples/cookbook/gank_warning.py).
+- **Replay validation** (HY-682, HY-684, HY-727, HY-728, #442, #444, #454, #457–#458).
+  The [on-demand GCP validator](benchmarks/state-corpus.md) compares two
+  revisions. Select `--corpus hy-728-v1 --bex-mechanics` for 127 replays,
+  per-hero coverage and Bex & Bogg checks. The default remains 113 replays.
 
-- Request visible non-hero entities with
-  `match.at(tick=..., perspective="radiant", include_entities=True)` (HY-637).
-  Each anonymous observation reports a category, affiliation and the tick
-  when the current period of visibility began. The default stays hero-only.
+### Changed
 
-- Query Radiant or Dire hero observations with
-  `match.at(tick=..., perspective="radiant")` or `perspective="dire"` (HY-637).
-  The immutable team view separates visible samples from hidden heroes'
-  last-seen positions. Spectator queries remain the default.
-
-- Retrieve a team's last visible hero position with
-  `HeroVisibilityIndex.last_seen()` when hero movement is enabled (HY-637).
-  The [gank warning recipe](examples/cookbook/gank_warning.py) now reports
-  the observation tick, position, pause-aware age and time hidden immediately
-  before damage. Ordinary parses still provide visibility counts.
-
-- Query one team's recorded hero visibility with `gem.HeroVisibilityIndex`
-  after parsing (HY-637). Use `at()` for a replay tick or `intervals()` for a
-  half-open window, including time with unknown visibility. The
-  [gank warning recipe](examples/cookbook/gank_warning.py) measures each
-  attacker's visibility to the victim's team before the first logged hit.
-
-- Compare historical state and export performance across two commits with
-  the [on-demand GCP replay validator](benchmarks/state-corpus.md) (HY-684).
-  Tracking estimates remain opt-in.
-
-- Export indexed world-state histories as named Arrow batches with
-  `gem.iter_state_batches()` or a separate Parquet dataset with
-  `gem.write_state_parquet()` (HY-636). Tracking estimates require both
-  `estimate_tracking=True` at parse time and `include_estimates=True` at
-  export. Existing parse defaults, JSON and DataFrame tables are unchanged.
-
-- Select `gem.StateConfig.from_layers("projectiles")` to query projectile events
-  and open linear flights with estimated positions through `match.at(tick=...)`
-  (HY-636). Set `estimate_tracking=True` separately to include straight-line
-  tracking estimates. The six default layers and exports are unchanged.
-
-- Select `gem.StateConfig.from_layers("creeps")` to query living lane and siege
-  creeps through `match.at(tick=...).creeps` (HY-636). Each row reports its
-  observed life, variant, health, ownership and latest world position.
-  The six default layers and hero/courier movement sampling stay unchanged.
-
-- Sample living heroes and couriers at packet end with
-  `gem.StateConfig(movement_hz=15)` (HY-636). Select 5–30 Hz up to the
-  recorded packet rate. The optional `movement` field on `match.at()` rows
-  reports XY, the full entity handle, sample age and last position change.
-  Existing positions and default sampling remain unchanged.
-
-- Inspect supported living summons, illusions, clones, projections, split units
-  and converted creeps with `match.at(tick=...).units` (HY-636). Enable
-  `state=True` or select the `units` layer. Each observation separates current
-  ownership, control and copied hero identity, and identifies the current life
-  even when an illusion reuses a handle.
-
-- Query tower, barracks, Ancient, fountain and outpost health, life state,
-  position and team with `match.at(tick=...).buildings` (HY-636). Enable
-  `state=True` or select the `buildings` layer. Destroyed buildings remain
-  available with the tick when their health first reached zero. The same
-  layer tracks glyph and backdoor effects per building. Use `state.glyph(2)`
-  or `state.glyph(3)` for team glyph uses, cooldowns and available charges
-  where the replay reports them.
-
-- With the heroes layer enabled, `match.at()` now exposes `HeroState.teleport`
-  (HY-636). Inspect the reported start, planned destination, Travel target
-  handle when available, and pause-aware time left on an observed TP channel.
-
-- `match.at()` now reports `HeroState.active_modifiers` with the opt-in heroes
-  layer (HY-636). Inspect individual instances, stacks, sources and observation
-  ticks, including duplicates. Reported durations never trigger inferred expiry.
-
-- Fight Cooldowns (HY-636) follows four Dire spells through fights 20, 26
-  and 30 in match 8974053011. Compare the opening readings with the replay
-  clock, jump to casts and inspect each spell’s previous and next use.
-
-- BKB at Death (HY-636) compares six deaths across three replays. Inspect
-  main-slot cooldowns, key events, observation ticks and damage by type in
-  each hero’s final five seconds.
-
-- The Courier Cargo Timeline (HY-636) follows Centaur’s Tangos, Earthshaker’s
-  Magic Stick and Winter Wyvern’s five-item shipment in three replays. Compare
-  the owner’s HP and mana with lane net worth, XP, last hits and denies as
-  items move between the stash, courier and hero.
-
-- The Fight Readiness cookbook viewer (HY-636) compares both lineups at
-  all 33 fight openings in match 8974053011. Inspect a hero's inventory,
-  cooldowns, respawn and observation ages, then play the selected fight.
-
-- Four historical state cookbook recipes (HY-636) use `match.at()` to
-  compare resources and spell cooldowns at fight openings, check Black King
-  Bar before hero deaths and inspect courier cargo at death. Each script
-  returns a pandas table and supports single replays and batches.
-
-- `gem.parse_many(..., state=True)` enables `match.at()` on each successful
-  result (HY-636). Pass a `StateConfig` to select layers, just as in
-  `gem.parse()`. Indexing stays off by default and leaves serialized output unchanged.
-
-- Historical courier health, life state and carried items in `match.at()`
-  (HY-636). The opt-in couriers layer tracks each courier by full handle,
-  with its observed owner and separate timing for status, inventory and
-  movement samples. Default parsing and serialized match data are unchanged.
-
-- Historical hero facing, respawn and buyback cooldowns in `match.at()`
-  (HY-636). The opt-in heroes layer exposes yaw, observed engine timestamps
-  and pause-aware remaining seconds with independent observation ticks.
-  Default parsing and serialized match data are unchanged.
-
-- Historical ability and item cooldowns in `match.at()` (HY-636). With the
-  heroes layer enabled, `HeroState.cooldowns` reports each learned ability's
-  or held item's last observed remaining seconds, length, slot, handle and
-  observation tick. Missing readings stay distinct from zero.
-
-- Historical hero inventory in `match.at()` (HY-636). With the heroes layer
-  enabled, `HeroState.inventory` reports occupied main, backpack, stash, TP and
-  neutral slots, item handles, names, both charge counts and the tick of the last
-  observed change. Default parsing and serialized match data are unchanged.
+- Historical courier queries follow first observation, removal and
+  replacement between samples. A dead courier can remain in the result
+  until its entity is removed.
 
 ### Fixed
 
@@ -3107,7 +3035,8 @@ combat-log layers. The supported top-level API (`gem.parse`, `gem.ParsedMatch`,
 - CLI and example scripts, including HTML match report.
 - Validation, fuzzing, and parser robustness foundations.
 
-[Unreleased]: https://github.com/whanyu1212/gem-dota/compare/v0.18.2...HEAD
+[Unreleased]: https://github.com/whanyu1212/gem-dota/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/whanyu1212/gem-dota/compare/v0.18.2...v0.19.0
 [0.18.2]: https://github.com/whanyu1212/gem-dota/compare/v0.18.1...v0.18.2
 [0.18.1]: https://github.com/whanyu1212/gem-dota/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/whanyu1212/gem-dota/compare/v0.17.1...v0.18.0
