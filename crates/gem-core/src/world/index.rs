@@ -11,7 +11,7 @@ use crate::collectors::{
     HeroInventory, HeroTimer, HeroVisibilityEvent, InventoryHistory, Movement, MovementHistory,
     PlayerSnapshot, Rune, Teleport, UnitHistory, UnitState, VisibilityState, WardEvent, WardType,
 };
-use crate::collectors::{HeroVitals, VitalsHistory, projectiles};
+use crate::collectors::{HeroVitals, SummonSightings, VitalsHistory, projectiles};
 use crate::state::game_clock::{ClockError, GameClock, ParseTimestampError, parse_timestamp};
 
 use super::config::{StateConfig, StateLayers};
@@ -459,6 +459,7 @@ pub struct StateIndex {
     wards: Vec<WardRecord>,
     runes: Vec<RuneRecord>,
     movement: Option<Box<MovementHistory>>,
+    summon_sightings: Option<SummonSightings>,
     vitals: Option<Box<VitalsHistory>>,
     units: Vec<UnitHistory>,
     creeps: Option<CreepHistory>,
@@ -471,6 +472,19 @@ pub struct StateIndex {
 }
 
 impl StateIndex {
+    pub(crate) fn with_summon_sightings(mut self, history: Option<SummonSightings>) -> Self {
+        self.summon_sightings = history;
+        self
+    }
+
+    /// Anonymous (team, visible since) rows for summons requiring live unit-name evidence.
+    #[must_use]
+    pub fn visible_summons(&self, team: u8, tick: u32) -> Vec<(u8, u32)> {
+        self.summon_sightings
+            .as_ref()
+            .map_or_else(Vec::new, |h| h.at(team, tick))
+    }
+
     pub(crate) fn with_vitals(mut self, history: Option<Box<VitalsHistory>>) -> Self {
         if self.config.capture_vitals() {
             self.vitals = history;
@@ -633,6 +647,7 @@ impl StateIndex {
             wards,
             runes,
             movement: None,
+            summon_sightings: None,
             vitals: None,
             units: Vec::new(),
             creeps: None,

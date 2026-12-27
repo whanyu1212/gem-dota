@@ -105,6 +105,14 @@ category, team and visibility start. Never use row order to track a unit.
 | Structures | `tower`, `barracks`, `ancient`, `outpost`, `fountain` |
 | Other units | `courier`, `roshan`, `tormentor`, selected `summon` and `split` classes |
 
+Cosmic Horrors, Lesser Horrors and Tendrils all appear as `kind="summon"`.
+Gem checks the live unit name, summon flag and life state as well as the
+observing team's visibility bit. This excludes unrelated vision helpers
+that share a network class with Tendrils. A summon can be visible while
+its caster is hidden. The row gives no form, caster, owner or health.
+Death or loss of vision ends the sighting. Seeing the same slot again
+starts a fresh interval.
+
 Only recognized network classes qualify. Hero copies, generic NPCs and
 unrecognized classes are omitted. The replay mask cannot establish a unit's
 life state or what a player noticed. The view supplies no raw names, owners,
@@ -485,7 +493,8 @@ In match `9165298331`, handle `6538028` starts lives at ticks 6700 and
 changes the owner and team while preserving `life_start_tick`. A copied
 spell can also produce a Rubick-owned Horror. These observations alone
 cannot identify the originating cast, its victim or a Lesser Horror’s
-parent. Team queries omit these summons.
+parent. [Team queries](#visible-non-hero-entities) show only anonymous
+sightings while the summons are visible.
 
 The layer also covers the observed summons of Beastmaster, Enigma, Invoker,
 Lycan and Warlock, Necronomicon units, controlled skeletons, illusions,

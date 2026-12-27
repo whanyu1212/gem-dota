@@ -19,6 +19,7 @@ mod runes;
 #[cfg(test)]
 mod test_entities;
 mod units;
+pub(crate) use units::team::History as SummonSightings;
 mod visibility;
 mod vitals;
 pub use vitals::HeroVitals;
@@ -107,6 +108,7 @@ pub struct CollectedRecords {
 
 /// Lean collector output for `parse_match`, omitting fields assembly recomputes or ignores.
 pub struct MatchCollectorRecords {
+    pub(crate) summon_sightings: Option<SummonSightings>,
     pub(crate) vitals: Option<Box<VitalsHistory>>,
     pub draft: Vec<DraftEvent>,
     pub courier: Vec<CourierSnapshot>,
@@ -159,6 +161,7 @@ pub struct EntityCollectors {
     courier: CourierCollector,
     modifier_batch: Option<Box<modifiers::ModifierBatch>>,
     movement: Option<Box<MovementTracker>>,
+    summon_sightings: Option<Box<units::team::Tracker>>,
     vitals: Option<Box<vitals::Tracker>>,
     projectiles: Option<Box<projectiles::Tracker>>,
     unit_tracker: Option<Box<UnitTracker>>,
@@ -184,6 +187,7 @@ impl EntityCollectors {
             courier: CourierCollector::new(courier_interval),
             modifier_batch: None,
             movement: None,
+            summon_sightings: None,
             vitals: None,
             projectiles: None,
             unit_tracker: None,
@@ -215,6 +219,7 @@ impl EntityCollectors {
 
         if config.layers.contains(StateLayers::HEROES) {
             self = self.with_hero_inventory();
+            self.summon_sightings = Some(Box::default());
         }
         let units = config.layers.contains(StateLayers::UNITS);
         let creeps = config.layers.contains(StateLayers::CREEPS);
@@ -344,6 +349,7 @@ impl EntityCollectors {
             .map(|t| (t.histories, t.glyphs.history))
             .unzip();
         MatchCollectorRecords {
+            summon_sightings: self.summon_sightings.map(|t| t.finish(replay.tick)),
             vitals: self.vitals.map(|tracker| tracker.finish(replay.tick)),
             draft: self.draft.finish(),
             courier: self.courier.finish(),
@@ -375,6 +381,11 @@ impl EntityCollectors {
 
     #[inline]
     fn begin_entity(&mut self, entity: &Entity, op: EntityOp) -> DispatchEntry {
+        if op.has(EntityOp::ENTERED)
+            && let Some(tracker) = &mut self.summon_sightings
+        {
+            tracker.on_enter(entity);
+        }
         if let Some(tracker) = &mut self.building_tracker {
             tracker.on_entity(entity, op);
         }
@@ -538,6 +549,9 @@ impl ReplayObserver for EntityCollectors {
             tracker.on_schema(schema);
         }
         if let Some(tracker) = &mut self.vitals {
+            tracker.on_schema(schema);
+        }
+        if let Some(tracker) = &mut self.summon_sightings {
             tracker.on_schema(schema);
         }
         self.canonical.on_schema(schema);
@@ -778,6 +792,9 @@ impl ReplayObserver for EntityCollectors {
             tracker.packet_end(replay);
         }
         self.visibility.on_packet_end(replay, &self.canonical);
+        if let Some(tracker) = &mut self.summon_sightings {
+            tracker.on_packet_end(replay, &self.visibility);
+        }
         if let Some(tracker) = &mut self.vitals {
             tracker.on_packet_end(replay, &self.canonical, &self.visibility);
         }

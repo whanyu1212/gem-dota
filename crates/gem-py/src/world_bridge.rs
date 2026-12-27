@@ -407,6 +407,10 @@ impl NativeStateIndex {
         self.inner.config().capture_vitals()
     }
 
+    fn visible_summons(&self, team: u8, tick: u32) -> Vec<(u8, u32)> {
+        self.inner.visible_summons(team, tick)
+    }
+
     fn enemy_vitals(&self, team: u8, player: usize, tick: u32) -> Option<VitalsRow> {
         let v = self.inner.enemy_vitals(team, player, tick)?;
         Some((v.hp, v.max_hp, v.mana, v.max_mana))

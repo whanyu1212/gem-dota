@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Include visible Cosmic Horrors, Lesser Horrors and Tendrils as anonymous
+  summons in team queries with `include_entities=True` (HY-727). Losing
+  vision ends the sighting. The view omits the form, caster and owner.
+
 - Track Cosmic Horrors, Lesser Horrors and Tendrils in spectator unit
   queries and Arrow and Parquet exports (HY-727). Ownership changes
   preserve a life, and a reused handle can start a new one.

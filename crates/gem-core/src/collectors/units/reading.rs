@@ -136,6 +136,27 @@ pub(super) struct Paths {
 }
 
 impl Paths {
+    pub(super) fn named_summon(s: &SendTableSchema, id: SerializerId) -> Option<Self> {
+        let Family::NamedSummon(_) = Family::from_class(&s.serializers()[id.index()].name)? else {
+            return None;
+        };
+        Self::new(s, id, false)
+    }
+
+    pub(super) fn summon_team(&self, state: EntityReplayState<'_>, e: &Entity) -> Option<u8> {
+        let team @ (2 | 3) = read_integer(e, &self.team)? else {
+            return None;
+        };
+        if !self.alive(e) || read_integer(e, &self.waiting) != Some(0) {
+            return None;
+        }
+        let name = self.unit_name(state, e)?;
+        let kind = self
+            .family
+            .kind(self, e, Some(&name), &Evidence::default())?;
+        (kind == UnitKind::Summon).then_some(team as u8)
+    }
+
     pub fn new(s: &SendTableSchema, id: SerializerId, creeps: bool) -> Option<Self> {
         let family = Family::from_class(&s.serializers()[id.index()].name)?;
         let f = |n: &str| resolve_field(s, id, n);
