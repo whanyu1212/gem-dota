@@ -33,9 +33,8 @@ def _expect(
     match: gem.ParsedMatch, tick: int, label: str, actual: object, expected: object
 ) -> None:
     if actual != expected:
-        raise ValueError(
-            f"Match {match.match_id} tick {tick} {label}: expected {expected}, got {actual}"
-        )
+        # Worker stderr reaches the controller. Keep replay payloads on the VM.
+        raise ValueError(f"Match {match.match_id} tick {tick} {label} mismatch")
 
 
 def _casts(match: gem.ParsedMatch, tick: int, spell: str, *casters: str) -> None:

@@ -221,6 +221,9 @@ def test_bex_frozen_evidence_detects_shared_loss_and_control_false_positive(
     plan, matches, results = batch
     plan["bex_mechanics"] = True
     plan["corpus"] = corpus
+    # An intermediate mode has no mechanics observations.
+    plan["modes"].insert(1, "observed")
+    results.extend(_result(match, "observed") for match in matches)
     with (Path(__file__).parents[1] / "benchmarks/bex-hy-682-v1.csv").open() as file:
         fixtures = list(csv.DictReader(file))
     assert len(fixtures) == 18

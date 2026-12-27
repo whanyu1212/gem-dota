@@ -358,17 +358,30 @@ def test_only_supplement_can_reuse_base_version_paths(match):
         )
 
 
-def test_supplement_requires_all_127_replays(monkeypatch, match):
-    data = json.dumps({"version": "hy-728-v1", "schema_version": 1, "matches": [match]}).encode()
+@pytest.mark.parametrize("size", [126, 127, 128])
+def test_supplement_requires_all_127_replays(monkeypatch, match, size):
+    rows = [
+        match
+        | {
+            "match_id": mid,
+            "dem": f"{mid}.dem",
+            "dem_sha256": f"{mid:064x}",
+            "object": f"corpus/versions/hy-728-v1/matches/{mid}.dem.bz2",
+        }
+        for mid in range(1, size + 1)
+    ]
+    data = json.dumps({"version": "hy-728-v1", "schema_version": 1, "matches": rows}).encode()
     monkeypatch.setattr(
         subprocess, "run", lambda *a, **kw: subprocess.CompletedProcess([], 0, data)
     )
-    with pytest.raises(ValueError, match="corpus size"):
-        cli._manifest(
-            {
-                "corpus": "hy-728-v1",
-                "manifest_sha256": hashlib.sha256(data).hexdigest(),
-                "bucket": "gs://bucket",
-                "project": "test-project",
-            }
-        )
+    plan = {
+        "corpus": "hy-728-v1",
+        "manifest_sha256": hashlib.sha256(data).hexdigest(),
+        "bucket": "gs://bucket",
+        "project": "test-project",
+    }
+    if size == 127:
+        assert cli._manifest(plan) == data
+    else:
+        with pytest.raises(ValueError, match="corpus size"):
+            cli._manifest(plan)

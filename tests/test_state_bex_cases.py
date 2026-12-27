@@ -33,8 +33,9 @@ def test_copied_shrieks_retain_both_casters(mid, caster, copy, original):
     match = Record(match_id=mid, combat_log=casts)
     check_cases(match, {})
     casts[0] = _cast(copy, "bex", "shriek")
-    with pytest.raises(ValueError, match=f"{mid} tick {copy} bex_shriek casters"):
+    with pytest.raises(ValueError) as exc:
         check_cases(match, {})
+    assert str(exc.value) == f"Match {mid} tick {copy} bex_shriek casters mismatch"
 
 
 def test_morphling_shard_checked_at_both_casts():
@@ -66,7 +67,9 @@ def test_transfer_follows_same_lesser_life():
         )
 
     units = {83839: lesser(8), 83840: lesser(4)}
-    match = Record(match_id=9172117183, at=lambda tick: Record(units=[units[tick]]))
+    unrelated = lesser(8)
+    unrelated.handle += 1
+    match = Record(match_id=9172117183, at=lambda tick: Record(units=[units[tick], unrelated]))
     check_cases(match, {})
     units[83840].owner_player_id = 8
     with pytest.raises(ValueError, match="83840 .*owner"):
@@ -107,10 +110,17 @@ def test_scepter_transition_and_quiet_casts():
         )
     }
     check_cases(match, tables)
-    lives[71034] = []
+    # The expected owner and handle cannot substitute for a Tendril name.
+    other = _tendril(3410113, 71034, 3)
+    other.unit_name = "npc_dota_bex_cosmic_horror"
+    lives[71034] = [other]
     with pytest.raises(ValueError, match="71034 .*tendril lives"):
         check_cases(match, tables)
     lives[71034] = [first]
+    lives[71693] = []
+    with pytest.raises(ValueError, match="71693 .*tendril lives"):
+        check_cases(match, tables)
+    lives[71693] = [first]
     states[95483] = upgraded
     with pytest.raises(ValueError, match="95483 .*consumed"):
         check_cases(match, tables)
@@ -142,7 +152,9 @@ def test_deaths_without_tendril_damage_exclude_self_death():
         attacker_name="npc_dota_bex_tendril",
         target_name="npc_dota_bex_tendril",
     )
-    events = [_cast(89398), self_death, *deaths]
+    earlier = CombatLogEntry(89367, CombatLogType.DAMAGE, inflictor_name="bex_tendril")
+    unrelated = CombatLogEntry(89399, CombatLogType.DAMAGE, inflictor_name="bex_shriek")
+    events = [_cast(89398), self_death, earlier, unrelated, *deaths]
     unit = _tendril(2541264, 89412, 6)
     match = Record(
         match_id=9170903340,
@@ -155,6 +167,13 @@ def test_deaths_without_tendril_damage_exclude_self_death():
         )
     }
     check_cases(match, tables)
+    slow = tables["state_modifiers"]
+    tables["state_modifiers"] = pa.table(
+        {"first_observed_tick": [90162], "name": ["modifier_bex_tendril_slow"]}
+    )
+    with pytest.raises(ValueError, match="89398 Tendril slow"):
+        check_cases(match, tables)
+    tables["state_modifiers"] = slow
     events.append(CombatLogEntry(89368, CombatLogType.DAMAGE, attacker_name="npc_dota_bex_tendril"))
     with pytest.raises(ValueError, match="89398 Tendril damage"):
         check_cases(match, tables)
@@ -171,12 +190,12 @@ def test_no_cast_windows_track_only_bex_and_include_spawn_boundaries():
     units = [_tendril(7128417, 94140, 3), _tendril(16253828, 94184, 6)]
     match = Record(match_id=9172101051, combat_log=casts, at=lambda tick: Record(units=units))
 
-    def tables(owner):
+    def tables(owner, start=90134):
         return {
             "state_unit_status": pa.table(
                 {
                     "unit_name": ["npc_dota_bex_tendril"] * 2,
-                    "life_start_tick": [62855, 90134],
+                    "life_start_tick": [62855, start],
                     "owner_player_id": [3, owner],
                 }
             )
@@ -187,8 +206,9 @@ def test_no_cast_windows_track_only_bex_and_include_spawn_boundaries():
     with pytest.raises(ValueError, match="94184 .*tendril lives"):
         check_cases(match, tables(6))
     units[1].owner_player_id = 6
-    with pytest.raises(ValueError, match="90116 Bex Tendril starts"):
-        check_cases(match, tables(3))
+    for start in (90108, 90134):
+        with pytest.raises(ValueError, match="90116 Bex Tendril starts"):
+            check_cases(match, tables(3, start))
     casts.append(_cast(62834))
     with pytest.raises(ValueError, match="62836 Bex Tendril casts"):
         check_cases(match, tables(6))
