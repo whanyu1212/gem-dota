@@ -48,7 +48,13 @@ def _changed_tables(first: Path, second: Path) -> list[str]:
 
 
 def _measure(
-    filename: str, mode: str, root: Path, previous: Path | None, *, hero_coverage: bool = False
+    filename: str,
+    mode: str,
+    root: Path,
+    previous: Path | None,
+    *,
+    hero_coverage: bool = False,
+    bex_mechanics: bool = False,
 ) -> None:
     # Each invocation runs in its own release environment. Compare only after
     # recording the timings and process peak, before disposing of both exports.
@@ -62,6 +68,7 @@ def _measure(
         root,
         check_prefix=final,
         hero_coverage=final and hero_coverage,
+        bex_mechanics=final and bex_mechanics,
     )
     # Preserve reproducible failure locations without copying replay values.
     data["examples"] = [
@@ -150,10 +157,12 @@ if __name__ == "__main__":
     if len(sys.argv) == 1:
         _main()
     else:
+        plan = json.loads(Path("plan.json").read_bytes())
         _measure(
             sys.argv[1],
             sys.argv[2],
             Path(sys.argv[3]),
             Path(sys.argv[4]) if len(sys.argv) > 4 else None,
-            hero_coverage=json.loads(Path("plan.json").read_bytes()).get("hero_coverage", False),
+            hero_coverage=plan.get("hero_coverage", False),
+            bex_mechanics=plan.get("bex_mechanics", False),
         )

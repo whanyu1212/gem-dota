@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Run the on-demand state corpus with `--bex-mechanics` to check Bex & Bogg
+  casts, modifiers and summons against frozen replay observations (HY-727).
+
 - Include visible Cosmic Horrors, Lesser Horrors and Tendrils as anonymous
   summons in team queries with `include_entities=True` (HY-727). Losing
   vision ends the sighting. The view omits the form, caster and owner.
