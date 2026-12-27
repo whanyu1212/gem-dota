@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     import pyarrow as pa
 
     import gem
+    from gem.combat.log import CombatLogEntry
 
 _BEX = "npc_dota_hero_bex"
 _TRACKER = "modifier_bex_madness_tracker"
@@ -33,9 +34,7 @@ def _scepter(hero: HeroState, tick: int, counts: Counter[str]) -> None:
         counts["missing_scepter_history"] += 1
         return
     item = any(i.name == "item_ultimate_scepter" for i in hero.inventory.items)
-    consumed = any(
-        m.name == "modifier_item_ultimate_scepter_consumed" for m in hero.active_modifiers
-    )
+    consumed = "modifier_item_ultimate_scepter_consumed" in {m.name for m in hero.active_modifiers}
     if item == consumed:
         counts["ambiguous_scepter"] += 1
         return
@@ -52,7 +51,7 @@ def _casts(match: gem.ParsedMatch, counts: Counter[str]) -> None:
             counts["unknown_shard"] += 1
         else:
             counts["shard"] = bex.aghanims_shard
-    uses: Counter[str] = Counter()
+    uses: Counter[tuple[str, str]] = Counter()
     for event in match.combat_log:
         name = event.inflictor_name or ""
         if event.log_type != "ABILITY" or not name.startswith("bex_"):
@@ -66,24 +65,40 @@ def _casts(match: gem.ParsedMatch, counts: Counter[str]) -> None:
             counts["unexpected_target"] += 1
         if event.target_name:
             counts["targets"] += 1
-        if event.attacker_name != _BEX or not bex:
-            continue
-        uses[name] += 1
-        hero = match.at(tick=event.tick).player(bex.player_id)
-        if hero is None:
-            counts["missing_caster"] += 1
-            continue
-        if hero.ability_levels.get(name) != event.ability_level:
-            counts["level_lag"] += 1
-            later = match.at(tick=event.tick + 30).player(bex.player_id)
-            if later is None or later.ability_levels.get(name) != event.ability_level:
-                counts["level_unresolved"] += 1
-        if name == "bex_shriek_stop":
-            counts.setdefault("first_stop_tick", event.tick)
-        if name == "bex_tendril":
-            _scepter(hero, event.tick, counts)
-    if bex and uses != {k: v for k, v in bex.ability_uses.items() if k.startswith("bex_")}:
+        if event.attacker_is_hero:
+            uses[event.attacker_name, name] += 1
+        if event.attacker_name == _BEX and bex:
+            _cast_state(match, bex.player_id, event, counts)
+
+    totals = Counter(
+        {
+            (player.hero_name, name): value
+            for player in match.players
+            for name, value in player.ability_uses.items()
+            if name.startswith("bex_")
+        }
+    )
+    if uses != totals:
         counts["aggregate_mismatch"] += 1
+
+
+def _cast_state(
+    match: gem.ParsedMatch, pid: int, event: CombatLogEntry, counts: Counter[str]
+) -> None:
+    name = event.inflictor_name
+    hero = match.at(tick=event.tick).player(pid)
+    if hero is None:
+        counts["missing_caster"] += 1
+        return
+    if hero.ability_levels.get(name) != event.ability_level:
+        counts["level_lag"] += 1
+        later = match.at(tick=event.tick + 30).player(pid)
+        if later is None or later.ability_levels.get(name) != event.ability_level:
+            counts["level_unresolved"] += 1
+    if name == "bex_shriek_stop":
+        counts.setdefault("first_stop_tick", event.tick)
+    if name == "bex_tendril":
+        _scepter(hero, event.tick, counts)
 
 
 def _identity(mod: ActiveModifier) -> tuple[int, int, int]:
@@ -139,12 +154,18 @@ def _transition(
         counts["writes"] += 1
         if not same:
             counts[mod.name.removeprefix("modifier_bex_")] += 1
-        if mod not in (active or ()):
+        if [m for m in active or () if _identity(m) == _identity(mod)] != [mod]:
             counts["modifier_mismatch"] += 1
-        if mod.name == _TRACKER and mod.stack_count is not None:
-            counts["stacks"] += 1
-            if same and old and old.stack_count is not None and old.stack_count != mod.stack_count:
-                counts["stack_change"] = 1
+        if mod.name == _TRACKER:
+            _stack(old if same else None, mod.stack_count, counts)
+
+
+def _stack(previous: ActiveModifier | None, value: int | None, counts: Counter[str]) -> None:
+    if value is None:
+        return
+    counts["stacks"] += 1
+    if previous and previous.stack_count is not None and previous.stack_count != value:
+        counts["stack_change"] = 1
 
 
 def measure_bex(match: gem.ParsedMatch, tables: dict[str, pa.Table]) -> dict[str, int]:

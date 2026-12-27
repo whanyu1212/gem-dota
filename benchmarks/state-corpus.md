@@ -170,8 +170,8 @@ fields and `results.json` retains the counters for each build. Inspect the
 replay before revising an expectation, even if both builds agree.
 
 - Columns starting with `bex_`, `rubick_` or `morphling_` count ability
-  events by caster. Only Grasp casts have named targets here. Bex's own
-  casts must agree with player totals. A cast level can lead a sampled
+  events by caster. Only Grasp casts have named targets here. Hero-flagged
+  casts must agree with each player's totals, including copied spells. A cast level can lead a sampled
   level (`level_lag`). Check agreement again 30 ticks later without
   backfilling the earlier sample.
 - `item` and `consumed` count Tendril casts with inventory or consumed
@@ -185,7 +185,8 @@ replay before revising an expectation, even if both builds agree.
   and Engorge victim and ejection observations separate. Their counts
   need not match. Avoid inferring forced targets, barrier amounts or paths.
 - `writes` includes refreshes. Compare every payload with spectator
-  state and check disappearance at clear or replacement (`ends`).
+  state, require a single payload per instance, and check disappearance
+  at clear or replacement (`ends`).
   An early intrinsic precedes the first hero sample in each pick
   (`early`). Check it at that first sample. `stacks` counts explicit
   Madness tracker values including zero. `stack_change` records whether

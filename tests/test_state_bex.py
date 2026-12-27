@@ -35,6 +35,7 @@ def _cast(tick, name, caster="bex", target=""):
     return CombatLogEntry(
         tick,
         CombatLogType.ABILITY,
+        attacker_is_hero=True,
         attacker_name="npc_dota_hero_" + caster,
         inflictor_name="bex_" + name,
         target_name=target,
@@ -52,15 +53,19 @@ def test_copies_and_stop_are_separate_from_bex_casts_and_radial_effect(tables):
         _cast(16672, "eldritch_grasp", target="npc_dota_hero_axe"),
         stop,
         replace(stop, log_type=CombatLogType.DAMAGE),
-        _cast(5, "other", "rubick"),
+        replace(_cast(5, "other", "rubick"), inflictor_name="rubick_spell_steal"),
     ]
-    casts[-1].inflictor_name = "rubick_spell_steal"
+    rubick = Record(
+        hero_name="npc_dota_hero_rubick", ability_uses={"bex_shriek": 1, "rubick_spell_steal": 1}
+    )
+    morph = Record(hero_name="npc_dota_hero_morphling", ability_uses={"bex_cosmic_horrors": 1})
     states = {
         (16672, 3): Record(ability_levels={}),
         (16702, 3): Record(ability_levels=spells),
         (35292, 3): Record(ability_levels=spells),
     }
-    assert measure_bex(_match(states, casts, [bex]), tables) == {
+    match = _match(states, casts, [bex, rubick, morph])
+    assert measure_bex(match, tables) == {
         "pick": 1,
         "bex_shriek_stop": 1,
         "first_stop_tick": 35292,
@@ -70,6 +75,8 @@ def test_copies_and_stop_are_separate_from_bex_casts_and_radial_effect(tables):
         "bex_eldritch_grasp": 1,
         "targets": 1,
     }
+    rubick.ability_uses = {"bex_engorge": 1, "rubick_spell_steal": 1}
+    assert measure_bex(match, tables)["aggregate_mismatch"] == 1
 
 
 def test_tendril_uses_cast_time_scepter_and_counts_distinct_lesser_lives(tables):
@@ -160,6 +167,9 @@ def test_madness_refresh_explicit_zero_omission_and_reset_on_reuse(tables):
         "stacks": 3,
         "stack_change": 1,
     }
+    states[40434, 0].active_modifiers = (original, zero)
+    assert measure_bex(match, tables)["modifier_mismatch"] == 1
+    states[40434, 0].active_modifiers = (zero,)
     states[40436, 0].active_modifiers = (zero,)
     states[40439, 0].active_modifiers = (fresh,)
     result = measure_bex(match, tables)
@@ -190,3 +200,47 @@ def test_distinct_modifier_evidence_and_first_eligible_sample(tables, name, tick
     if tick < start:
         expected["early"] = 1
     assert measure_bex(_match(states), tables) == expected
+
+
+def test_incomplete_evidence_does_not_pass_as_a_clean_cast(tables):
+    bex = Record(hero_name="npc_dota_hero_bex", player_id=4, ability_uses={}, aghanims_shard=None)
+    casts = [_cast(1, "shriek", "axe"), _cast(2, "eldritch_grasp"), _cast(3, "shriek")]
+    states = {(2, 4): None, (3, 4): Record(ability_levels={}), (33, 4): Record(ability_levels={})}
+    assert measure_bex(_match(states, casts, [bex]), tables) == {
+        "pick": 1,
+        "unknown_shard": 1,
+        "unexpected_caster": 1,
+        "unexpected_target": 1,
+        "bex_eldritch_grasp": 1,
+        "missing_caster": 1,
+        "bex_shriek": 1,
+        "level_lag": 1,
+        "level_unresolved": 1,
+        "aggregate_mismatch": 1,
+    }
+
+
+def test_unrelated_replacement_ends_the_track_without_inheriting_stacks(tables):
+    first = _mod("madness_tracker", 4052, 1, 10)
+    other = replace(_mod("shriek", 4054, 2), name="modifier_other")
+    second = _mod("madness_tracker", 4056, 3, 2)
+    tables["state_modifiers"] = _history(first, other, second)
+    states = {(m.observed_tick, 0): Record(active_modifiers=(m,)) for m in (first, other, second)}
+    states[4057, 0] = Record(active_modifiers=())
+    assert measure_bex(_match(states), tables) == {
+        "madness_tracker": 2,
+        "ends": 2,
+        "tracker_ends": 2,
+        "writes": 2,
+        "stacks": 2,
+    }
+
+
+def test_equal_refresh_and_new_serial_are_not_stack_changes(tables):
+    start = _mod("madness_tracker", 4052, 1, 8)
+    refresh = replace(start, observed_tick=4054)
+    fresh = _mod("madness_tracker", 4056, 2, 3)
+    tables["state_modifiers"] = _history(start, refresh, fresh)
+    states = {(m.observed_tick, 0): Record(active_modifiers=(m,)) for m in (start, refresh, fresh)}
+    states[4057, 0] = Record(active_modifiers=())
+    assert "stack_change" not in measure_bex(_match(states), tables)
