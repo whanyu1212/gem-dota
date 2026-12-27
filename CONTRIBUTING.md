@@ -103,10 +103,20 @@ bash scripts/release.sh 0.3.1
 bash scripts/release.sh 0.3.1 --push
 ```
 
-Publishing to PyPI is driven by `.github/workflows/cd.yml`, which triggers on a
-pushed `v*` tag. So without `--push` the script leaves the commit and tag local;
-push them (`git push origin HEAD && git push origin v<version>`) when you are ready
-to publish.
+For a release prepared by PR, merge it first and push only the matching
+`v<version>` tag on the merged commit. CD checks that the tag matches
+`pyproject.toml` and the commit is on `main` or `develop` before publishing.
+
+After PyPI succeeds, the **Create GitHub Release** job publishes the matching
+`## [<version>]` section of the tagged changelog with a link to PyPI.
+Use repository-relative links in that section. Versions with a suffix such
+as `rc1` are marked as prereleases. An older stable release leaves a newer
+stable release marked Latest.
+
+If only the GitHub step fails, rerun that job in Actions. Existing releases
+and drafts are left untouched. If the tagged changelog entry is missing,
+create the GitHub Release manually against the existing tag. Leave the
+published tag in place and avoid repeating the PyPI upload.
 
 CI builds and tests the five CPython `abi3` wheels and an sdist on pull requests.
 The CD workflow runs the same build for a release tag or manual dispatch. The

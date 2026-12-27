@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- After a successful PyPI publish, CD now creates a GitHub Release from
+  the tagged changelog entry. Reruns preserve existing release notes.
+
 ## [0.19.0] - 2026-12-27
 
 Reconstruct a fight from the spectator's view or from the observations
