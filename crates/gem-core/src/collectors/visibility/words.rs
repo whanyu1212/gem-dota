@@ -67,6 +67,13 @@ impl TeamWords {
             .serializer
             .and_then(|id| self.paths.get(id.index()).and_then(Option::as_ref))
         else {
+            // An alias can replace the team entity at the same slot and serial.
+            // Never authorize sightings with its predecessor's mask.
+            if op.has(EntityOp::ENTERED) && self.teams[side].take().is_some() {
+                self.values[side].fill(None);
+                self.dirty = true;
+                return true;
+            }
             return false;
         };
         let updated = entity.state.updated_paths();

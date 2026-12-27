@@ -13,10 +13,18 @@ use crate::state::entities::{EntityError, EntityManager};
 use prost::Message;
 
 pub(super) fn replay(classes: &[&str], fields: &[&str]) -> Replay {
+    replay_with_schema(classes, fields, |_| {})
+}
+
+pub(super) fn replay_with_schema(
+    classes: &[&str],
+    fields: &[&str],
+    customize: impl FnOnce(&mut CsvcMsgFlattenedSerializer),
+) -> Replay {
     let mut replay = Replay::default();
     let n = classes.len() as i32;
     let m = fields.len() as i32;
-    let flat = CsvcMsgFlattenedSerializer {
+    let mut flat = CsvcMsgFlattenedSerializer {
         symbols: classes
             .iter()
             .chain(fields)
@@ -40,6 +48,7 @@ pub(super) fn replay(classes: &[&str], fields: &[&str]) -> Replay {
             .collect(),
         ..Default::default()
     };
+    customize(&mut flat);
     let tables = CDemoSendTables {
         data: Some(flat.encode_length_delimited_to_vec()),
     };
@@ -116,6 +125,10 @@ pub(super) fn message(
             bits.put(v, 8);
         }
     }
+    submit(replay, collectors, bits);
+}
+
+pub(super) fn submit(replay: &mut Replay, collectors: &mut EntityCollectors, bits: Bits) {
     replay
         .entity_manager
         .as_mut()

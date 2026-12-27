@@ -403,9 +403,18 @@ impl VisibilityCollector {
         hero: &Entity,
         slot: usize,
     ) -> bool {
-        self.is_active((hero.index, hero.serial))
-            && self.words.live_visible(manager, 1 - slot / 5, hero.index)
-            && self.words.states(hero.index)[1 - slot / 5] == VisibilityState::Visible
+        self.visible_to_side(manager, hero, 1 - slot / 5)
+    }
+
+    pub(super) fn visible_to_side(
+        &self,
+        manager: &crate::state::entities::EntityManager,
+        entity: &Entity,
+        side: usize,
+    ) -> bool {
+        self.is_active((entity.index, entity.serial))
+            && self.words.live_visible(manager, side, entity.index)
+            && self.words.states(entity.index)[side] == VisibilityState::Visible
     }
 
     fn sample_words(&mut self, heroes: &[Option<&Entity>; players::PLAYERS]) {

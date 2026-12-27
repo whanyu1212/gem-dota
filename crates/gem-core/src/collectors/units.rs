@@ -6,6 +6,7 @@ mod creeps;
 pub use creeps::{CreepHistory, CreepIdentity, CreepKind, CreepState, UpgradeTier};
 mod markers;
 mod reading;
+pub(super) mod team;
 
 use std::collections::HashSet;
 use std::sync::Arc;

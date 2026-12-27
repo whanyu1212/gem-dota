@@ -214,3 +214,62 @@ def test_dire_ward_revealed_briefly_to_radiant(canonical_movement_match: gem.Par
     assert dire_wards(37100, "radiant") == []
     assert dire_wards(37100, "dire") == [26254, 36614]
     assert dire_wards(37114, "dire") == [36614, 37106]
+
+
+@pytest.mark.parametrize("side,team", [("radiant", 2), ("dire", 3)])
+def test_bex_requires_live_packet_evidence_and_stays_anonymous(
+    side: Literal["radiant", "dire"], team: int
+) -> None:
+    # Neither the shared network class nor a spectator name proves a live summon.
+    raw = [
+        replace(
+            _WARD,
+            entity_index=i,
+            class_name=network,
+            npc_name=name,
+            dire_state=VISIBLE,
+        )
+        for i, (network, name) in enumerate(
+            [
+                ("CDOTA_Unit_Bex_CosmicHorror", "npc_dota_bex_cosmic_horror_lesser"),
+                ("CDOTA_BaseNPC_Additive", "npc_dota_bex_tendril"),
+                ("CDOTA_BaseNPC_Additive", "npc_dota_invisible_vision_source"),
+            ]
+        )
+    ]
+    match = _match(*raw)
+    assert _rows(match, 10, side) == ()
+
+    seen = []
+
+    def visible_summons(observer: int, tick: int) -> list[tuple[int, int]]:
+        seen.append((observer, tick))
+        return [(2, 5), (3, 8)] if tick == 10 else []
+
+    match = _match(
+        *raw, replace(_WARD, class_name="CDOTA_BaseNPC_Warlock_Golem", tick=8, dire_state=VISIBLE)
+    )
+    match._state_index.visible_summons = visible_summons
+    assert match.at(tick=10, perspective=side).visible_entities is None
+    assert not seen
+    assert _rows(match, 10, side) == (
+        Entity("summon", 2, 5),
+        Entity("summon", 3, 8),
+        Entity("summon", 3, 8),
+    )
+    assert seen == [(team, 10)]
+    assert _rows(match, 9, side) == (Entity("summon", 3, 8),)
+    assert _rows(match, 201, side) == ()
+    assert seen[-1] == (team, 9)
+
+
+def test_native_and_class_based_summons_cannot_be_told_apart_by_identity() -> None:
+    match = _match(replace(_WARD, class_name="CDOTA_BaseNPC_Warlock_Golem", tick=int("1000")))
+    match.game_end_tick = 1100
+    match._state_index.visible_summons = lambda _team, t: [(3, int("1000"))] if t == 1000 else []
+    one, two = _rows(match, 1000)
+    (later,) = _rows(match, 1001)
+    assert one == two == later
+    assert one.kind is two.kind
+    assert one.visible_since_tick is two.visible_since_tick
+    assert later.visible_since_tick is not one.visible_since_tick

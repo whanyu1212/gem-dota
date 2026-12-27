@@ -108,6 +108,8 @@ class _TeamEntityIndex:
         self._end = match.game_end_tick
         if match.truncated_at_tick is not None:
             self._end = min(self._end, match.truncated_at_tick)
+        self._observing_team = observing_team
+        self._summons = getattr(match._state_index, "visible_summons", None)
         self._ticks: list[int] = []
         self._edits: list[tuple[int, TeamEntityState | None]] = []
         self._blocks: list[dict[int, TeamEntityState]] = [{}]
@@ -146,8 +148,19 @@ class _TeamEntityIndex:
                 del visible[slot]
             else:
                 visible[slot] = row
+        rows = list(visible.values())
+        # Horror and Additive classes alone cannot establish a live summon.
+        # Only merge already anonymous, visibility-gated packet observations.
+        if self._summons is not None:
+            rows.extend(
+                TeamEntityState("summon", team, since)
+                for team, since in self._summons(self._observing_team, tick)
+            )
         # Neither handle allocation nor insertion order may affect the result.
-        rows = sorted(visible.values(), key=lambda r: (r.kind, r.team or 0, r.visible_since_tick))
+        rows.sort(key=lambda r: (r.kind, r.team or 0, r.visible_since_tick))
         # A cached object would let callers track which of two equal rows
         # survived using Python identity, even without an explicit handle.
-        return tuple(TeamEntityState(r.kind, r.team, r.visible_since_tick) for r in rows)
+        # Intern equal ticks per query so native and cached rows cannot be
+        # distinguished by the identity of their Python integer objects.
+        ticks = {r.visible_since_tick: r.visible_since_tick + 0 for r in rows}
+        return tuple(TeamEntityState(r.kind, r.team, ticks[r.visible_since_tick]) for r in rows)
