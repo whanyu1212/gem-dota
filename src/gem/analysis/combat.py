@@ -195,16 +195,19 @@ def _fight_samples(player: ParsedPlayer) -> list[PlayerStateSnapshot]:
 def fight_at_tick(match: ParsedMatch, tick: int) -> Fight | None:
     """Return the fight window that contains the given tick, or ``None``.
 
-    Fights are non-overlapping and sorted by ``start_tick``.  Uses binary
-    search on ``start_tick`` values for O(log N) lookup.
+    Fights must be sorted by ``start_tick``, but their windows may overlap.
+    Uses binary search on ``start_tick`` followed by a backward scan of
+    candidates if necessary (O(N) worst-case time, O(1) extra space).
+    This is a temporal lookup, not spatial attribution.
 
     Args:
         match: A parsed replay with ``match.fights`` populated.
         tick: Game tick to query.
 
     Returns:
-        The ``Fight`` whose ``[start_tick, end_tick]`` window contains
-        ``tick``, or ``None`` if no fight contains it.
+        The ``Fight`` whose inclusive ``[start_tick, end_tick]`` window
+        contains ``tick`` and whose start tick is latest (last in list order
+        for ties), or ``None`` if no fight contains it.
 
     Example:
         >>> fight = fight_at_tick(match, entry.tick)
@@ -212,16 +215,11 @@ def fight_at_tick(match: ParsedMatch, tick: int) -> Fight | None:
         ...     print(f"Event occurred during a fight with {fight.deaths} deaths")
     """
     fights = match.fights
-    if not fights:
-        return None
-
-    start_ticks = [f.start_tick for f in fights]
-    idx = bisect.bisect_right(start_ticks, tick) - 1
-    if idx < 0:
-        return None
-    fight = fights[idx]
-    if fight.start_tick <= tick <= fight.end_tick:
-        return fight
+    idx = bisect.bisect_right(fights, tick, key=lambda fight: fight.start_tick) - 1
+    for i in range(idx, -1, -1):
+        fight = fights[i]
+        if fight.start_tick <= tick <= fight.end_tick:
+            return fight
     return None
 
 

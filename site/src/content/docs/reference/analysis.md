@@ -125,10 +125,14 @@ for cast in big_hits:
 gem.fight_at_tick(match: ParsedMatch, tick: int) -> Fight | None
 ```
 
-Return the `Fight` whose `[start_tick, end_tick]` window contains `tick`, or `None`.
+Return the `Fight` whose inclusive `[start_tick, end_tick]` window contains
+`tick`, or `None`. When multiple windows contain the tick, the fight with the
+latest start tick wins (last in list order for ties).
 
-Uses binary search — O(log N). Fights are assumed non-overlapping and sorted by
-`start_tick` (as produced by `detect_fights`).
+Fights must be sorted by `start_tick` (as produced by `detect_fights`), but may
+have overlapping windows. Uses binary search followed by a backward scan when
+needed — O(N) worst-case time and O(1) extra space. The result is a temporal
+lookup, not spatial attribution.
 
 **Example:**
 
@@ -709,7 +713,7 @@ def is_active_fight_participant(player_stats: object) -> bool
 
 Return True if a player was an active participant in a fight.
 
-Source: [src/gem/analysis/combat.py:228](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/analysis/combat.py#L228)
+Source: [src/gem/analysis/combat.py:226](https://github.com/whanyu1212/gem-dota/blob/main/src/gem/analysis/combat.py#L226)
 
 ### Top-level classes
 

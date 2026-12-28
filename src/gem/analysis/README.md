@@ -90,9 +90,11 @@ These are O(log N) or single-pass helpers over a sorted/parallel fact list.
   updated as more hits join) merge into the same cast. Default `5` (~1/6 s at
   30 ticks/s) suits AoE spells; the docstring suggests `10`–`15` for channelled
   abilities.
-- `fight_at_tick(match, tick)` binary-searches `match.fights` (assumed
-  non-overlapping and sorted by `start_tick`) and returns the `Fight` whose
-  `[start_tick, end_tick]` window contains `tick`, else `None`.
+- `fight_at_tick(match, tick)` binary-searches `match.fights` (sorted by
+  `start_tick`) and scans backward if necessary to find a containing fight.
+  Windows may overlap. The `Fight` with the latest start tick (last in list
+  order for ties) whose inclusive `[start_tick, end_tick]` contains `tick`
+  is returned, else `None`.
 - `is_active_fight_participant(player_stats)` returns `True` when a
   per-fight stats object has any of `deaths`, `damage_dealt`, `damage_taken`, or
   `healing` greater than 0 (read via `getattr(..., 0)`, so missing attributes
@@ -275,9 +277,11 @@ extending the same cast indefinitely. Two genuinely separate casts of the same
 ability within `window_ticks` will merge; widen or narrow `window_ticks` per
 ability type (channelled spells need a larger window).
 
-### `fight_at_tick` assumes non-overlapping, sorted fights
-It binary-searches on `start_tick` and checks a single candidate window. If the
-`fights` list is unsorted or windows overlap, it can miss a containing fight.
+### `fight_at_tick` assumes sorted fights
+It binary-searches on `start_tick` and scans backward over candidates, taking
+O(N) time in the worst case. Overlapping windows are supported, but this is a
+single temporal lookup, not spatial attribution. An unsorted `fights` list may
+still cause it to miss a containing fight.
 
 ### `region_of` is traced from one map image
 The river outline was traced from the water in `assets/maps/Game_map_7.41.jpg`
