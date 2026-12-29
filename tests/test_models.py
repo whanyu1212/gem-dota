@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from gem.results.models import ParsedMatch, ParsedPlayer
 
 
@@ -68,6 +70,29 @@ class TestParsedMatchRepr:
 
     def test_player_count(self):
         assert "players=10" in repr(ParsedMatch())
+
+    @pytest.mark.parametrize(
+        ("duration", "ticks", "expected"),
+        [
+            (1516, [27000, 72242], "~25min"),
+            (1516, [], "~25min"),
+            (29, [], "~0min"),
+            (0, [27000, 72242], "?"),
+            (0, [], "?"),
+        ],
+    )
+    def test_displays_match_duration(self, duration, ticks, expected):
+        match = ParsedMatch(
+            duration=duration,
+            game_start_tick=27000,
+            game_end_tick=72242,
+            players=[ParsedPlayer(player_id=0, times=ticks)],
+        )
+
+        assert f"duration={expected}," in repr(match)
+        # The public raw-tick duration properties retain their existing contract.
+        assert match.duration_seconds == (72242 - 27000) / 30.0
+        assert match.duration_minutes == match.duration_seconds / 60.0
 
 
 class TestParsedMatchFieldOrder:

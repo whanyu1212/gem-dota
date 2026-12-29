@@ -1453,12 +1453,8 @@ class ParsedMatch:
 
     def __repr__(self) -> str:
         winner = "Radiant" if self.radiant_win else "Dire" if self.radiant_win is False else "?"
-        duration_min = (
-            round(max(pp.times[-1] for pp in self.players if pp.times) / 30 / 60)
-            if any(pp.times for pp in self.players)
-            else 0
-        )
+        duration_str = f"~{round(self.duration / 60)}min" if self.duration > 0 else "?"
         return (
             f"ParsedMatch(match_id={self.match_id}, winner={winner}, "
-            f"duration=~{duration_min}min, players={len(self.players)})"
+            f"duration={duration_str}, players={len(self.players)})"
         )
