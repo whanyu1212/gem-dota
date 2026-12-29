@@ -578,6 +578,10 @@ def ward_vision_impact(ward: object, match: ParsedMatch) -> int:
     radius.  Only the first sighting per hero is counted — the goal is to
     measure how many distinct enemies the ward revealed, not how many times.
 
+    The active window includes placement but excludes the earliest known kill
+    or expiry tick. If neither is known, the inferred match end tick is an
+    inclusive observation horizon, not a ward-removal event.
+
     Only observer wards are evaluated; sentry wards return 0.
 
     Args:
@@ -616,12 +620,13 @@ def ward_vision_impact(ward: object, match: ParsedMatch) -> int:
         return 0
 
     ward_tick: int = getattr(ward, "tick", 0)
-    end_tick: int = (
-        getattr(ward, "killed_tick", None)
-        or getattr(ward, "expires_tick", None)
-        or infer_match_end_tick(match)
-        or 0
-    )
+    terminal_ticks = [
+        end
+        for end in (getattr(ward, "killed_tick", None), getattr(ward, "expires_tick", None))
+        if end is not None
+    ]
+    # Use an exclusive stop, but retain the last observed tick for an open lifetime.
+    stop_tick: int = min(terminal_ticks) if terminal_ticks else infer_match_end_tick(match) + 1
     enemy_team = 3 if getattr(ward, "team", 0) == 2 else 2
 
     seen: set[str] = set()
@@ -629,7 +634,7 @@ def ward_vision_impact(ward: object, match: ParsedMatch) -> int:
         if player.team != enemy_team:
             continue
         for tick, px, py in player.position_log:
-            if tick < ward_tick or tick > end_tick:
+            if tick < ward_tick or tick >= stop_tick:
                 continue
             if (px - wx) ** 2 + (py - wy) ** 2 <= _WARD_VISION_RADIUS_SQ:
                 seen.add(player.hero_name)

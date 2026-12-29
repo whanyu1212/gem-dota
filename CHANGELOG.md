@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After a successful PyPI publish, CD now creates a GitHub Release from
   the tagged changelog entry. Reruns preserve existing release notes.
 
+### Fixed
+
+- Exclude position samples at or after the earliest known observer ward kill
+  or expiry tick in `ward_vision_impact`, while retaining the inclusive
+  observation horizon for open lifetimes.
+
 ## [0.19.0] - 2026-12-27
 
 Reconstruct a fight from the spectator's view or from the observations

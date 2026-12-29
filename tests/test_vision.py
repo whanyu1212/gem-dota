@@ -17,6 +17,8 @@ from gem.analysis import (
 from gem.extractors.wards import WardEvent
 from gem.results.models import (
     HeroVisibilityEvent,
+    ParsedMatch,
+    ParsedPlayer,
     VisibilityState,
     VisionModifierCloseEvidence,
     VisionModifierEvent,
@@ -323,6 +325,73 @@ class TestPointSourcesWard:
         match = _match([], [w])
         result = point_sources(match, 2, _DAY_TICK, 0.0, 0.0)
         assert len(result) == 1
+
+
+# ---------------------------------------------------------------------------
+# Observer ward vision impact
+# ---------------------------------------------------------------------------
+
+
+class TestWardVisionImpact:
+    @pytest.mark.parametrize(
+        ("killed_tick", "expires_tick"),
+        [(200, None), (None, 200), (200, 300), (300, 200), (200, 200)],
+    )
+    @pytest.mark.parametrize(
+        ("tick", "expected"), [(99, 0), (100, 1), (199, 1), (200, 0), (201, 0)]
+    )
+    def test_explicit_lifetime_matches_point_vision(
+        self, killed_tick: int | None, expires_tick: int | None, tick: int, expected: int
+    ) -> None:
+        ward = _ward(2, 0.0, 0.0, tick=100, killed_tick=killed_tick, expires_tick=expires_tick)
+        enemy = ParsedPlayer(
+            player_id=5, team=3, hero_name="npc_dota_hero_lina", position_log=[(tick, 0.0, 0.0)]
+        )
+        match = ParsedMatch(players=[enemy], wards=[ward], game_end_tick=400)
+
+        assert len(assess_point_vision(match, 2, tick, 0.0, 0.0).sources) == expected
+        assert gem.ward_vision_impact(ward, match) == expected
+
+    @pytest.mark.parametrize("tick", [0, 100])
+    @pytest.mark.parametrize("end_kind", ["killed_tick", "expires_tick"])
+    def test_empty_lifetime(self, tick: int, end_kind: str) -> None:
+        ward = _ward(2, 0.0, 0.0, tick=tick, **{end_kind: tick})
+        enemy = ParsedPlayer(
+            player_id=5, team=3, hero_name="npc_dota_hero_lina", position_log=[(tick, 0.0, 0.0)]
+        )
+        match = ParsedMatch(players=[enemy], wards=[ward], game_end_tick=400)
+
+        assert gem.ward_vision_impact(ward, match) == 0
+
+    @pytest.mark.parametrize(
+        ("post_game_tick", "game_end_tick"),
+        [(200, 300), (None, 200)],
+    )
+    @pytest.mark.parametrize(("tick", "expected"), [(199, 1), (200, 1), (201, 0)])
+    def test_open_lifetime_includes_match_horizon(
+        self, post_game_tick: int | None, game_end_tick: int, tick: int, expected: int
+    ) -> None:
+        ward = _ward(2, 0.0, 0.0, tick=100)
+        enemy = ParsedPlayer(
+            player_id=5, team=3, hero_name="npc_dota_hero_lina", position_log=[(tick, 0.0, 0.0)]
+        )
+        match = ParsedMatch(
+            players=[enemy],
+            wards=[ward],
+            post_game_tick=post_game_tick,
+            game_end_tick=game_end_tick,
+        )
+
+        assert gem.ward_vision_impact(ward, match) == expected
+
+    def test_open_lifetime_includes_last_sample_without_match_end(self) -> None:
+        ward = _ward(2, 0.0, 0.0, tick=100)
+        enemy = ParsedPlayer(
+            player_id=5, team=3, hero_name="npc_dota_hero_lina", position_log=[(200, 0.0, 0.0)]
+        )
+        match = ParsedMatch(players=[enemy], wards=[ward])
+
+        assert gem.ward_vision_impact(ward, match) == 1
 
 
 # ---------------------------------------------------------------------------

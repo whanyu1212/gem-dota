@@ -453,7 +453,9 @@ Count distinct enemy heroes spotted by an observer ward during its lifetime.
 
 Checks whether any hero position sample falls within the 1600-unit observer ward vision
 radius while the ward was alive. Only the first sighting per hero is counted. Sentry
-wards return `0`.
+wards return `0`. The placement tick is included and the earliest known kill or expiry
+tick is excluded. Without either event, the inferred match-end tick is included as
+the observation horizon.
 
 ::: warning Approximation
 This is a heuristic — terrain, cliffs, trees, and night vision are not modelled.
