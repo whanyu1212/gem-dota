@@ -42,6 +42,32 @@ class TestCli:
         assert "hero kills" in out
         assert "npc_dota_hero_axe" in out
 
+    @pytest.mark.parametrize(
+        ("duration", "ticks", "expected"),
+        [
+            (1516, [27000, 72242], "25:16"),
+            (1516, [], "25:16"),
+            (29, [], "0:29"),
+            (0, [27000, 72242], "?"),
+            (0, [], "?"),
+        ],
+    )
+    def test_summary_displays_match_duration(self, monkeypatch, capsys, duration, ticks, expected):
+        import gem.cli as cli
+
+        match = _mock_match()
+        match.duration = duration
+        match.game_start_tick = 27000
+        match.game_end_tick = 72242
+        match.players[0].times = ticks
+        monkeypatch.setenv("COLUMNS", "180")
+        monkeypatch.setattr("sys.argv", ["gem", "fake.dem", "--quiet"])
+        monkeypatch.setattr(cli, "parse", lambda path: match)
+
+        main()
+
+        assert f"duration {expected}\n" in capsys.readouterr().out
+
     def test_json_format_prints_to_stdout_without_output(self, monkeypatch, capsys):
         import gem.cli as cli
 

@@ -90,6 +90,21 @@ pandas — with no hidden tags, scores, or verdicts.
   </a>
 </div>
 
+## Hero Lab
+
+<div class="guide-grid">
+  <a class="guide-card" href="/cookbook/unit-contributions">
+    <span class="guide-card-kicker">Interactive chart + target breakdown</span>
+    <span class="guide-card-title">How much did each hero accomplish through their units?</span>
+    <span class="guide-card-desc">Compare a hero’s last hits, kills and damage with those of their summons or illusions.</span>
+  </a>
+  <a class="guide-card" href="/cookbook/unit-pushes">
+    <span class="guide-card-kicker">Interactive map + playback</span>
+    <span class="guide-card-title">How much did units push without their hero nearby?</span>
+    <span class="guide-card-desc">Follow building hits, owner distance, HP and protection across four matches.</span>
+  </a>
+</div>
+
 ## Game state and decision-making
 
 These scripts enable just the layer they query with `match.at(tick=...)`.
@@ -120,7 +135,7 @@ They use the same settings for [single replays and batches](../reference/batch.m
 
 ## How the recipes are laid out
 
-Each recipe is a self-contained script in
+Each recipe has a script in
 [`examples/cookbook/`](https://github.com/whanyu1212/gem-dota/tree/main/examples/cookbook).
 It defines pure functions that take a `ParsedMatch` and return pandas DataFrames
 with fixed columns, plus a `main` CLI that runs on one replay or a folder of them:
@@ -140,7 +155,7 @@ the functions on small built matches and fixture replays.
 ## The sample
 
 The scripts use TI match 8974053011 (MOUZ vs Natus Vincere) for worked examples.
-The seven interactive recipes use 8856501050, the home page's match. The game
+Seven interactive recipes use 8856501050, the home page's match. The game
 state totals cover eight local fixture replays (`tests/fixtures/opendota/`).
 Each page gives its own sample size. Run the same code on your replays before
 drawing wider conclusions.
