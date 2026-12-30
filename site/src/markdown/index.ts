@@ -16,6 +16,8 @@ import { objectivesFigure } from "../figures/objectives";
 import { readinessFigure } from "../figures/readiness";
 import { runesFigure } from "../figures/runes";
 import { stacksFigure } from "../figures/stacks";
+import { contributionsFigure } from "../figures/unit-contributions";
+import { pushesFigure } from "../figures/unit-pushes";
 import { wardsFigure } from "../figures/wards";
 import { preprocess, type PreprocessOptions } from "./preprocess";
 import rehypeCodeBlocks from "./rehype-code-blocks";
@@ -48,6 +50,8 @@ export function docsMarkdown(options: DocsMarkdownOptions) {
             bkb: () => bkbFigure(options.base),
             cooldowns: () => cooldownsFigure(options.base),
             couriers: () => couriersFigure(options.base),
+            contributions: contributionsFigure,
+            pushes: () => pushesFigure(options.base),
             wards: () => wardsFigure(options.base),
             fights: () => fightsFigure(options.base),
             readiness: () => readinessFigure(options.base),
