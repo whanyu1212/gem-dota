@@ -7,26 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-31
+
+This patch corrects overlapping fight lookups, displayed match duration
+and observer ward sighting counts.
+
 ### Added
 
-- Two interactive Hero Lab recipes (HY-686) compare farming, fighting and
-  building damage by heroes and their units, then replay pushes with the
-  owner's distance, building HP and protection at each unit hit.
+- Two interactive Hero Lab recipes (HY-686, #464) compare
+  [heroes and their units](examples/cookbook/unit_contributions.py) across
+  farming, fighting and building damage, then
+  [replay unit pushes](examples/cookbook/unit_pushes.py) with the owner's
+  distance, building HP and protection at each hit.
 
 ### Changed
 
 - After a successful PyPI publish, CD now creates a GitHub Release from
-  the tagged changelog entry. Reruns preserve existing release notes.
+  the tagged changelog entry. Reruns preserve existing release notes (#460).
 
 ### Fixed
 
 - `fight_at_tick` now finds an earlier fight that is still active after a
-  later, overlapping fight ends.
-- CLI summaries and `ParsedMatch` representations now use the reported match
-  duration instead of replay sample ticks, showing `?` when it is unavailable.
-- Exclude position samples at or after the earliest known observer ward kill
-  or expiry tick in `ward_vision_impact`, while retaining the inclusive
-  observation horizon for open lifetimes.
+  later, overlapping fight ends. If several fights are active, the one
+  with the latest start tick still wins (#461).
+- The CLI summary and `repr(match)` now use `match.duration` and show `?`
+  when it is unavailable. Previously, both counted time outside the match
+  by using the last replay sample (#462).
+- `ward_vision_impact` now excludes position samples at or after the earliest
+  known observer ward kill or expiry tick. When neither event is recorded,
+  the last tick of the observation window still counts (#463).
 
 ## [0.19.0] - 2026-12-27
 
@@ -3056,7 +3065,8 @@ combat-log layers. The supported top-level API (`gem.parse`, `gem.ParsedMatch`,
 - CLI and example scripts, including HTML match report.
 - Validation, fuzzing, and parser robustness foundations.
 
-[Unreleased]: https://github.com/whanyu1212/gem-dota/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/whanyu1212/gem-dota/compare/v0.19.1...HEAD
+[0.19.1]: https://github.com/whanyu1212/gem-dota/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/whanyu1212/gem-dota/compare/v0.18.2...v0.19.0
 [0.18.2]: https://github.com/whanyu1212/gem-dota/compare/v0.18.1...v0.18.2
 [0.18.1]: https://github.com/whanyu1212/gem-dota/compare/v0.18.0...v0.18.1

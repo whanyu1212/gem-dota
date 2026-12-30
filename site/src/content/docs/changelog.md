@@ -8,6 +8,17 @@ This page is a curated narrative summary of the parser, validation, and site cha
 
 It is intentionally short-range. The full per-release SemVer history lives in the canonical [CHANGELOG.md](https://github.com/whanyu1212/gem-dota/blob/main/CHANGELOG.md).
 
+## December 2026 — Fight lookup, match duration and ward vision (v0.19.1)
+
+When two fights overlap and the later one ends first, `gem.fight_at_tick()`
+now finds the fight still in progress. The CLI summary and `repr(match)`
+show the reported match duration or `?` if it is unknown. An enemy first
+seen in range on an observer ward's kill or expiry tick no longer counts
+toward `gem.ward_vision_impact()`.
+
+Two new Hero Lab recipes let you [compare heroes with their units](cookbook/unit-contributions.md)
+and [replay pushes while the hero is away](cookbook/unit-pushes.md).
+
 ## December 2026 — Historical state and team perspective (v0.19.0)
 
 [Did they see the gank coming?](cookbook/gank-warning.md) checks what the
