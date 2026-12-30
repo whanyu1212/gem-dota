@@ -1,4 +1,7 @@
-"""Exercise the Hero Lab attribution rules and replay-backed figure inputs."""
+"""Exercise the Hero Lab attribution rules and replay-backed figure inputs.
+
+Reference: odota/parser Parse.java (attacker, source and illusion flags).
+"""
 
 import json
 from dataclasses import replace
@@ -109,7 +112,12 @@ def test_pushes_use_game_time_and_distinguish_missing_or_dead_owner():
         movement = SimpleNamespace(
             position=(1600 if tick == 30 else 1601, 0), sample_age_ticks=6 if tick == 1234 else 0
         )
-        hero = SimpleNamespace(alive=tick != 1236, movement=movement)
+        hero = SimpleNamespace(
+            alive=tick != 1236,
+            movement=None if tick == 1236 else movement,
+            respawn=None,
+            sample_age_ticks=0,
+        )
         building = SimpleNamespace(
             position=(0, 0), health=2000 - tick, glyph_active=False, backdoor_active=None
         )
@@ -129,6 +137,51 @@ def test_pushes_use_game_time_and_distinguish_missing_or_dead_owner():
     assert table.iloc[0].hp_before == 1971 and table.iloc[0].hp_after == 1970
     assert table.iloc[-1:].hp_before.isna().all()
     assert building_name("npc_dota_goodguys_range_rax_mid") == "good_rax_range_mid"
+
+
+@pytest.mark.parametrize(
+    ("alive", "age", "movement", "timer", "expected"),
+    [
+        pytest.param(True, 3, None, gem.HeroTimer(900, 12, 30, 0), "dead", id="death"),
+        pytest.param(False, 3, (1700, 0), gem.HeroTimer(-1, 0, 30, 0), "remote", id="respawn"),
+        pytest.param(False, 3, (100, 0), gem.HeroTimer(900, 0, 30, 0), "near", id="buyback"),
+        pytest.param(False, 3, None, gem.HeroTimer(900, 0, 30, 0), "unknown", id="zero-timer"),
+        pytest.param(False, 6, None, None, "unknown", id="stale-death"),
+    ],
+)
+def test_push_categories_between_hero_samples(alive, age, movement, timer, expected):
+    hero = SimpleNamespace(
+        alive=alive,
+        sample_tick=HIT.tick - age,
+        sample_age_ticks=age,
+        respawn=timer,
+        movement=SimpleNamespace(position=movement, sample_age_ticks=0) if movement else None,
+    )
+    building = SimpleNamespace(
+        position=(0, 0), health=2000, glyph_active=False, backdoor_active=False
+    )
+    world = SimpleNamespace(player=lambda _: hero, building=lambda _: building)
+    match = _match(HIT, replace(HIT, target_name="npc_dota_badguys_tower4"))
+    replay = SimpleNamespace(**vars(match), state_layers=CONFIG.layers, at=lambda tick: world)
+    assert list(push_table(replay).category) == [
+        expected,
+        "dead" if expected == "dead" else "unknown",
+    ]
+
+
+@pytest.mark.integration
+@pytest.mark.slow
+def test_owner_readings_at_death_respawn_and_buyback(patch_741_replay_path):
+    match = gem.parse(patch_741_replay_path, state=CONFIG)
+    death = match.at(tick=26436)
+    assert death.player(4).alive and unit_pushes._owner_dead(death.player(4))
+    assert unit_pushes.owner_position(death, 4) is None
+    for tick, slot in [(26800, 4), (56576, 3)]:
+        world = match.at(tick=tick)
+        hero = world.player(slot)
+        assert not hero.alive and hero.movement is not None
+        assert unit_pushes.owner_position(world, slot) == hero.movement.position
+        assert not unit_pushes._owner_dead(hero)
 
 
 @pytest.mark.slow

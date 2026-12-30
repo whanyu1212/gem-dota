@@ -1,5 +1,5 @@
 import data from "../data/unit-contributions.json";
-import { escape as esc } from "../lib/couriers-chart";
+import { escape as esc } from "../lib/escape";
 
 // Minute bucket, metric, target, fight (0 outside), hero amount, unit amount.
 type Row = [number, string, string, number, number, number];

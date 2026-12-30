@@ -77,6 +77,9 @@ def contribution_table(match: gem.ParsedMatch) -> pd.DataFrame:
     Returns:
         Counts or positive damage by source, tick, fight and target. Fight numbers
         start at one. Outside fights the number is missing.
+
+    Raises:
+        ValueError: If the clock or game start is unavailable.
     """
     clock = match.game_clock
     if clock is None:
@@ -125,7 +128,15 @@ def contribution_table(match: gem.ParsedMatch) -> pd.DataFrame:
 
 
 def replays(paths: list[str], state: gem.StateConfig | bool = False) -> Iterator[gem.ParsedMatch]:
-    """Yield one or more parsed replays, reporting batch failures on stderr."""
+    """Parse one replay or a batch, reporting batch failures on stderr.
+
+    Args:
+        paths: One or more replay paths.
+        state: Historical layers to collect, or False to disable them.
+
+    Yields:
+        Successfully parsed matches in completion order.
+    """
     if len(paths) == 1:
         yield gem.parse(paths[0], state=state)
     else:
@@ -137,7 +148,14 @@ def replays(paths: list[str], state: gem.StateConfig | bool = False) -> Iterator
 
 
 def main(paths: list[str]) -> None:
-    """Print contributions by match, hero and source."""
+    """Print contributions by match, hero and source.
+
+    Args:
+        paths: Replay paths supplied on the command line.
+
+    Raises:
+        SystemExit: If no paths were supplied.
+    """
     if not paths:
         raise SystemExit(
             "Usage: python examples/cookbook/unit_contributions.py replay.dem [more.dem ...]"

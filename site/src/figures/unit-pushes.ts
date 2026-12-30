@@ -1,5 +1,5 @@
 import data from "../data/unit-pushes.json";
-import { escape as esc } from "../lib/couriers-chart";
+import { escape as esc } from "../lib/escape";
 import { advance, clockAt, playFrom } from "../lib/fight-playback";
 
 type Clip = (typeof samples)[number]["clips"][number];

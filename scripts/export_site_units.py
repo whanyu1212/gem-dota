@@ -128,7 +128,11 @@ def _clip(match: gem.ParsedMatch, hits: pd.DataFrame, events: pd.DataFrame) -> d
 
 
 def main() -> None:
-    """Export minute totals and historical push sequences for the four comparisons."""
+    """Export minute totals and historical push sequences for the four comparisons.
+
+    Raises:
+        ValueError: If a replay is incomplete, mismatched or lacks required state.
+    """
     contributions, pushes = [], []
     for key, mid in CASES.items():
         hero = f"npc_dota_hero_{key}"

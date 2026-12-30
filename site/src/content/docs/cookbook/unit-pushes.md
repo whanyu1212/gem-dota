@@ -56,9 +56,15 @@ is no minimum damage or requirement that the building fell.
 For each hit, compare the building position with the living owner’s most
 recent 15 Hz movement sample, at most five replay ticks old. Remote means
 strictly beyond the chosen radius. This is a convention, not an attack
-range. The display rounds distances up to whole units. Missing evidence
-stays unknown; a dead owner is counted separately. Both Tier 4 towers share
-a combat-log name, so their hits stay grouped without a map pin or HP curve.
+range. The display rounds distances up to whole units.
+
+Fresh movement confirms the owner is alive even when a respawn or buyback
+hasn’t reached the slower hero snapshot yet. Without a fresh position, a
+positive countdown confirms death. If there’s no movement reading, we also
+accept a dead hero snapshot up to five ticks old unless the timer changed
+afterward. Zero alone doesn’t prove revival. Missing evidence stays unknown.
+Both Tier 4 towers share a combat-log name, so their hits stay grouped
+without a map pin or HP curve.
 
 The map samples at game-second boundaries and unit hits. Trails connect
 nearby samples of the same life (handle and life start tick), not inferred
