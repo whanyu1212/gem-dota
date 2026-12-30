@@ -11,6 +11,9 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+import pytest
+
+from gem import ParsedMatch
 from gem.analysis import ability_level_at_tick, fight_at_tick, heroes_near
 from gem.combat.log import CombatLogEntry
 from gem.extractors.fights import (
@@ -121,6 +124,54 @@ class TestFightAtTick:
         f = _fight(100, 300)
         match = _match([f])
         assert fight_at_tick(match, 301) is None
+
+    def test_return_earlier_overlapping_fight_after_later_fight_ends(self) -> None:
+        outer = _fight(100, 900)
+        inner = _fight(300, 600)
+        match = ParsedMatch(fights=[outer, inner])
+
+        assert fight_at_tick(match, 299) is outer
+        assert fight_at_tick(match, 300) is inner
+        assert fight_at_tick(match, 600) is inner
+        assert fight_at_tick(match, 601) is outer
+        assert fight_at_tick(match, 900) is outer
+        assert fight_at_tick(match, 901) is None
+
+    def test_skips_multiple_ended_fights_but_not_future_fights(self) -> None:
+        outer = _fight(100, 900)
+        first = _fight(200, 300)
+        second = _fight(400, 500)
+        future = _fight(850, 1000)
+        match = ParsedMatch(fights=[outer, first, second, future])
+
+        assert fight_at_tick(match, 700) is outer
+        assert fight_at_tick(match, 850) is future
+        assert fight_at_tick(match, 1001) is None
+
+    def test_equal_start_ticks_keep_last_containing_fight(self) -> None:
+        first = _fight(100, 900)
+        second = _fight(100, 600)
+        third = _fight(100, 200)
+        match = ParsedMatch(fights=[first, second, third])
+
+        assert fight_at_tick(match, 99) is None
+        assert fight_at_tick(match, 100) is third
+        assert fight_at_tick(match, 200) is third
+        assert fight_at_tick(match, 201) is second
+        assert fight_at_tick(match, 601) is first
+        assert fight_at_tick(match, 901) is None
+
+
+@pytest.mark.integration
+@pytest.mark.slow
+def test_fight_at_tick_matches_canonical_replay_windows(
+    canonical_parsed_match: ParsedMatch,
+) -> None:
+    fights = canonical_parsed_match.fights
+    assert fights
+    for tick in range(fights[0].start_tick - 1, max(f.end_tick for f in fights) + 2):
+        expected = next((f for f in reversed(fights) if f.start_tick <= tick <= f.end_tick), None)
+        assert fight_at_tick(canonical_parsed_match, tick) is expected, f"tick {tick}"
 
 
 # ---------------------------------------------------------------------------
