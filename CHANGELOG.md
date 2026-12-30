@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Two interactive Hero Lab recipes (HY-686) compare farming, fighting and
+  building damage by heroes and their units, then replay pushes with the
+  owner's distance, building HP and protection at each unit hit.
+
 ### Changed
 
 - After a successful PyPI publish, CD now creates a GitHub Release from
