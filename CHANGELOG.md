@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `fight_at_tick` now finds an earlier fight that is still active after a
+  later, overlapping fight ends.
 - CLI summaries and `ParsedMatch` representations now use the reported match
   duration instead of replay sample ticks, showing `?` when it is unavailable.
 
