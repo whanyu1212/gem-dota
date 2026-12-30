@@ -1,4 +1,5 @@
-import { escape, hero, itemIcon } from "./couriers-chart";
+import { hero, itemIcon } from "./couriers-chart";
+import { escape } from "./escape";
 import {
   cargo,
   belongs,

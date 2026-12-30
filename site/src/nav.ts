@@ -47,6 +47,8 @@ const RECIPES = [
   "/cookbook/bkb-deaths",
   "/cookbook/courier-deaths",
   "/cookbook/fight-cooldowns",
+  "/cookbook/unit-contributions",
+  "/cookbook/unit-pushes",
 ];
 
 const startsWithAny = (path: string, prefixes: string[]) => prefixes.some((p) => path.startsWith(p));
@@ -143,6 +145,13 @@ export const SECTIONS: Section[] = [
           { text: "Runes", link: "/cookbook/runes" },
           { text: "Smokes and Kills", link: "/cookbook/smoke-to-kill" },
           { text: "Gank Warning", link: "/cookbook/gank-warning" },
+        ],
+      },
+      {
+        text: "Hero Lab",
+        items: [
+          { text: "Summon and Illusion Contributions", link: "/cookbook/unit-contributions" },
+          { text: "Independent Pushes", link: "/cookbook/unit-pushes" },
         ],
       },
       {

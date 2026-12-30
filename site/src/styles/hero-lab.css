@@ -1,0 +1,55 @@
+.prose .hero-lab {
+  container-type: inline-size;
+  font: 14px/1.6 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  gap: 14px;
+  & .lab-controls, & .lab-key, & .lab-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  & .lab-summary {
+    padding-block: 10px;
+    border-block: 1px solid var(--line);
+    margin-block: 8px;
+  }
+  & .lab-summary b, & .lab-key b { color: var(--accent); }
+  & .lab-key strong { color: var(--important); }
+  & label { display: grid; flex: 1; font-size: 12px; min-width: min(120px, 100%); }
+  & select, & button {
+    background: var(--bg);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    font: 500 14px var(--font-sans);
+    min-height: 40px;
+    min-width: 0;
+    padding-inline: 8px;
+    cursor: pointer;
+  }
+  & button { min-width: 76px; }
+  & input { flex: 5; min-width: 90px; accent-color: var(--accent); }
+  & .lab-scroll { max-height: 230px; overflow: auto; }
+  & table { display: table; width: 100%; margin: 8px 0 0; font-size: inherit; }
+  & :is(td, th) { text-align: right; padding: 4px; }
+  & tbody th { text-transform: none; letter-spacing: normal; font: inherit; border-color: var(--line); }
+  & th:first-child { text-align: left; overflow-wrap: anywhere; white-space: normal; }
+  & thead { position: sticky; top: 0; background: var(--bg); }
+  & .lab-chart { aspect-ratio: auto; margin-block: 8px; background: var(--bg); }
+  & .lab-chart path { fill: none; stroke-width: 3; stroke: var(--ink); }
+  & .lab-chart .lab-real { stroke: var(--important); }
+  & .lab-chart .lab-extra { stroke: var(--accent); }
+  & .lab-stage { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 16px; }
+  & .lab-map {
+    & .owner { color: var(--camp-ancient); }
+    & .unit { color: var(--camp-medium); }
+    & .trails path { stroke: currentColor; stroke-width: 6; fill: none; }
+    & .dots > * { fill: currentColor; stroke: var(--map-halo); stroke-width: 4; }
+    & rect { fill: none; stroke: var(--map-line); stroke-width: 7; }
+  }
+  @container (width < 510px) {
+    & .lab-stage { grid-template-columns: 1fr; }
+  }
+}

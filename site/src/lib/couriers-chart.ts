@@ -1,8 +1,5 @@
 import { cases, metrics, reading, type Frame, type Item, type Scenario, type View } from "./couriers-data";
-
-export function escape(text: string): string {
-  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
-}
+import { escape } from "./escape";
 
 export function hero(assets: string, name: string, size = 25) {
   const aliases: Record<string, string> = { "Centaur Warrunner": "centaur", Underlord: "abyssal_underlord" };
