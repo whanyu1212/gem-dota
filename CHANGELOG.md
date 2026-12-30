@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After a successful PyPI publish, CD now creates a GitHub Release from
   the tagged changelog entry. Reruns preserve existing release notes.
 
+### Fixed
+
+- CLI summaries and `ParsedMatch` representations now use the reported match
+  duration instead of replay sample ticks, showing `?` when it is unavailable.
+
 ## [0.19.0] - 2026-12-27
 
 Reconstruct a fight from the spectator's view or from the observations

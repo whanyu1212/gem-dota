@@ -312,11 +312,9 @@ def _print_summary(
     total_buybacks = sum(len(pp.buyback_log) for pp in match.players)
     total_runes = sum(len(pp.runes_log) for pp in match.players)
 
-    all_ticks = [t for pp in match.players for t in pp.times]
-    if all_ticks:
-        last_tick = max(all_ticks)
-        total_secs = int(last_tick / 30)
-        duration_str = f"{total_secs // 60}:{total_secs % 60:02d}"
+    if match.duration > 0:
+        minutes, seconds = divmod(match.duration, 60)
+        duration_str = f"{minutes}:{seconds:02d}"
     else:
         duration_str = "?"
 
