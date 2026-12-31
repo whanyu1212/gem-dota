@@ -4,9 +4,9 @@ The gold lead is Radiant's total earned gold minus Dire's
 (``m_iTotalEarnedGold``, as OpenDota's ``radiant_gold_adv`` reads it). The game
 also keeps each player's earned gold by source: the gold ledger
 (``ParsedPlayer.gold_ledger``, read once a game minute and at the end of the
-game). Each reading's sources add up to the player's total earned gold, so the
-lead splits into its sources exactly. Gold a source the replay has no field for
-(seen once, on a newer patch) is ``unlisted``, the rest of the total.
+game). Each reading's known sources include Hand of Midas gold when present.
+Gold with no ledger field (such as redistributed abandon gold) is ``unlisted``,
+the rest of the total, so the lead splits into its sources and residual exactly.
 
 The XP lead (``m_iTotalEarnedXP``) splits the same way, from the combat log's XP
 entries and their reason: hero kills, creeps, Roshan, wisdom runes. The combat
@@ -46,6 +46,7 @@ GOLD_SOURCES = {
         "comeback_gold",
         "creep_deny_gold",
         "summon_kill_gold",
+        "midas_gold",
         "other_gold",
     ),
 }

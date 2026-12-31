@@ -469,10 +469,10 @@ class GoldLedgerSnapshot:
       ``gold_spent`` (and OpenDota's).
     - ``lost_to_death`` equals the summary's ``gold_lost_to_death``.
     - The earned sources (``hero_kill_gold`` through ``other_gold``, plus
-      ``summon_kill_gold``) sum to the team data's ``m_iTotalEarnedGold`` for
-      every player on the patch 7.41 and 7.42 fixtures. ``shared_gold`` overlaps
-      them and is not part of that sum. ``midas_gold`` and the two experimental
-      fields were 0 on every fixture, so whether they belong in it is unverified.
+      ``summon_kill_gold`` and ``midas_gold``) sum to ``m_iTotalEarnedGold``
+      on the verified fixtures and Midas corpus examples, except for gold
+      with no source counter, e.g. abandon redistribution. ``shared_gold``
+      overlaps these sources; the two experimental fields remain unverified.
     - ``spent_on_support`` is part of ``spent_on_items + spent_on_consumables``,
       not a separate category.
 
