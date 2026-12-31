@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The gold lead cookbook now counts Hand of Midas gold in `other` instead of
+  `unlisted`, preserving the existing source columns and residual.
+
 ## [0.19.1] - 2026-12-31
 
 This patch corrects overlapping fight lookups, displayed match duration

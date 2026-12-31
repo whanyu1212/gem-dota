@@ -1213,6 +1213,51 @@ def test_lead_counts_summon_kill_gold_in_other() -> None:
     assert moved["unlisted"] == 50
 
 
+@pytest.mark.parametrize("midas_gold", [300, 0, None])
+def test_lead_counts_midas_gold_in_other_and_preserves_residual(midas_gold: int | None) -> None:
+    match = _lead_match()
+    radiant, dire = match.players
+    assert radiant.gold_ledger is not None and dire.gold_ledger is not None
+    radiant_final, dire_final = radiant.gold_ledger.final, dire.gold_ledger.final
+    assert radiant_final is not None and dire_final is not None
+
+    radiant.gold_ledger.per_minute[-1].midas_gold = midas_gold
+    radiant_final.midas_gold = midas_gold
+    radiant_final.summon_kill_gold = 35
+    dire_final.midas_gold = 40
+    radiant.total_earned_gold_t_min[-1] += midas_gold or 0
+    radiant.total_earned_gold_t[-2] += midas_gold or 0
+    radiant.total_earned_gold_t[-1] += (midas_gold or 0) + 35
+    dire.total_earned_gold_t[-1] += 40
+
+    sources = lead.gold_sources(match)
+    assert list(sources.columns) == [
+        *lead.READING_COLUMNS,
+        "hero_kills",
+        "lane_creeps",
+        "neutral_creeps",
+        "buildings",
+        "roshan",
+        "bounty_runes",
+        "passive_income",
+        "other",
+        "unlisted",
+        "total",
+    ]
+    radiant_rows = sources[sources["team"] == "radiant"]
+    assert radiant_rows["other"].tolist() == [0, midas_gold or 0, (midas_gold or 0) + 35]
+    assert radiant_rows["unlisted"].tolist() == [0, 0, 50]
+    assert sources[sources["team"] == "dire"]["other"].tolist() == [0, 0, 40]
+    assert sources[sources["team"] == "dire"]["unlisted"].tolist() == [0, 0, 0]
+
+    gold = lead.lead_by_source(sources)
+    assert gold["lead"].tolist() == [0, midas_gold or 0, -215 + (midas_gold or 0)]
+    assert (gold[[*lead.GOLD_SOURCES, "unlisted"]].sum(axis=1) == gold["lead"]).all()
+    moved = lead.what_moved(gold)
+    assert moved["other"] == (midas_gold or 0) + 35 - 40
+    assert moved["unlisted"] == 50
+
+
 def test_lane_for_world_matches_opendota_rounding() -> None:
     from gem.extractors.lane import LANE_MID, lane_for_world
 

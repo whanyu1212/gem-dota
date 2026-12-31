@@ -26,14 +26,13 @@ the [fights page](./fights).
 
 ## How the lead splits
 
-A player's ledger sources add up to the player's total earned gold, so the gold
-lead splits into its sources exactly: hero kills and assists, lane creeps,
+The gold lead splits into known sources: hero kills and assists, lane creeps,
 neutral creeps, buildings, Roshan, bounty runes, passive income, and the rest
-(wards, couriers, abilities, denies). On the fixtures the hero-kill gold equals
-the combat log's hero-kill gold for every player, and 501 of the 525 kills
-that paid it paid a hero besides the killer: it includes assists. Gold from a
-source the replay has no total for is its own row, *not in the gold totals*;
-the bars still add up to the lead.
+(`other`, including wards, couriers, abilities, denies, summons and Hand of
+Midas). On the fixtures the hero-kill gold equals the combat log's hero-kill
+gold for every player, and 501 of the 525 kills that paid it paid a hero besides
+the killer: it includes assists. Gold that no known source covers remains in
+`unlisted`; the bars still add up to the total lead.
 
 The XP lead splits by the reason on each XP entry: hero kills, creeps, Roshan
 and wisdom runes (every XP entry of that reason on the fixtures, 228 of 228,
@@ -96,9 +95,10 @@ Over the 9 fixture replays, at the end of the game:
 - Buildings moved the gold lead toward the side that ended ahead in all 9,
   neutral creeps in 8 and hero kills and assists in 7.
 - The gold lead changed hands between 0 and 12 times.
-- The one gap in the gold totals is on 8974053011: 1,344 gold over six
-  players (1,288 of it on the lead), all of it combat-log gold of reason 22,
-  which the replay has no ledger field for.
+- The previously reported gap on 8974053011 was summon-kill gold (HY-575).
+  On patch 7.42, Hand of Midas gold is also a verified ledger source, when
+  available. Abandon redistribution can still leave an `unlisted` residual,
+  as observed for Radiant in the corpus match 9104685856.
 
 ## The recipe
 
